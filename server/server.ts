@@ -172,6 +172,9 @@ export function startHost(opts: HostOptions) {
     if ((paused || game.over) && !game.events.length && !justPaused) return;
     try {
       if (!paused && !game.over) game.tick();
+      // at most ~10 updates a second: at higher game speeds one update covers several ticks
+      const every = Math.max(1, Math.round(rules.speed));
+      if (!paused && !game.over && !justPaused && game.tickCount % every !== 0) return;
       const ev = game.events;
       game.events = [];
       const d = JSON.stringify({ t: 'd', d: enc.encode(game, ev, paused || game.over) } satisfies ServerMsg);
@@ -367,7 +370,7 @@ export function startHost(opts: HostOptions) {
   const http = createServer((req, res) => {
     serveFile(req, res).catch((e) => { log(`http error: ${(e as Error).message}`); if (!res.headersSent) res.writeHead(500); res.end(); });
   });
-  const wss = new WebSocketServer({ server: http, path: '/mp', maxPayload: 64 * 1024 });
+  const wss = new WebSocketServer({ server: http, path: '/mp', maxPayload: 64 * 1024, perMessageDeflate: { threshold: 1024 } });
   wss.on('connection', (ws) => {
     const c: Client = { ws, token: '', name: 'Player', slot: null, lastPong: Date.now() };
     clients.add(c);

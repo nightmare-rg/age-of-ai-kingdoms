@@ -105,6 +105,15 @@ export interface Delta {
 }
 
 const SKIP = new Set(['path']);
+/** Unit fields only the server's simulation reads (timers, path state): never sent. px/py the client sets itself. */
+const UNIT_SKIP = new Set(['path', 'px', 'py', 'at', 'pi', 'pgx', 'pgy', 'repath', 'cd', 'scan', 'conv', 'stuck', 'lx', 'ly', 'crewLast', 'crewSkip']);
+
+/** What goes over the wire for a field: rounded so that sub-pixel changes do not cause traffic. */
+function wire(k: string, v: number): number {
+  if (Number.isInteger(v)) return v;
+  if (k === 'idleT' || k === 'ca') return Math.round(v * 2) / 2; // UI only checks > 1 / whole amounts
+  return Math.round(v * 100) / 100;
+}
 
 type Coll = 'units' | 'buildings' | 'nodes' | 'relics';
 const COLLS: [Coll, 'u' | 'b' | 'n' | 'r'][] = [['units', 'u'], ['buildings', 'b'], ['nodes', 'n'], ['relics', 'r']];
@@ -137,6 +146,7 @@ export class DeltaEncoder {
       let cache = this.sent.get(coll);
       if (!cache) { cache = new Map(); this.sent.set(coll, cache); }
       const map = g[coll] as unknown as Map<number, Record<string, unknown>>;
+      const skip = coll === 'units' ? UNIT_SKIP : SKIP;
       const changed: Record<number, EntityDelta> = {};
       let any = false;
       for (const [id, e] of map) {
@@ -146,9 +156,10 @@ export class DeltaEncoder {
         let ed: EntityDelta | null = null;
         let n = 0;
         for (const k in e) {
-          const v = e[k];
-          if (v === undefined || SKIP.has(k)) continue;
+          let v = e[k];
+          if (v === undefined || skip.has(k)) continue;
           n++;
+          if (typeof v === 'number') v = wire(k, v);
           const r = v !== null && typeof v === 'object' ? JSON.stringify(v) : v;
           if (!fresh && k in c.f && c.f[k] === r) continue;
           if (!(k in c.f)) c.n++;
@@ -158,7 +169,7 @@ export class DeltaEncoder {
         if (n !== c.n) {
           // some fields were removed (set to undefined or deleted)
           for (const k in c.f) {
-            if (e[k] !== undefined && !SKIP.has(k)) continue;
+            if (e[k] !== undefined && !skip.has(k)) continue;
             delete c.f[k]; c.n--;
             ((ed ??= {})._d ??= []).push(k);
           }
@@ -231,7 +242,10 @@ export function applyDelta(g: Game, d: Delta) {
   for (const id of d.nd ?? []) { const n = g.nodes.get(id); if (n) g.removeNode(n); }
   for (const id of d.ud ?? []) g.units.delete(id);
   for (const id of d.rd ?? []) g.relics.delete(id);
+  // interpolation runs from where units are now to the new positions (one delta may cover several ticks)
+  for (const u of g.units.values()) { u.px = u.x; u.py = u.y; }
   merge(g.units as Map<number, object>, d.u);
+  for (const id of Object.keys(d.u ?? {})) { const u = g.units.get(+id); if (u && u.px === undefined) { u.px = u.x; u.py = u.y; } }
   merge(g.relics as Map<number, object>, d.r);
   for (const [id, ed] of Object.entries(d.b ?? {})) {
     const cur = g.buildings.get(+id);
@@ -297,10 +311,11 @@ function fromB64(s: string): Uint8Array {
 /** Order-independent fingerprint of the state clients mirror (used by tests). */
 export function stateHash(g: Game): string {
   const parts: string[] = [];
-  const ent = (e: object) => JSON.stringify(Object.fromEntries(Object.entries(e).filter(([k, v]) => !SKIP.has(k) && v !== undefined).sort(([a], [b]) => (a < b ? -1 : 1))));
+  const ent = (e: object, skip: Set<string>) => JSON.stringify(Object.fromEntries(Object.entries(e).filter(([k, v]) => !skip.has(k) && v !== undefined)
+    .map(([k, v]) => [k, typeof v === 'number' ? wire(k, v) : v]).sort(([a], [b]) => (a < b ? -1 : 1))));
   for (const [coll] of COLLS) {
     const m = g[coll] as Map<number, object>;
-    for (const id of [...m.keys()].sort((a, b) => a - b)) parts.push(coll[0] + ent(m.get(id)!));
+    for (const id of [...m.keys()].sort((a, b) => a - b)) parts.push(coll[0] + ent(m.get(id)!, coll === 'units' ? UNIT_SKIP : SKIP));
   }
   for (const p of g.players) parts.push(JSON.stringify(p));
   parts.push(String(g.time), JSON.stringify(g.market));

@@ -84,6 +84,9 @@ export class App {
   /** Whether the most recent pointer input was a touch (drives touch-specific UI). */
   touchInput = isTouch();
   private acc = 0;
+  /** game time one network update covers (several ticks at high speed) */
+  private netSpan = TICK;
+  private netTick = 0;
   private lastT = 0;
   private autosaveT = 0;
   private running = false;
@@ -234,7 +237,7 @@ export class App {
     this.input.update(dt);
     if (this.net) {
       // the host simulates; deltas reset `acc`, which only drives interpolation here
-      if (!this.paused && !g.over) this.acc = Math.min(TICK, this.acc + dt * g.settings.speed);
+      if (!this.paused && !g.over) this.acc = Math.min(this.netSpan, this.acc + dt * g.settings.speed);
     } else if (!this.paused && !g.over) {
       this.acc += dt * this.prefs.speed;
       let n = 0;
@@ -253,7 +256,7 @@ export class App {
     this.updateGhost();
     const renderStart = this.graphicsStats ? performance.now() : 0;
     const cpuStart = this.frameStart;
-    this.renderer.render(this.paused ? 1 : Math.min(1, this.acc / TICK), dt);
+    this.renderer.render(this.paused ? 1 : Math.min(1, this.acc / (this.net ? this.netSpan : TICK)), dt);
     if (this.graphicsStats && !document.hidden) {
       if (!this.measuredSince) this.measuredSince = now;
       this.measuredRenderMs += performance.now() - renderStart;
@@ -293,11 +296,14 @@ export class App {
     const net = new NetClient({
       lobby: (l) => this.onNetLobby(l),
       init: (g) => {
-        this.netDeltas = 0;
+        this.netDeltas = 0; this.netTick = g.tickCount; this.netSpan = TICK;
         this.start(g.settings, undefined, g);
       },
       delta: () => {
         this.acc = 0;
+        const t = this.game?.tickCount ?? 0;
+        if (t > this.netTick) this.netSpan = Math.min(10, t - this.netTick) * TICK;
+        this.netTick = t;
         if (++this.netDeltas % 3 === 0) this.game?.updateVisibility(false);
       },
       error: (text) => { if (this.game) this.hud.toast(text, 'bad', 3000); else alert(text); },
