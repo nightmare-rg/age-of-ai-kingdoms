@@ -301,8 +301,8 @@ export class App {
         if (++this.netDeltas % 3 === 0) this.game?.updateVisibility(false);
       },
       error: (text) => { if (this.game) this.hud.toast(text, 'bad', 3000); else alert(text); },
-      closed: () => {
-        alert('Lost the connection to the multiplayer host.');
+      closed: (quiet) => {
+        if (!quiet) alert('Lost the connection to the multiplayer host.');
         this.leaveNet();
       },
     });

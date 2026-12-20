@@ -62,14 +62,17 @@ export type ClientMsg =
   | { t: 'cmd'; c: NetCommand; a: unknown[]; fb?: [number, number, boolean] }
   | { t: 'pause'; on: boolean }
   | { t: 'resign' }
-  | { t: 'chat'; text: string };
+  | { t: 'chat'; text: string }
+  | { t: 'leave' };
 
 export type ServerMsg =
   | { t: 'welcome'; you: number | null; lobby: LobbyState }
   | { t: 'lobby'; lobby: LobbyState; you: number | null }
   | { t: 'init'; you: number; save: SaveData; terrain: string; height: string; extra: MetaDelta }
   | { t: 'd'; d: Delta }
-  | { t: 'err'; text: string };
+  | { t: 'err'; text: string }
+  /** this seat was taken over by another connection with the same token (second tab): stop reconnecting */
+  | { t: 'kicked' };
 
 // ------------------------------------------------------------------ state deltas
 

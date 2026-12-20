@@ -55,7 +55,7 @@ class TestClient {
   slotIndex() { return this.slot!; }
 }
 
-const host = await startHost({ port: 0, log: () => {} });
+const host = await startHost({ port: 0, log: () => {}, dist: new URL('../public', import.meta.url).pathname, heartbeatMs: 300, seatGraceMs: 2500 });
 const url = `ws://127.0.0.1:${host.port}/mp`;
 try {
   const a = new TestClient(url, 'tok-a', 'Mac');
@@ -75,6 +75,45 @@ try {
   await until(() => b.lobby?.slots[2].team === 2, 3000, 'AI team');
   ok(b.lobby!.slots[0].name === 'Mac', 'lobby: a player cannot rename another human');
   ok(b.lobby!.slots[0].team === 1 && b.lobby!.slots[1].team === 1, 'lobby: both humans on team 1');
+
+  // robustness: malformed messages must not take the host down
+  a.ws.send('{"t":"rules"}'); a.ws.send('{"t":"slot","slot":0}'); a.ws.send('not json'); a.ws.send('{"t":"cmd","c":"cmdMove","a":null}');
+  const r400 = await fetch(`http://127.0.0.1:${host.port}/%E0%A4%A`);
+  const rTrav = await fetch(`http://127.0.0.1:${host.port}/..%2fpackage.json`);
+  const rRange = await fetch(`http://127.0.0.1:${host.port}/icon.svg`, { headers: { range: 'bytes=0-9' } });
+  ok(r400.status === 400 && rTrav.status === 403, `bad URL -> 400, path traversal -> 403 (${r400.status}, ${rTrav.status})`);
+  ok(rRange.status === 206 && (await rRange.arrayBuffer()).byteLength === 10, 'byte-range request -> 206 with 10 bytes');
+
+  // removing an AI seated before the humans must not mix up the seats
+  a.send({ t: 'addAi' });
+  await until(() => a.lobby?.slots.length === 4, 3000, 'extra AI');
+  // move the extra AI to the front is not possible; remove the AI at index 2 (before the new one) and check seats
+  a.send({ t: 'removeSlot', slot: 2 });
+  await until(() => a.lobby?.slots.length === 3, 3000, 'AI removed');
+  ok(a.lobby!.slots[a.slot!].name === 'Mac' && b.lobby!.slots[b.slot!].name === 'iPad', 'seats stay correct after removing an AI');
+  a.send({ t: 'slot', slot: 2, patch: { team: 2, diff: 0 } });
+  await until(() => b.lobby?.slots[2].team === 2, 3000, 'AI team again');
+
+  // an iPad that drops in the lobby keeps its seat and team
+  b.ws.close();
+  await until(() => a.lobby?.slots[1].connected === false, 3000, 'iPad offline in lobby');
+  ok(a.lobby!.slots[1].team === 1, 'offline lobby seat keeps its team');
+  a.send({ t: 'start' });
+  await until(() => a.errors.some((e) => e.includes('offline')), 3000, 'start refused while offline');
+  ok(true, 'start is refused while a human is offline');
+  await b.connect();
+  await until(() => a.lobby?.slots[1].connected === true && b.slot === 1, 3000, 'iPad back');
+  ok(b.lobby!.slots[b.slot!].team === 1, 'iPad returns to its own seat with team 1');
+
+  // a second tab with the same token takes the seat, the old one is told to stop
+  const tab2 = new TestClient(url, 'tok-a', 'Mac');
+  let kicked = false;
+  const origOnMsg = a.onMsg.bind(a);
+  a.onMsg = (raw: string) => { if (raw.includes('"kicked"')) kicked = true; origOnMsg(raw); };
+  await tab2.connect();
+  await until(() => kicked && tab2.slot === 0, 3000, 'second tab');
+  ok(true, 'second tab takes over the seat and the first is told to stop');
+  a.ws = tab2.ws; tab2.ws.onmessage = (e) => a.onMsg(String(e.data)); // keep using "a" for the Mac
 
   a.send({ t: 'start' });
   await until(() => !!a.game && !!b.game, 15000, 'init on both clients');
@@ -96,13 +135,15 @@ try {
   b.send({ t: 'cmd', c: 'cmdTrain', a: [tcB.id, 'villager', 1] });
   a.send({ t: 'cmd', c: 'cmdTrain', a: [tcB.id, 'villager', 1] }); // foreign building: ignored
   b.send({ t: 'cmd', c: 'cheat' as never, a: ['robin hood'] }); // not an allowed command
+  b.send({ t: 'cmd', c: 'cmdBuildWall', a: [vilB, 'stone_wall', 0, 0, 1e8, 1e8] }); // absurd coordinates
+  b.send({ t: 'cmd', c: 'cmdMarket', a: ['sell', 'gold'] }); // not a market resource
   const goldB = g.players[b.you!].res.gold;
   await sleep(2500);
   const moved = vilA.filter((id) => { const u = g.units.get(id)!; return Math.hypot(u.x - start.get(id)!.x, u.y - start.get(id)!.y) > 2; });
   const towardTarget = vilA.every((id) => { const u = g.units.get(id)!; const s = start.get(id)!; return Math.hypot(u.x - tx, u.y - ty) < Math.hypot(s.x - tx, s.y - ty); });
   ok(moved.length === vilA.length && towardTarget, `own move command: ${moved.length}/${vilA.length} villagers walked toward the target`);
   ok(tcB.q.length + [...g.units.values()].filter((u) => u.o === b.you && u.t === 'villager').length - vilB.length === 1, 'iPad trained exactly one villager (foreign train order ignored)');
-  ok(g.players[b.you!].res.gold < goldB + 1000, 'cheat command rejected');
+  ok(g.players[b.you!].res.gold < goldB + 1000 && Number.isFinite(g.players[b.you!].res.gold), 'cheat, huge wall and bad market orders rejected');
 
   // chat
   a.send({ t: 'chat', text: 'hello team' });
@@ -137,6 +178,8 @@ try {
   ok(stateHash(b2.game!) === stateHash(g) && stateHash(a.game!) === stateHash(g), 'state identical after rejoin');
 
   // a new device without the token takes over a disconnected seat
+  // a vanished device (no close frame) is noticed by the heartbeat
+  (b2.ws as unknown as { _socket?: unknown }); b2.ws.onclose = null; b2.ws.onmessage = null;
   b2.ws.close();
   await until(() => !!a.lobby?.pauseReason?.includes('iPad'), 3000, 'waiting for iPad');
   const b3 = new TestClient(url, 'tok-new', 'iPad (new)');
@@ -148,6 +191,12 @@ try {
   a.send({ t: 'abort' });
   await until(() => a.lobby?.phase === 'lobby', 3000, 'back to lobby');
   ok(a.lobby!.slots.length === 3, 'abort returns to the lobby and keeps the table');
+  const ghost = new TestClient(url, 'tok-ghost', 'Visitor');
+  await ghost.connect();
+  await until(() => a.lobby?.slots.length === 4, 3000, 'visitor seat');
+  ghost.ws.close();
+  await until(() => a.lobby?.slots.length === 3, 6000, 'visitor seat freed');
+  ok(true, 'a device that leaves without coming back frees its lobby seat after the grace time');
 } catch (e) {
   failed++;
   console.log('FAIL  ' + (e as Error).message);

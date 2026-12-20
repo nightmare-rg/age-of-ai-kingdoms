@@ -16,7 +16,7 @@ export interface NetHandlers {
   init(g: Game): void;
   delta(d: Delta): void;
   error(text: string): void;
-  closed(): void;
+  closed(quiet?: boolean): void;
 }
 
 export function netName(): string {
@@ -84,6 +84,7 @@ export class NetClient {
 
   close() {
     this.closedByUs = true;
+    if (!this.game) this.send({ t: 'leave' });
     this.ws?.close();
     this.ws = null;
     this.game = null;
@@ -100,6 +101,11 @@ export class NetClient {
       case 'welcome': this.slot = m.you; this.claim = undefined; this.lobby = m.lobby; this.h.lobby(m.lobby); break;
       case 'lobby': this.lobby = m.lobby; this.slot = m.you; this.h.lobby(m.lobby); break;
       case 'err': this.h.error(m.text); break;
+      case 'kicked':
+        this.closedByUs = true;
+        this.h.error('This game was opened on another tab or device.');
+        this.h.closed(true);
+        break;
       case 'init': {
         const g = new Game(m.save.settings, m.save);
         applyTerrain(g, m.terrain, m.height);

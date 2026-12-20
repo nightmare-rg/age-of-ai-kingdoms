@@ -3,12 +3,12 @@
 
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
-import { extname, join, normalize, resolve } from 'node:path';
+import { extname, join, normalize, resolve, sep } from 'node:path';
 import { networkInterfaces } from 'node:os';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { Game, TICK } from '../src/sim/game';
 import type { Settings } from '../src/sim/types';
-import { CIV_LIST } from '../src/data/defs';
+import { BUILDINGS, CIV_LIST, TECH_BY_ID, UNITS } from '../src/data/defs';
 import {
   DeltaEncoder, NET_COMMANDS, NET_VERSION, snapshot,
   type ClientMsg, type LobbyRules, type LobbySlot, type LobbyState, type NetCommand, type ServerMsg,
@@ -18,10 +18,53 @@ const AI_NAMES = ['Charlemagne', 'Joan of Arc', 'Saladin', 'Genghis Khan', 'Barb
 const MAX_SLOTS = 6;
 const MAP_TYPES: Settings['mapType'][] = ['arabia', 'black_forest', 'lakes', 'coastal', 'highland', 'oasis'];
 
-interface Client { ws: WebSocket; token: string; name: string; slot: number | null }
-interface SlotState extends LobbySlot { token?: string }
+interface Client { ws: WebSocket; token: string; name: string; slot: number | null; lastPong: number }
 
-export interface HostOptions { port: number; dist?: string; log?: (s: string) => void }
+// Argument shapes of every network command (after the player id, which the server adds).
+type Arg = 'ids' | 'id' | 'id?' | 'xy' | 'bool' | 'bool?' | 'stance' | 'bkey' | 'ukey' | 'tech' | 'count' | 'qidx' | 'moveOpts' | 'buysell' | 'res3';
+const ARGS: Record<NetCommand, Arg[]> = {
+  cmdMove: ['ids', 'xy', 'xy', 'moveOpts'], cmdTarget: ['ids', 'id', 'bool?'], cmdAttack: ['ids', 'id'], cmdAttackGround: ['ids', 'xy', 'xy'],
+  cmdAutoVillagers: ['id', 'bool'], cmdStop: ['ids'], cmdStance: ['ids', 'stance'], cmdDelete: ['ids'], cmdGarrison: ['ids', 'id'],
+  cmdUngarrison: ['id'], cmdUnload: ['ids', 'xy', 'xy'], cmdTownBell: ['bool'], cmdBuild: ['ids', 'bkey', 'xy', 'xy', 'bool?'],
+  cmdBuildWall: ['ids', 'bkey', 'xy', 'xy', 'xy', 'xy'], cmdTrain: ['id', 'ukey', 'count'], cmdResearch: ['id', 'tech'],
+  cmdCancel: ['id', 'qidx'], cmdRally: ['id', 'xy', 'xy', 'id?'], cmdMarket: ['buysell', 'res3'], cmdScout: ['ids'],
+};
+const isId = (v: unknown) => Number.isInteger(v) && (v as number) > 0 && (v as number) < 2 ** 31;
+/** Returns cleaned arguments, or null when the message does not fit the command. */
+export function checkArgs(c: NetCommand, a: unknown[], mapSize: number): unknown[] | null {
+  const spec = ARGS[c];
+  if (!spec || a.length > spec.length) return null;
+  const out: unknown[] = [];
+  for (let i = 0; i < spec.length; i++) {
+    const v = a[i], k = spec[i];
+    if (v === undefined && (k === 'id?' || k === 'bool?' || k === 'moveOpts')) { out.push(undefined); continue; }
+    switch (k) {
+      case 'ids': if (!Array.isArray(v) || v.length > 400 || !v.every(isId)) return null; break;
+      case 'id': case 'id?': if (!isId(v)) return null; break;
+      case 'xy': if (typeof v !== 'number' || !Number.isFinite(v) || v < -1 || v > mapSize + 1) return null; break;
+      case 'bool': case 'bool?': if (typeof v !== 'boolean') return null; break;
+      case 'stance': if (![0, 1, 2, 3].includes(v as number)) return null; break;
+      case 'bkey': if (typeof v !== 'string' || !Object.hasOwn(BUILDINGS, v)) return null; break;
+      case 'ukey': if (typeof v !== 'string' || !Object.hasOwn(UNITS, v)) return null; break;
+      case 'tech': if (typeof v !== 'string' || !Object.hasOwn(TECH_BY_ID, v)) return null; break;
+      case 'count': if (!Number.isInteger(v) || (v as number) < 1 || (v as number) > 10) return null; break;
+      case 'qidx': if (!Number.isInteger(v) || (v as number) < 0 || (v as number) > 50) return null; break;
+      case 'buysell': if (v !== 'buy' && v !== 'sell') return null; break;
+      case 'res3': if (v !== 'food' && v !== 'wood' && v !== 'stone') return null; break;
+      case 'moveOpts': {
+        if (typeof v !== 'object' || v === null) return null;
+        const o = v as Record<string, unknown>;
+        out.push({ am: o.am === true, queue: o.queue === true, patrol: o.patrol === true });
+        continue;
+      }
+    }
+    out.push(v);
+  }
+  return out;
+}
+interface SlotState extends LobbySlot { token?: string; offlineSince?: number }
+
+export interface HostOptions { port: number; dist?: string; log?: (s: string) => void; heartbeatMs?: number; seatGraceMs?: number }
 
 export function startHost(opts: HostOptions) {
   const log = opts.log ?? ((s: string) => console.log(s));
@@ -50,6 +93,7 @@ export function startHost(opts: HostOptions) {
   const send = (c: Client, m: ServerMsg) => { if (c.ws.readyState === c.ws.OPEN) c.ws.send(JSON.stringify(m)); };
   const broadcastLobby = () => { const l = lobby(); for (const c of clients) send(c, { t: 'lobby', lobby: l, you: c.slot }); };
   const freeColor = () => { const used = new Set(slots.map((s) => s.color)); let c = 1; while (used.has(c) && c < 8) c++; return c; };
+  const online = (s: SlotState) => [...clients].some((c) => c.token === s.token);
   const missingHumans = () => (game ? slots.filter((s) => s.kind === 'human' && !game!.players[slotPlayer[slots.indexOf(s)]]?.defeated && ![...clients].some((c) => c.token === s.token)) : []);
   const pauseReason = () => { const m = missingHumans(); return m.length ? `Waiting for ${m.map((s) => s.name).join(', ')}` : userPaused ? 'Paused' : ''; };
   const isPaused = () => !!pauseReason();
@@ -73,6 +117,8 @@ export function startHost(opts: HostOptions) {
   const startGame = (): string | null => {
     if (game) return 'A game is already running.';
     if (slots.length < 2) return 'At least two players are needed.';
+    const off = slots.filter((s) => s.kind === 'human' && !online(s));
+    if (off.length) return `${off.map((s) => s.name).join(', ')} ${off.length > 1 ? 'are' : 'is'} offline: wait for them or remove the seat.`;
     const teams = new Set(slots.map((s, i) => (s.team ? 't' + s.team : 'p' + i)));
     if (teams.size < 2) return 'Everyone is on the same team: there would be no enemy.';
     const settings: Settings = {
@@ -128,11 +174,16 @@ export function startHost(opts: HostOptions) {
     if (!(NET_COMMANDS as readonly string[]).includes(m.c) || !Array.isArray(m.a)) return;
     const o = slotPlayer[c.slot];
     if (!o || game.players[o]?.defeated) return;
+    const args = checkArgs(m.c, m.a, game.grid.size);
+    if (!args) { log(`rejected ${m.c} from ${c.name}: bad arguments`); return; }
     try {
       const fn = (game as unknown as Record<NetCommand, (...a: unknown[]) => unknown>)[m.c];
-      const res = fn.call(game, o, ...m.a);
+      const res = fn.call(game, o, ...args);
       // a right-click on something the units can't act on becomes a plain move (as in single player)
-      if (m.c === 'cmdTarget' && !res && m.fb) game.cmdMove(o, m.a[0] as number[], m.fb[0], m.fb[1], { queue: m.fb[2] });
+      const fb = m.fb;
+      if (m.c === 'cmdTarget' && !res && Array.isArray(fb) && checkArgs('cmdMove', [args[0], fb[0], fb[1]], game.grid.size)) {
+        game.cmdMove(o, args[0] as number[], fb[0], fb[1], { queue: fb[2] === true });
+      }
     } catch (e) {
       log(`command ${m.c} from ${c.name} failed: ${(e as Error).message}`);
     }
@@ -146,8 +197,8 @@ export function startHost(opts: HostOptions) {
         if (m.v !== NET_VERSION) { send(c, { t: 'err', text: 'Version mismatch: reload the page.' }); c.ws.close(); return; }
         c.token = String(m.token).slice(0, 64);
         c.name = String(m.name || 'Player').slice(0, 16);
-        // the same device again (reload, lock screen): take its slot back
-        for (const o of clients) if (o !== c && o.token === c.token) { o.slot = null; o.ws.close(); }
+        // the same device again (reload, lock screen) or a second tab: the newest connection gets the seat
+        for (const o of clients) if (o !== c && o.token === c.token) { send(o, { t: 'kicked' }); o.token = ''; o.slot = null; o.ws.close(); }
         let idx = slots.findIndex((s) => s.kind === 'human' && s.token === c.token);
         if (idx < 0 && m.claim !== undefined && game) {
           // a device that lost its token takes over a disconnected human slot
@@ -155,7 +206,12 @@ export function startHost(opts: HostOptions) {
           if (s && s.kind === 'human' && missingHumans().includes(s)) { s.token = c.token; idx = m.claim; }
         }
         if (idx < 0 && !game) {
-          if (slots.length >= MAX_SLOTS) { const ai = slots.findIndex((s) => s.kind === 'ai'); if (ai >= 0) slots.splice(ai, 1); }
+          if (slots.length >= MAX_SLOTS) {
+            // make room: an offline human seat first, then an AI
+            let k = slots.findIndex((s) => s.kind === 'human' && !online(s));
+            if (k < 0) k = slots.findIndex((s) => s.kind === 'ai');
+            if (k >= 0) { slots.splice(k, 1); reindex(); }
+          }
           if (slots.length < MAX_SLOTS) {
             slots.push({ kind: 'human', name: c.name, civ: 'random', team: 0, diff: 1, color: freeColor(), token: c.token });
             idx = slots.length - 1;
@@ -171,7 +227,7 @@ export function startHost(opts: HostOptions) {
       case 'slot': {
         if (game) return;
         const s = slots[m.slot];
-        if (!s) return;
+        if (!s || typeof m.patch !== 'object' || m.patch === null) return;
         if (s.kind === 'human' && s.token !== c.token) return; // only your own human slot
         const p = m.patch;
         if (typeof p.name === 'string' && p.name.trim()) s.name = p.name.trim().slice(0, 16);
@@ -190,13 +246,16 @@ export function startHost(opts: HostOptions) {
         return;
       }
       case 'removeSlot': {
-        if (game || slots[m.slot]?.kind !== 'ai') return;
+        const s = slots[m.slot];
+        // AI seats, and seats of players who went offline in the lobby
+        if (game || !s || (s.kind === 'human' && online(s))) return;
         slots.splice(m.slot, 1);
+        reindex();
         broadcastLobby();
         return;
       }
       case 'rules': {
-        if (game) return;
+        if (game || typeof m.patch !== 'object' || m.patch === null) return;
         const p = m.patch;
         if (p.mapType && MAP_TYPES.includes(p.mapType)) rules.mapType = p.mapType;
         if (p.mapSize && [96, 120, 144, 168].includes(p.mapSize)) rules.mapSize = p.mapSize;
@@ -225,6 +284,13 @@ export function startHost(opts: HostOptions) {
         if (p) p.resigned = true;
         return;
       }
+      case 'leave': {
+        // explicit leave from the lobby frees the seat (a dropped connection keeps it)
+        if (!game) { slots = slots.filter((s) => !(s.kind === 'human' && s.token === c.token)); reindex(); }
+        c.token = ''; c.slot = null;
+        broadcastLobby();
+        return;
+      }
       case 'chat': {
         if (!game || c.slot === null) return;
         const text = String(m.text).trim().slice(0, 120);
@@ -250,45 +316,75 @@ export function startHost(opts: HostOptions) {
       return;
     }
     if (!dist) { res.writeHead(404); res.end(); return; }
-    let rel = decodeURIComponent(url.pathname);
+    let rel: string;
+    try { rel = decodeURIComponent(url.pathname); } catch { res.writeHead(400); res.end(); return; }
     if (rel.endsWith('/')) rel += 'index.html';
     const file = normalize(join(dist, rel));
-    if (!file.startsWith(dist)) { res.writeHead(403); res.end(); return; }
+    if (!file.startsWith(dist + sep)) { res.writeHead(403); res.end(); return; }
     try {
       const st = await stat(file);
       if (!st.isFile()) throw new Error('not a file');
       const body = await readFile(file);
       const type = MIME[extname(file).toLowerCase()] ?? 'application/octet-stream';
       const cache = rel.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache';
-      res.writeHead(200, { 'content-type': type, 'cache-control': cache, 'content-length': body.length });
+      // byte ranges: Safari streams audio this way
+      const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '');
+      if (range && (range[1] || range[2])) {
+        let a = range[1] ? +range[1] : body.length - +range[2];
+        let b = range[1] && range[2] ? +range[2] : body.length - 1;
+        a = Math.max(0, a); b = Math.min(body.length - 1, b);
+        if (a > b) { res.writeHead(416, { 'content-range': `bytes */${body.length}` }); res.end(); return; }
+        res.writeHead(206, { 'content-type': type, 'cache-control': cache, 'accept-ranges': 'bytes', 'content-range': `bytes ${a}-${b}/${body.length}`, 'content-length': b - a + 1 });
+        res.end(req.method === 'HEAD' ? undefined : body.subarray(a, b + 1));
+        return;
+      }
+      res.writeHead(200, { 'content-type': type, 'cache-control': cache, 'accept-ranges': 'bytes', 'content-length': body.length });
       res.end(req.method === 'HEAD' ? undefined : body);
     } catch {
       res.writeHead(404); res.end('not found');
     }
   };
 
-  const http = createServer((req, res) => { void serveFile(req, res); });
+  const http = createServer((req, res) => {
+    serveFile(req, res).catch((e) => { log(`http error: ${(e as Error).message}`); if (!res.headersSent) res.writeHead(500); res.end(); });
+  });
   const wss = new WebSocketServer({ server: http, path: '/mp', maxPayload: 64 * 1024 });
   wss.on('connection', (ws) => {
-    const c: Client = { ws, token: '', name: 'Player', slot: null };
+    const c: Client = { ws, token: '', name: 'Player', slot: null, lastPong: Date.now() };
     clients.add(c);
+    ws.on('pong', () => { c.lastPong = Date.now(); });
+    ws.on('message', () => { c.lastPong = Date.now(); });
     ws.on('message', (raw) => {
       let m: ClientMsg;
       try { m = JSON.parse(String(raw)); } catch { return; }
       if (!m || typeof m !== 'object') return;
       if (m.t !== 'hello' && !c.token) return;
-      onMessage(c, m);
+      try { onMessage(c, m); } catch (e) { log(`message ${String(m.t)} from ${c.name} failed: ${(e as Error).message}`); }
     });
-    ws.on('close', () => {
+    ws.on('close', (code) => {
       clients.delete(c);
-      if (c.token) log(`${c.name} disconnected`);
-      if (!game) {
-        slots = slots.filter((s) => !(s.kind === 'human' && s.token === c.token && ![...clients].some((o) => o.token === c.token)));
-        reindex();
-      }
+      if (c.token) log(`${c.name} disconnected (${code})`);
+      // the seat stays (lobby and game): an iPad that locks its screen comes back to the same place
+      for (const s of slots) if (s.kind === 'human' && s.token === c.token && !online(s)) s.offlineSince = Date.now();
       broadcastLobby();
     });
   });
+
+  // heartbeat: a device that vanished without closing the socket (Wi-Fi gone, iOS suspended) is dropped
+  // (a busy page can be slow to answer, so only several missed answers in a row count)
+  const beat = opts.heartbeatMs ?? 5000;
+  const heartbeat = setInterval(() => {
+    // lobby seats of devices that never came back are freed after a while
+    if (!game) {
+      const before = slots.length;
+      slots = slots.filter((s) => s.kind !== 'human' || online(s) || Date.now() - (s.offlineSince ?? Date.now()) < (opts.seatGraceMs ?? 120_000));
+      if (slots.length !== before) { reindex(); broadcastLobby(); }
+    }
+    for (const c of clients) {
+      if (Date.now() - c.lastPong > beat * 3.5) { log(`${c.name}: no answer for ${Math.round((Date.now() - c.lastPong) / 1000)} s, dropping`); c.ws.terminate(); continue; }
+      try { c.ws.ping(); } catch { /* closing */ }
+    }
+  }, beat);
 
   return new Promise<{ port: number; close: () => Promise<void>; game: () => Game | null }>((res) => {
     http.listen(opts.port, () => {
@@ -297,7 +393,7 @@ export function startHost(opts: HostOptions) {
       res({
         port,
         game: () => game,
-        close: () => new Promise((r) => { if (timer) clearInterval(timer); for (const c of clients) c.ws.terminate(); wss.close(); http.close(() => r()); }),
+        close: () => new Promise((r) => { if (timer) clearInterval(timer); clearInterval(heartbeat); for (const c of clients) c.ws.terminate(); wss.close(); http.close(() => r()); }),
       });
     });
   });

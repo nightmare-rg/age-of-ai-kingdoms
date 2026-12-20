@@ -460,7 +460,7 @@ export class Menus {
         <select data-f="civ"${dis}>${civOpts(s.civ)}</select>
         ${who}
         <select data-f="team"${dis}>${teamOpts(s.team)}</select>
-        ${s.kind === 'ai' && !inGame ? '<button class="x" data-act="del" aria-label="Remove AI">✕</button>' : '<span class="xs"></span>'}
+        ${(s.kind === 'ai' || !s.connected) && !inGame ? `<button class="x" data-act="del" aria-label="${s.kind === 'ai' ? 'Remove AI' : 'Remove offline player'}">✕</button>` : '<span class="xs"></span>'}
       </div>`;
     }).join('');
     const sel = (id: string, opts: [string | number, string][], v: string | number) => `<select id="${id}"${inGame ? ' disabled' : ''}>${opts.map(([k, n]) => `<option value="${k}"${String(k) === String(v) ? ' selected' : ''}>${n}</option>`).join('')}</select>`;
