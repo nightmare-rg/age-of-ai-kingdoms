@@ -731,8 +731,8 @@ export class Hud {
     // fog
     for (let i = 0; i < S * S; i++) {
       if (g.visible[i]) continue;
-      const k = g.explored[i] ? 0.55 : 0;
-      d[i * 4] *= k; d[i * 4 + 1] *= k; d[i * 4 + 2] *= k;
+      if (!g.explored[i]) { d[i * 4] = 34; d[i * 4 + 1] = 36; d[i * 4 + 2] = 32; continue; } // unexplored: dark grey, so the map edge stays visible against the black outside
+      d[i * 4] *= 0.55; d[i * 4 + 1] *= 0.55; d[i * 4 + 2] *= 0.55;
     }
     this.miniCanvas!.getContext('2d')!.putImageData(img, 0, 0);
     const ctx = cv.getContext('2d')!;
