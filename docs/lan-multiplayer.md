@@ -1,10 +1,10 @@
 # LAN-Multiplayer
 
-Stand 20.12.2026, Branch `multiplayer`.
+Beta, nur im eigenen Netzwerk. Stand 20.12.2026.
 
 ## Spielen
 
-1. Auf Mac und iPad im Heimnetz `http://192.168.2.166:5300` öffnen (oder `http://nas.local:5300`).
+1. Auf Mac und iPad im Heimnetz `http://<host-ip>:5300` öffnen.
 2. Im Hauptmenü **LAN Multiplayer** wählen. Jedes Gerät bekommt einen Platz in der Lobby.
 3. Teams, Volk und Farbe am eigenen Platz einstellen, mit **+ Add AI player** KI-Gegner dazunehmen. Karte, Regeln und Spieltempo darf jeder ändern.
 4. **Start Game** startet für alle.
@@ -16,24 +16,24 @@ Verliert ein Gerät die Verbindung (iPad gesperrt, WLAN weg), pausiert das Spiel
 ## Aufbau
 
 - Der Server (`server/server.ts`) rechnet die Partie, die Browser zeigen nur an und schicken Befehle. Grund: Safari und Chrome rechnen Gleitkomma-Mathematik nicht garantiert gleich, deshalb kein Lockstep.
-- Pro Tick (10× pro Sekunde mal Spieltempo) gehen nur geänderte Felder raus, etwa 5 KB pro Tick.
+- Pro Tick (10× pro Sekunde mal Spieltempo) gehen nur geänderte Felder raus, komprimiert und höchstens etwa 10 Updates pro Sekunde.
 - Der Server prüft jeden Befehl: Spieler kommt aus der Verbindung, Argumente werden auf Typ und Kartenbereich geprüft, fremde Einheiten und Gebäude werden ignoriert.
 
-## Betrieb auf dem NAS
+## Betrieb auf einem NAS oder Heimserver
 
 | | |
 |---|---|
-| Ordner | `/volume2/docker/kingdoms-lan` |
+| Ordner | z. B. `/volume1/docker/kingdoms-lan` |
 | Container / Image | `kingdoms-lan` / `age-of-ai-kingdoms-lan:latest` |
 | Port | 5300 |
-| Health | `http://192.168.2.166:5300/healthz` liefert `ok` |
+| Health | `http://<host-ip>:5300/healthz` liefert `ok` |
 
 Aktualisieren vom Mac aus (Repo-Ordner, gewünschter Stand ausgecheckt):
 
 ```bash
 git archive --format=tar.gz -o /tmp/kingdoms.tgz HEAD
-ssh joe@nas.local -p 22 -i ~/.ssh/id_rsa 'cat > /volume2/docker/kingdoms-lan/src.tgz' < /tmp/kingdoms.tgz
-ssh joe@nas.local -p 22 -i ~/.ssh/id_rsa 'cd /volume2/docker/kingdoms-lan && tar -xzf src.tgz && rm src.tgz && docker compose up -d --build'
+ssh <user>@<host> 'cat > /volume1/docker/kingdoms-lan/src.tgz' < /tmp/kingdoms.tgz
+ssh <user>@<host> 'cd /volume1/docker/kingdoms-lan && tar -xzf src.tgz && rm src.tgz && docker compose up -d --build'
 ```
 
 Lokal ohne Docker: `npm run build && npm run host` (Port 5300).

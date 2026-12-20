@@ -1,6 +1,6 @@
 // Browser end-to-end check of LAN multiplayer: a Mac (Chromium, mouse) and an iPad (WebKit, touch)
 // Needs Playwright with Chromium and WebKit (not a project dependency), e.g. in a scratch folder:
-//   npm i playwright && npx playwright install chromium webkit && node <repo>/scripts/mp-browsercheck.mjs http://nas.local:5300
+//   npm i playwright && npx playwright install chromium webkit && node <repo>/scripts/mp-browsercheck.mjs http://<host-ip>:5300
 // join the same host, form a team against an AI, give orders and see the same world.
 // Usage: node e2e.mjs http://host:port [screenshotDir]
 import { chromium, webkit, devices } from 'playwright';

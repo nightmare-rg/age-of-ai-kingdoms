@@ -74,17 +74,18 @@ export class Menus {
       <div class="menu-btns">
         ${auto ? `<button class="btn primary" id="m-continue">Continue <small style="opacity:.7">(${fmtTime(auto.time)}, ${AGE_NAMES[auto.age]})</small></button>` : ''}
         <button class="btn ${auto ? '' : 'primary'}" id="m-new">New Game</button>
-        <button class="btn hidden" id="m-lan">LAN Multiplayer</button>
+        <button class="btn hidden" id="m-lan">LAN Multiplayer <small style="opacity:.7">(beta)</small></button>
         <button class="btn" id="m-load">Load Game</button>
         <button class="btn" id="m-civs">Civilizations</button>
         <button class="btn" id="m-help">How to Play</button>
         <button class="btn" id="m-settings">Settings</button>
+        <div class="sub hidden" id="m-lan-info" style="font-size:12px;opacity:.75;max-width:340px">LAN multiplayer (beta) only works in your own network, with the host server from the project running there.</div>
       </div>
       <div class="version">Single player vs AI · Built with Three.js · Inspired by Age of Empires II and <a style="color:#c8a060" href="https://github.com/alexvilelabah/age-of-ai" target="_blank" rel="noopener">Age of AI</a></div>`);
     this.on('#m-continue', () => this.app.loadFrom(SAVE_KEYS[0]));
     this.on('#m-new', () => this.showSetup());
     this.on('#m-lan', () => this.app.openNet());
-    void NetClient.available().then((yes) => { if (yes) this.root.querySelector('#m-lan')?.classList.remove('hidden'); });
+    void NetClient.available().then((yes) => { this.root.querySelector(yes ? '#m-lan' : '#m-lan-info')?.classList.remove('hidden'); });
     this.on('#m-load', () => this.showLoad(() => this.showMain()));
     this.on('#m-civs', () => this.showCivs());
     this.on('#m-help', () => this.showHelp(() => this.showMain()));
@@ -438,7 +439,7 @@ export class Menus {
     const l = net.lobby;
     const link = `http://${location.host}`;
     if (!l) {
-      this.open(`<h2>LAN Multiplayer</h2><div class="sub">Connecting to ${esc(location.host)}…</div>
+      this.open(`<h2>LAN Multiplayer <small style="opacity:.6">beta</small></h2><div class="sub">Connecting to ${esc(location.host)}…</div>
         <div class="row" style="margin-top:16px"><button class="btn" id="n-back">Back</button></div>`);
       this.on('#n-back', () => app.leaveNet());
       return;
@@ -466,7 +467,7 @@ export class Menus {
     const sel = (id: string, opts: [string | number, string][], v: string | number) => `<select id="${id}"${inGame ? ' disabled' : ''}>${opts.map(([k, n]) => `<option value="${k}"${String(k) === String(v) ? ' selected' : ''}>${n}</option>`).join('')}</select>`;
     const takeover = inGame && mine === null ? l.slots.map((s, i) => (s.kind === 'human' && !s.connected ? `<button class="btn" data-claim="${i}">Play as ${esc(s.name)}</button>` : '')).join('') : '';
     this.open(`
-      <h2>LAN Multiplayer</h2>
+      <h2>LAN Multiplayer <small style="opacity:.6">beta</small></h2>
       <div class="sub">Other players open <b style="color:var(--gold)">${esc(link)}</b> on the same network.</div>
       ${inGame ? `<div class="civinfo">A game is running${l.paused ? ` (${esc(l.pauseReason ?? 'paused')})` : ''}.${mine !== null ? ' Rejoining…' : takeover ? ' Pick your seat:' : ' Every seat is taken.'}</div><div class="menu-btns">${takeover}</div>` : ''}
       <h3>Players</h3>

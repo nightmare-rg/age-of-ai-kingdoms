@@ -3,7 +3,11 @@
 A browser real-time strategy game inspired by **Age of Empires II**, built for **phones and desktop**.
 Single player against computer opponents — no install, no server.
 
-**▶ Play:** https://robjos1-coder.github.io/age-of-ai-kingdoms/ *(once GitHub Pages is enabled)*
+**▶ Play (single player):** https://nightmare-rg.github.io/age-of-ai-kingdoms/
+
+> **LAN multiplayer (beta):** this fork adds multiplayer for several devices **in your own network only**. It needs the small host server from this repo running on a computer or NAS in that network, so it is not available on the GitHub Pages version above. The mode is in beta; expect rough edges. See [LAN multiplayer](#lan-multiplayer-beta).
+
+This is a fork of [robjos1-coder/age-of-ai-kingdoms](https://github.com/robjos1-coder/age-of-ai-kingdoms). See [What this fork adds](#what-this-fork-adds).
 
 ## Features
 
@@ -22,6 +26,30 @@ Single player against computer opponents — no install, no server.
 - Animated units, fire/smoke/dust effects, drifting cloud shadows.
 - Installable as an app (PWA) and works offline after the first load.
 
+## What this fork adds
+
+All additions are by [nightmare-rg](https://github.com/nightmare-rg) on top of the original project:
+
+- **LAN multiplayer (beta)**: host-authoritative Node server (`server/`), lobby with teams, AI players you add or remove yourself, pause for all, chat, rejoin after a lost connection, compressed state updates. Docker image for a home server or NAS.
+- **Repair crew**: a villager command (own icon) that keeps repairing damaged own buildings while idle.
+- **Bigger maps**: Huge (216) and Giant (256).
+- **Black Forest** is really forested now (the density value was inverted).
+- **Minimap** draws unexplored land dark grey, so the map edge stays visible.
+- Faster map generation (about 3×).
+
+## LAN multiplayer (beta)
+
+Works **only inside your own network** and is in **beta**. One machine runs the host, every device opens it in the browser:
+
+```bash
+npm install
+npm run build
+npm run host            # serves the game and the multiplayer server on port 5300
+# or with Docker:  docker compose up -d --build
+```
+
+Then open `http://<host-ip>:5300` on each device (Mac, iPad, phone) and choose **LAN Multiplayer (beta)** in the main menu. Details in [docs/lan-multiplayer.md](docs/lan-multiplayer.md). There is no internet play, no accounts and no encryption: use it in a trusted home network only.
+
 ## Controls
 
 **Touch:** tap to select · tap ground/enemy/resource to command · two-finger drag to scroll · pinch to zoom · twist to rotate · long-press + drag to box-select · long-press a button for info.
@@ -37,6 +65,7 @@ npm run dev        # http://localhost:5299
 npm run build      # production build in dist/
 npm run check:viewport  # rotation, camera proportions and canvas sizing regression checks
 npm run check:interaction  # mobile sheep commands and food harvesting regression checks
+npm run check:mp   # multiplayer server with two headless clients, repair crew
 node --import tsx scripts/simtest.ts 30 arabia 42   # headless AI-vs-AI soak test
 ```
 
