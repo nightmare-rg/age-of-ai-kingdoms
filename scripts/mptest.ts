@@ -75,7 +75,8 @@ try {
   b.send({ t: 'slot', slot: b.slotIndex(), patch: { team: 1, civ: 'franks' } });
   b.send({ t: 'slot', slot: a.slotIndex(), patch: { name: 'Hacked' } }); // foreign slot: must be ignored
   a.send({ t: 'addAi' });
-  a.send({ t: 'rules', patch: { mapSize: 96, speed: 3 } });
+  a.send({ t: 'rules', patch: { mapSize: 96, speed: 3, popCap: 500 } });
+  a.send({ t: 'rules', patch: { popCap: 600 } }); // not offered: must be ignored
   await until(() => b.lobby?.slots.length === 3 && b.lobby.rules.speed === 3, 3000, 'AI slot + rules');
   a.send({ t: 'slot', slot: 2, patch: { team: 2, diff: 0 } });
   await until(() => b.lobby?.slots[2].team === 2, 3000, 'AI team');
@@ -124,6 +125,7 @@ try {
   a.send({ t: 'start' });
   await until(() => !!a.game && !!b.game, 15000, 'init on both clients');
   const g = host.game()!;
+  ok(g.settings.popCap === 500 && a.game!.settings.popCap === 500, 'population limit 500 set in the lobby, 600 refused');
   ok(a.you !== b.you && a.you! > 0 && b.you! > 0, `players assigned (Mac=${a.you}, iPad=${b.you})`);
   ok(g.allied(a.you!, b.you!) && g.enemy(a.you!, 3), 'humans are allies, AI is the enemy');
   ok(g.grid.size === 120, `three players on Tiny get at least a Small map (${g.grid.size})`);

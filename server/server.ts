@@ -8,7 +8,7 @@ import { networkInterfaces } from 'node:os';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { Game, TICK } from '../src/sim/game';
 import type { Settings } from '../src/sim/types';
-import { BUILDINGS, CIV_LIST, TECH_BY_ID, UNITS } from '../src/data/defs';
+import { BUILDINGS, CIV_LIST, POP_CAPS, TECH_BY_ID, UNITS } from '../src/data/defs';
 import {
   DeltaEncoder, NET_COMMANDS, NET_VERSION, snapshot,
   type ClientMsg, type LobbyRules, type LobbySlot, type LobbyState, type NetCommand, type ServerMsg,
@@ -281,7 +281,7 @@ export function startHost(opts: HostOptions) {
         if (p.mapSize && [96, 120, 144, 168, 216, 256].includes(p.mapSize)) rules.mapSize = p.mapSize;
         if (p.startRes && ['standard', 'medium', 'high'].includes(p.startRes)) rules.startRes = p.startRes;
         if (p.startAge && [1, 2, 3, 4].includes(p.startAge)) rules.startAge = p.startAge;
-        if (p.popCap && [75, 100, 125, 150, 200].includes(p.popCap)) rules.popCap = p.popCap;
+        if (p.popCap && POP_CAPS.includes(p.popCap)) rules.popCap = p.popCap;
         if (p.victory && ['standard', 'conquest'].includes(p.victory)) rules.victory = p.victory;
         if (p.reveal && ['normal', 'explored', 'all'].includes(p.reveal)) rules.reveal = p.reveal;
         if (p.speed && [1, 1.5, 1.7, 2, 3].includes(p.speed)) rules.speed = p.speed;

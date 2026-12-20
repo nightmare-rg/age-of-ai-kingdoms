@@ -1,4 +1,4 @@
-import { AGE_NAMES, CIVS, CIV_LIST, PLAYER_COLORS, PLAYER_COLOR_NAMES, unitDef, type CivId } from '../data/defs';
+import { AGE_NAMES, CIVS, CIV_LIST, PLAYER_COLORS, PLAYER_COLOR_NAMES, POP_CAPS, unitDef, type CivId } from '../data/defs';
 import type { Settings } from '../sim/types';
 import { applyAudioSettings, audioSettings, music, play } from '../audio/sfx';
 import { SAVE_KEYS, type App } from './app';
@@ -128,7 +128,7 @@ export class Menus {
       <div class="grid2">
         <label class="f">Starting resources<select id="s-res"><option value="standard">Standard</option><option value="medium">Medium</option><option value="high">High</option></select></label>
         <label class="f">Starting age<select id="s-age">${[1, 2, 3, 4].map((a) => `<option value="${a}">${AGE_NAMES[a]}</option>`).join('')}</select></label>
-        <label class="f">Population limit<select id="s-pop">${[75, 100, 125, 150, 200].map((n) => `<option value="${n}">${n}</option>`).join('')}</select></label>
+        <label class="f">Population limit<select id="s-pop">${POP_CAPS.map((n) => `<option value="${n}">${n}</option>`).join('')}</select></label>
         <label class="f">Victory<select id="s-vic"><option value="standard">Standard (conquest, wonder, relics)</option><option value="conquest">Conquest only</option></select></label>
         <label class="f">Reveal map<select id="s-rev"><option value="normal">Normal</option><option value="explored">Explored</option><option value="all">All visible</option></select></label>
       </div>
@@ -479,7 +479,7 @@ export class Menus {
         <label class="f">Map size${sel('n-size', SIZES, r.mapSize)}</label>
         <label class="f">Starting resources${sel('n-res', [['standard', 'Standard'], ['medium', 'Medium'], ['high', 'High']], r.startRes)}</label>
         <label class="f">Starting age${sel('n-age', [1, 2, 3, 4].map((a) => [a, AGE_NAMES[a]]), r.startAge)}</label>
-        <label class="f">Population limit${sel('n-pop', [75, 100, 125, 150, 200].map((n) => [n, String(n)]), r.popCap)}</label>
+        <label class="f">Population limit${sel('n-pop', POP_CAPS.map((n) => [n, String(n)]), r.popCap)}</label>
         <label class="f">Victory${sel('n-vic', [['standard', 'Standard (conquest, wonder, relics)'], ['conquest', 'Conquest only']], r.victory)}</label>
         <label class="f">Reveal map${sel('n-rev', [['normal', 'Normal'], ['explored', 'Explored'], ['all', 'All visible']], r.reveal)}</label>
         <label class="f">Game speed${sel('n-speed', [[1, 'Slow (1.0×)'], [1.5, 'Normal (1.5×)'], [1.7, 'AoE2 Normal (1.7×)'], [2, 'Fast (2.0×)'], [3, 'Very fast (3.0×)']], r.speed)}</label>

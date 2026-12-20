@@ -33,6 +33,7 @@ All additions are by [nightmare-rg](https://github.com/nightmare-rg) on top of t
 - **LAN multiplayer (beta)**: host-authoritative Node server (`server/`), lobby with teams, AI players you add or remove yourself, pause for all, chat, rejoin after a lost connection, compressed state updates. Docker image for a home server or NAS.
 - **Repair crew**: a villager command (own icon) that keeps repairing damaged own buildings while idle.
 - **Bigger maps**: Huge (216) and Giant (256).
+- **Higher population limits**: 250, 300, 400 and 500 in addition to the original 75 to 200.
 - **Black Forest** is really forested now (the density value was inverted).
 - **Minimap** draws unexplored land dark grey, so the map edge stays visible.
 - Faster map generation (about 3×).

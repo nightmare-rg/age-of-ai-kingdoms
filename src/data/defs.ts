@@ -564,3 +564,6 @@ export const AGE_NUM = ['', 'I', 'II', 'III', 'IV'];
 
 export const PLAYER_COLORS = ['#888888', '#2f6fe4', '#e23b3b', '#2fb350', '#f2c230', '#2ec6d0', '#a453e0', '#9e9e9e', '#f08a24'];
 export const PLAYER_COLOR_NAMES = ['', 'Blue', 'Red', 'Green', 'Yellow', 'Cyan', 'Purple', 'Grey', 'Orange'];
+
+/** population limits offered in single player and the LAN lobby */
+export const POP_CAPS = [75, 100, 125, 150, 200, 250, 300, 400, 500];
