@@ -19,7 +19,7 @@ class TestClient {
   you: number | null = null;
   slot: number | null = null;
   game: Game | null = null;
-  bytes = 0; deltas = 0;
+  bytes = 0; deltas = 0; leaked = new Set<string>();
   errors: string[] = [];
   msgs: string[] = [];
   constructor(public url: string, public token: string, public name: string) {}
@@ -47,6 +47,7 @@ class TestClient {
     }
     if (m.t === 'd' && this.game) {
       this.bytes += raw.length; this.deltas++;
+      for (const e of Object.values(m.d.u ?? {})) for (const k of ['path', 'px', 'py', 'repath', 'scan', 'cd', 'at', 'pi']) if (k in (e as object)) this.leaked.add(k);
       applyDelta(this.game, m.d);
       for (const e of this.game.events) if (e.k === 'msg' && e.text) this.msgs.push(e.text);
       this.game.events = [];
@@ -129,6 +130,12 @@ try {
   ok(g.players.filter((p) => p.human).length === 2 && g.ais.length === 1, 'server: two humans, one AI controller');
 
   await until(() => a.deltas > 20 && b.deltas > 20, 8000, 'deltas flowing');
+  {
+    const t0 = g.tickCount, d0 = a.deltas;
+    await new Promise((r) => setTimeout(r, 1500));
+    const ticks = g.tickCount - t0, sent = a.deltas - d0;
+    ok(ticks > 20 && sent <= Math.ceil(ticks / 3) + 1 && sent >= Math.floor(ticks / 3) - 1, `at speed 3 one update covers three ticks (${ticks} ticks, ${sent} updates)`);
+  }
   // commands: Mac moves its villagers, iPad tries to move the Mac's villagers (must be ignored)
   const vilA = [...g.units.values()].filter((u) => u.o === a.you && u.t === 'villager').map((u) => u.id);
   const vilB = [...g.units.values()].filter((u) => u.o === b.you && u.t === 'villager').map((u) => u.id);
@@ -181,6 +188,7 @@ try {
   await until(() => b.msgs.some((m) => m.includes('still there?')), 3000, 'chat while paused');
   ok(true, 'chat arrives while the game is paused');
   ok(tcB.q.length === qB && g.players[b.you!].res.food === foodB, 'orders during a pause are ignored (no hidden spending)');
+  ok(a.leaked.size === 0 && b.leaked.size === 0, 'server-only unit fields are not sent' + (a.leaked.size ? ' ' + [...a.leaked] : ''));
   console.log(`      delta size avg ${(a.bytes / a.deltas / 1024).toFixed(1)} KB over ${a.deltas} ticks`);
 
   // a simulation error pauses the match instead of killing the host

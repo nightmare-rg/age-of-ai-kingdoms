@@ -245,7 +245,8 @@ export function applyDelta(g: Game, d: Delta) {
   // interpolation runs from where units are now to the new positions (one delta may cover several ticks)
   for (const u of g.units.values()) { u.px = u.x; u.py = u.y; }
   merge(g.units as Map<number, object>, d.u);
-  for (const id of Object.keys(d.u ?? {})) { const u = g.units.get(+id); if (u && u.px === undefined) { u.px = u.x; u.py = u.y; } }
+  // new units, and units that jumped (left a ship or building), appear in place instead of sliding
+  for (const id of Object.keys(d.u ?? {})) { const u = g.units.get(+id); if (u && (u.px === undefined || Math.abs(u.x - u.px) + Math.abs(u.y - u.py) > 4)) { u.px = u.x; u.py = u.y; } }
   merge(g.relics as Map<number, object>, d.r);
   for (const [id, ed] of Object.entries(d.b ?? {})) {
     const cur = g.buildings.get(+id);

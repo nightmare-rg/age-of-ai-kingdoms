@@ -256,7 +256,8 @@ export class App {
     this.updateGhost();
     const renderStart = this.graphicsStats ? performance.now() : 0;
     const cpuStart = this.frameStart;
-    this.renderer.render(this.paused ? 1 : Math.min(1, this.acc / (this.net ? this.netSpan : TICK)), dt);
+    this.renderer.alphaSpan = this.net ? this.netSpan : TICK;
+    this.renderer.render(this.paused ? 1 : Math.min(1, this.acc / this.renderer.alphaSpan), dt);
     if (this.graphicsStats && !document.hidden) {
       if (!this.measuredSince) this.measuredSince = now;
       this.measuredRenderMs += performance.now() - renderStart;

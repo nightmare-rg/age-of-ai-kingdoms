@@ -401,6 +401,9 @@ export class Renderer {
 
   // ------------------------------------------------------------------ picking
 
+  /** game seconds that alpha 0..1 spans: one tick, or a whole network update */
+  alphaSpan = 0.1;
+
   unitRenderPos(u: Unit, alpha: number): [number, number] {
     return [u.px + (u.x - u.px) * alpha, u.py + (u.y - u.py) * alpha];
   }
@@ -862,7 +865,7 @@ export class Renderer {
     // projectiles
     for (const p of g.projectiles) {
       if (p.t < 0) continue;
-      const t = Math.min(1, (p.t + alpha * 0.1) / p.dur);
+      const t = Math.min(1, (p.t + alpha * this.alphaSpan) / p.dur);
       const x = p.sx + (p.tx - p.sx) * t;
       const y = p.sy + (p.ty - p.sy) * t;
       if (!inView(x, y) || !g.isVisible(x, y)) continue;
