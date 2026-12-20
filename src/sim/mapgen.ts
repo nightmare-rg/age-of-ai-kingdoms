@@ -272,7 +272,8 @@ export function generateMap(settings: Settings, nPlayers: number): MapGenResult 
   });
 
   // ---------------------------------------------------------------- forests
-  const forestDensity = type === 'black_forest' ? 0.43 : type === 'arabia' ? 0.69 : type === 'oasis' ? 0.7 : 0.64;
+  // higher = more forest (threshold is 1.3 - density); Black Forest is meant to be the densest map
+  const forestDensity = type === 'black_forest' ? 0.78 : type === 'arabia' ? 0.69 : type === 'oasis' ? 0.7 : 0.64;
   const clearR = type === 'black_forest' ? 15 : 13;
   for (let y = 1; y < S - 1; y++) {
     for (let x = 1; x < S - 1; x++) {

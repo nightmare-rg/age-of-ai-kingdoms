@@ -258,7 +258,7 @@ export function startHost(opts: HostOptions) {
         if (game || typeof m.patch !== 'object' || m.patch === null) return;
         const p = m.patch;
         if (p.mapType && MAP_TYPES.includes(p.mapType)) rules.mapType = p.mapType;
-        if (p.mapSize && [96, 120, 144, 168].includes(p.mapSize)) rules.mapSize = p.mapSize;
+        if (p.mapSize && [96, 120, 144, 168, 216, 256].includes(p.mapSize)) rules.mapSize = p.mapSize;
         if (p.startRes && ['standard', 'medium', 'high'].includes(p.startRes)) rules.startRes = p.startRes;
         if (p.startAge && [1, 2, 3, 4].includes(p.startAge)) rules.startAge = p.startAge;
         if (p.popCap && [75, 100, 125, 150, 200].includes(p.popCap)) rules.popCap = p.popCap;

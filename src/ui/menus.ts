@@ -15,7 +15,7 @@ const MAPS: [Settings['mapType'], string, string][] = [
   ['highland', 'Highland', 'Steep hills and small lakes. Hold the high ground!'],
   ['oasis', 'Oasis', 'Desert with a palm-ringed oasis in the centre.'],
 ];
-const SIZES: [number, string][] = [[96, 'Tiny (96)'], [120, 'Small (120)'], [144, 'Medium (144)'], [168, 'Large (168)']];
+const SIZES: [number, string][] = [[96, 'Tiny (96)'], [120, 'Small (120)'], [144, 'Medium (144)'], [168, 'Large (168)'], [216, 'Huge (216)'], [256, 'Giant (256)']];
 const DIFFS = ['Easy', 'Moderate', 'Hard', 'Hardest', 'Extreme'];
 const DIFF_DESC = [
   'Slow, relaxed opponents that gather 20% slower and attack late. Good for learning.',
