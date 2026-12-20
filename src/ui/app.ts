@@ -857,7 +857,7 @@ export class App {
         const vils = units.filter((u) => u.t === 'villager');
         const crewOn = vils.length > 0 && vils.every((u) => u.crew);
         out.push({
-          key: 'crew', icon: ICON.repair, name: crewOn ? 'Repair Crew (on)' : 'Repair Crew', on: crewOn,
+          key: 'crew', icon: ICON.crew, name: crewOn ? 'Repair Crew (on)' : 'Repair Crew', on: crewOn,
           desc: 'Keep repairing by itself: walks to the nearest damaged building of yours, repairs it, then the next. Waits when resources run out. Tap again or give any other order to stop.',
           act: () => { g.cmdRepairCrew(me, vils.map((u) => u.id)); this.hud.toast(crewOn ? 'Repair crew off' : 'Repair crew on', 'gold', 1500); this.hud.dirty = true; play('click'); },
         });
