@@ -1,0 +1,158 @@
+// LAN multiplayer end-to-end check without a browser: node --import tsx scripts/mptest.ts
+// Starts the host, connects two WebSocket clients that mirror the game exactly like the browser does,
+// and checks lobby, teams, commands, ownership, state equality, chat, pause and reconnect.
+import { startHost } from '../server/server';
+import { Game } from '../src/sim/game';
+import { applyDelta, applyTerrain, NET_VERSION, stateHash, type ClientMsg, type LobbyState, type ServerMsg } from '../src/net/protocol';
+
+let failed = 0;
+const ok = (cond: unknown, what: string) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${what}`); if (!cond) failed++; };
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function until(f: () => boolean, ms = 8000, what = 'condition') {
+  const t0 = Date.now();
+  while (!f()) { if (Date.now() - t0 > ms) throw new Error('timeout waiting for ' + what); await sleep(20); }
+}
+
+class TestClient {
+  ws!: WebSocket;
+  lobby: LobbyState | null = null;
+  you: number | null = null;
+  slot: number | null = null;
+  game: Game | null = null;
+  bytes = 0; deltas = 0;
+  errors: string[] = [];
+  msgs: string[] = [];
+  constructor(public url: string, public token: string, public name: string) {}
+  connect(claim?: number) {
+    return new Promise<void>((res, rej) => {
+      this.ws = new WebSocket(this.url);
+      this.ws.onopen = () => { this.send({ t: 'hello', v: NET_VERSION, token: this.token, name: this.name, claim }); res(); };
+      this.ws.onerror = () => rej(new Error('ws error'));
+      this.ws.onmessage = (e) => this.onMsg(String(e.data));
+    });
+  }
+  send(m: ClientMsg) { this.ws.send(JSON.stringify(m)); }
+  onMsg(raw: string) {
+    const m = JSON.parse(raw) as ServerMsg;
+    if (m.t === 'welcome') { this.lobby = m.lobby; this.slot = m.you; }
+    if (m.t === 'lobby') { this.lobby = m.lobby; this.slot = m.you; }
+    if (m.t === 'err') this.errors.push(m.text);
+    if (m.t === 'init') {
+      const g = new Game(m.save.settings, m.save);
+      applyTerrain(g, m.terrain, m.height);
+      g.human = m.you;
+      applyDelta(g, { meta: m.extra });
+      g.events = [];
+      this.game = g; this.you = m.you;
+    }
+    if (m.t === 'd' && this.game) {
+      this.bytes += raw.length; this.deltas++;
+      applyDelta(this.game, m.d);
+      for (const e of this.game.events) if (e.k === 'msg' && e.text) this.msgs.push(e.text);
+      this.game.events = [];
+    }
+  }
+  slotIndex() { return this.slot!; }
+}
+
+const host = await startHost({ port: 0, log: () => {} });
+const url = `ws://127.0.0.1:${host.port}/mp`;
+try {
+  const a = new TestClient(url, 'tok-a', 'Mac');
+  const b = new TestClient(url, 'tok-b', 'iPad');
+  await a.connect(); await b.connect();
+  await until(() => a.lobby?.slots.length === 2 && b.lobby?.slots.length === 2, 3000, 'two humans in lobby');
+  ok(a.lobby!.slots.every((s) => s.kind === 'human' && s.connected), 'lobby: two connected human slots');
+
+  // teams: both humans on team 1, one AI on team 2
+  a.send({ t: 'slot', slot: a.slotIndex(), patch: { team: 1, civ: 'britons' } });
+  b.send({ t: 'slot', slot: b.slotIndex(), patch: { team: 1, civ: 'franks' } });
+  b.send({ t: 'slot', slot: a.slotIndex(), patch: { name: 'Hacked' } }); // foreign slot: must be ignored
+  a.send({ t: 'addAi' });
+  a.send({ t: 'rules', patch: { mapSize: 96, speed: 3 } });
+  await until(() => b.lobby?.slots.length === 3 && b.lobby.rules.speed === 3, 3000, 'AI slot + rules');
+  a.send({ t: 'slot', slot: 2, patch: { team: 2, diff: 0 } });
+  await until(() => b.lobby?.slots[2].team === 2, 3000, 'AI team');
+  ok(b.lobby!.slots[0].name === 'Mac', 'lobby: a player cannot rename another human');
+  ok(b.lobby!.slots[0].team === 1 && b.lobby!.slots[1].team === 1, 'lobby: both humans on team 1');
+
+  a.send({ t: 'start' });
+  await until(() => !!a.game && !!b.game, 15000, 'init on both clients');
+  const g = host.game()!;
+  ok(a.you !== b.you && a.you! > 0 && b.you! > 0, `players assigned (Mac=${a.you}, iPad=${b.you})`);
+  ok(g.allied(a.you!, b.you!) && g.enemy(a.you!, 3), 'humans are allies, AI is the enemy');
+  ok(g.players.filter((p) => p.human).length === 2 && g.ais.length === 1, 'server: two humans, one AI controller');
+
+  await until(() => a.deltas > 20 && b.deltas > 20, 8000, 'deltas flowing');
+  // commands: Mac moves its villagers, iPad tries to move the Mac's villagers (must be ignored)
+  const vilA = [...g.units.values()].filter((u) => u.o === a.you && u.t === 'villager').map((u) => u.id);
+  const vilB = [...g.units.values()].filter((u) => u.o === b.you && u.t === 'villager').map((u) => u.id);
+  const start = new Map(vilA.map((id) => [id, { x: g.units.get(id)!.x, y: g.units.get(id)!.y }]));
+  const tcA = [...g.buildings.values()].find((x) => x.o === a.you && x.t === 'town_center')!;
+  const [tx, ty] = [tcA.x + 8, tcA.y + 8];
+  b.send({ t: 'cmd', c: 'cmdMove', a: [vilA, tcA.x - 20, tcA.y - 20] });
+  a.send({ t: 'cmd', c: 'cmdMove', a: [vilA, tx, ty] });
+  const tcB = [...g.buildings.values()].find((x) => x.o === b.you && x.t === 'town_center')!;
+  b.send({ t: 'cmd', c: 'cmdTrain', a: [tcB.id, 'villager', 1] });
+  a.send({ t: 'cmd', c: 'cmdTrain', a: [tcB.id, 'villager', 1] }); // foreign building: ignored
+  b.send({ t: 'cmd', c: 'cheat' as never, a: ['robin hood'] }); // not an allowed command
+  const goldB = g.players[b.you!].res.gold;
+  await sleep(2500);
+  const moved = vilA.filter((id) => { const u = g.units.get(id)!; return Math.hypot(u.x - start.get(id)!.x, u.y - start.get(id)!.y) > 2; });
+  const towardTarget = vilA.every((id) => { const u = g.units.get(id)!; const s = start.get(id)!; return Math.hypot(u.x - tx, u.y - ty) < Math.hypot(s.x - tx, s.y - ty); });
+  ok(moved.length === vilA.length && towardTarget, `own move command: ${moved.length}/${vilA.length} villagers walked toward the target`);
+  ok(tcB.q.length + [...g.units.values()].filter((u) => u.o === b.you && u.t === 'villager').length - vilB.length === 1, 'iPad trained exactly one villager (foreign train order ignored)');
+  ok(g.players[b.you!].res.gold < goldB + 1000, 'cheat command rejected');
+
+  // chat
+  a.send({ t: 'chat', text: 'hello team' });
+  await until(() => b.msgs.some((m) => m.includes('hello team')), 3000, 'chat');
+  ok(true, 'chat reaches the other player');
+
+  // exact mirror: pause, wait for the last delta, compare full state
+  a.send({ t: 'pause', on: true });
+  await until(() => !!b.lobby?.paused, 3000, 'paused');
+  await sleep(300);
+  const tickAtPause = g.tickCount;
+  await sleep(400);
+  ok(g.tickCount === tickAtPause, 'pause stops the server simulation');
+  ok(a.game!.tickCount === g.tickCount && b.game!.tickCount === g.tickCount, 'clients are on the server tick');
+  const hs = stateHash(g);
+  ok(stateHash(a.game!) === hs && stateHash(b.game!) === hs, `mirrors identical to server state (${hs})`);
+  console.log(`      delta size avg ${(a.bytes / a.deltas / 1024).toFixed(1)} KB over ${a.deltas} ticks`);
+
+  // reconnect: iPad drops (lock screen), server waits, iPad returns with the same token
+  a.send({ t: 'pause', on: false });
+  b.ws.close();
+  await until(() => !!a.lobby?.paused && !!a.lobby.pauseReason?.includes('iPad'), 3000, 'auto-pause on disconnect');
+  ok(true, `auto-pause on disconnect ("${a.lobby!.pauseReason}")`);
+  const b2 = new TestClient(url, 'tok-b', 'iPad');
+  await b2.connect();
+  await until(() => !!b2.game && a.lobby?.paused === false, 15000, 'rejoin + resume');
+  ok(b2.you === b.you, 'rejoin with the same token gets the same player');
+  await sleep(1500);
+  a.send({ t: 'pause', on: true });
+  await until(() => !!b2.lobby?.paused, 3000, 'paused again');
+  await sleep(400);
+  ok(stateHash(b2.game!) === stateHash(g) && stateHash(a.game!) === stateHash(g), 'state identical after rejoin');
+
+  // a new device without the token takes over a disconnected seat
+  b2.ws.close();
+  await until(() => !!a.lobby?.pauseReason?.includes('iPad'), 3000, 'waiting for iPad');
+  const b3 = new TestClient(url, 'tok-new', 'iPad (new)');
+  await b3.connect(1);
+  await until(() => !!b3.game, 15000, 'claim init');
+  ok(b3.you === b.you, 'a new device can claim the disconnected seat');
+
+  // resign ends the game for the team only when every human is out
+  a.send({ t: 'abort' });
+  await until(() => a.lobby?.phase === 'lobby', 3000, 'back to lobby');
+  ok(a.lobby!.slots.length === 3, 'abort returns to the lobby and keeps the table');
+} catch (e) {
+  failed++;
+  console.log('FAIL  ' + (e as Error).message);
+} finally {
+  await host.close();
+}
+console.log(failed ? `\n${failed} check(s) failed` : '\nall multiplayer checks passed');
+process.exit(failed ? 1 : 0);

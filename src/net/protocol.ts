@@ -1,0 +1,300 @@
+// Network protocol for LAN multiplayer: the server runs the authoritative Game, clients mirror it.
+// Shared by the Node server (encode) and the browser client (apply). No DOM or Node imports here.
+
+import type { Game, SaveData } from '../sim/game';
+import type { BuildingKey, CivId } from '../data/defs';
+import type { Building, GameEvent, Player, Projectile, ResNode, Settings } from '../sim/types';
+
+export const NET_VERSION = 1;
+
+// ------------------------------------------------------------------ lobby
+
+export interface LobbySlot {
+  kind: 'human' | 'ai';
+  name: string;
+  civ: CivId | 'random';
+  team: number;
+  color: number;
+  diff: number;
+  /** human slots: a client is connected right now */
+  connected?: boolean;
+}
+
+export interface LobbyRules {
+  mapType: Settings['mapType'];
+  mapSize: number;
+  startRes: Settings['startRes'];
+  startAge: number;
+  popCap: number;
+  victory: Settings['victory'];
+  reveal: Settings['reveal'];
+  speed: number;
+}
+
+export interface LobbyState {
+  phase: 'lobby' | 'game';
+  rules: LobbyRules;
+  slots: LobbySlot[];
+  /** game phase: whether the server simulation is paused, and why */
+  paused?: boolean;
+  pauseReason?: string;
+  over?: boolean;
+}
+
+// ------------------------------------------------------------------ messages
+
+/** Commands a client may send. `o` (the player) is never sent: the server takes it from the connection. */
+export const NET_COMMANDS = [
+  'cmdMove', 'cmdTarget', 'cmdAttack', 'cmdAttackGround', 'cmdAutoVillagers', 'cmdStop', 'cmdStance', 'cmdDelete',
+  'cmdGarrison', 'cmdUngarrison', 'cmdUnload', 'cmdTownBell', 'cmdBuild', 'cmdBuildWall', 'cmdTrain', 'cmdResearch',
+  'cmdCancel', 'cmdRally', 'cmdMarket', 'cmdScout',
+] as const;
+export type NetCommand = (typeof NET_COMMANDS)[number];
+
+export type ClientMsg =
+  | { t: 'hello'; v: number; token: string; name: string; claim?: number }
+  | { t: 'slot'; slot: number; patch: Partial<LobbySlot> }
+  | { t: 'addAi' }
+  | { t: 'removeSlot'; slot: number }
+  | { t: 'rules'; patch: Partial<LobbyRules> }
+  | { t: 'start' }
+  | { t: 'abort' }
+  | { t: 'cmd'; c: NetCommand; a: unknown[]; fb?: [number, number, boolean] }
+  | { t: 'pause'; on: boolean }
+  | { t: 'resign' }
+  | { t: 'chat'; text: string };
+
+export type ServerMsg =
+  | { t: 'welcome'; you: number | null; lobby: LobbyState }
+  | { t: 'lobby'; lobby: LobbyState; you: number | null }
+  | { t: 'init'; you: number; save: SaveData; terrain: string; height: string; extra: MetaDelta }
+  | { t: 'd'; d: Delta }
+  | { t: 'err'; text: string };
+
+// ------------------------------------------------------------------ state deltas
+
+type Fields = Record<string, unknown>;
+/** Changed fields of one entity; `_d` lists removed fields. */
+export type EntityDelta = Fields & { _d?: string[] };
+
+export interface MetaDelta {
+  time: number;
+  tickCount: number;
+  over: boolean;
+  winner: number;
+  market?: Game['market'];
+  wonderT?: [number, number][];
+  relicT: number;
+  relicHolder: number;
+  reveal?: Settings['reveal'];
+}
+
+export interface Delta {
+  meta: MetaDelta;
+  u?: Record<number, EntityDelta>; ud?: number[];
+  b?: Record<number, EntityDelta>; bd?: number[];
+  n?: Record<number, EntityDelta>; nd?: number[];
+  r?: Record<number, EntityDelta>; rd?: number[];
+  p?: Player[];
+  proj?: Projectile[];
+  rubble?: Game['rubble'];
+  ev?: GameEvent[];
+}
+
+const SKIP = new Set(['path']);
+
+type Coll = 'units' | 'buildings' | 'nodes' | 'relics';
+const COLLS: [Coll, 'u' | 'b' | 'n' | 'r'][] = [['units', 'u'], ['buildings', 'b'], ['nodes', 'n'], ['relics', 'r']];
+
+function repr(v: unknown): unknown {
+  return v !== null && typeof v === 'object' ? JSON.stringify(v) : v;
+}
+
+/** Server side: remembers what every client already has and produces per-tick deltas. */
+export class DeltaEncoder {
+  private sent = new Map<Coll, Map<number, Map<string, unknown>>>();
+  private players = new Map<number, string>();
+  private projSent = '[]';
+  private rubbleSent = 0;
+  private meta = { market: '', wonderT: '', reveal: '' };
+
+  /** Mark the current state as known by clients (after sending a full snapshot). */
+  constructor(g: Game) {
+    this.encode(g, []);
+  }
+
+  encode(g: Game, events: GameEvent[]): Delta {
+    const d: Delta = {
+      meta: { time: g.time, tickCount: g.tickCount, over: g.over, winner: g.winner, relicT: g.relicT, relicHolder: g.relicHolder },
+    };
+    for (const [coll, key] of COLLS) {
+      let cache = this.sent.get(coll);
+      if (!cache) { cache = new Map(); this.sent.set(coll, cache); }
+      const map = g[coll] as Map<number, object>;
+      const changed: Record<number, EntityDelta> = {};
+      let any = false;
+      for (const [id, e] of map) {
+        let c = cache.get(id);
+        const fresh = !c;
+        if (!c) { c = new Map(); cache.set(id, c); }
+        let ed: EntityDelta | null = null;
+        const seen = new Set<string>();
+        for (const [k, v] of Object.entries(e)) {
+          if (SKIP.has(k) || v === undefined) continue;
+          seen.add(k);
+          const r = repr(v);
+          if (!fresh && c.get(k) === r) continue;
+          c.set(k, r);
+          (ed ??= {})[k] = v;
+        }
+        for (const k of c.keys()) {
+          if (seen.has(k)) continue;
+          c.delete(k);
+          ((ed ??= {})._d ??= []).push(k);
+        }
+        if (ed) { changed[id] = ed; any = true; }
+      }
+      if (any) (d as unknown as Record<string, unknown>)[key] = changed;
+      const removed: number[] = [];
+      for (const id of cache.keys()) if (!map.has(id)) removed.push(id);
+      for (const id of removed) cache.delete(id);
+      if (removed.length) (d as unknown as Record<string, unknown>)[key + 'd'] = removed;
+    }
+    const ps: Player[] = [];
+    for (const p of g.players) {
+      const s = JSON.stringify(p);
+      if (this.players.get(p.id) !== s) { this.players.set(p.id, s); ps.push(p); }
+    }
+    if (ps.length) d.p = ps;
+    const proj = JSON.stringify(g.projectiles);
+    if (proj !== this.projSent) { this.projSent = proj; d.proj = g.projectiles; }
+    if (g.rubble.length > this.rubbleSent) { d.rubble = g.rubble.slice(this.rubbleSent); this.rubbleSent = g.rubble.length; }
+    const market = JSON.stringify(g.market);
+    if (market !== this.meta.market) { this.meta.market = market; d.meta.market = g.market; }
+    const wonderT = JSON.stringify([...g.wonderT]);
+    if (wonderT !== this.meta.wonderT) { this.meta.wonderT = wonderT; d.meta.wonderT = [...g.wonderT]; }
+    if (g.settings.reveal !== this.meta.reveal) { this.meta.reveal = g.settings.reveal; d.meta.reveal = g.settings.reveal; }
+    if (events.length) d.ev = events;
+    return d;
+  }
+}
+
+/** Full snapshot for a joining client. */
+export function snapshot(g: Game): { save: SaveData; terrain: string; height: string; extra: MetaDelta } {
+  const save = g.save();
+  return {
+    save,
+    terrain: toB64(g.grid.terrain),
+    height: toB64(new Uint8Array(g.grid.height.buffer, g.grid.height.byteOffset, g.grid.height.byteLength)),
+    extra: { time: g.time, tickCount: g.tickCount, over: g.over, winner: g.winner, relicT: g.relicT, relicHolder: g.relicHolder, market: g.market, wonderT: [...g.wonderT], reveal: g.settings.reveal },
+  };
+}
+
+/** Client side: copy the host's terrain so the mirror never depends on this browser's float maths. */
+export function applyTerrain(g: Game, terrain: string, height: string) {
+  g.grid.terrain.set(fromB64(terrain));
+  const h = fromB64(height);
+  g.grid.height.set(new Float32Array(h.buffer, h.byteOffset, h.byteLength / 4));
+  g.grid.regionDirty = true;
+}
+
+function applyMeta(g: Game, m: MetaDelta) {
+  g.time = m.time;
+  g.tickCount = m.tickCount;
+  g.over = m.over;
+  g.winner = m.winner;
+  g.relicT = m.relicT;
+  g.relicHolder = m.relicHolder;
+  if (m.market) g.market = m.market;
+  if (m.wonderT) g.wonderT = new Map(m.wonderT);
+  if (m.reveal) g.settings.reveal = m.reveal;
+}
+
+/** Client side: apply one tick of changes to the mirrored Game. Entity objects keep their identity. */
+export function applyDelta(g: Game, d: Delta) {
+  applyMeta(g, d.meta);
+  // removals first (a building id frees its tiles before a new one may take them)
+  for (const id of d.bd ?? []) { const b = g.buildings.get(id); if (b) { g.occupy(b, false); g.buildings.delete(id); } }
+  for (const id of d.nd ?? []) { const n = g.nodes.get(id); if (n) g.removeNode(n); }
+  for (const id of d.ud ?? []) g.units.delete(id);
+  for (const id of d.rd ?? []) g.relics.delete(id);
+  merge(g.units as Map<number, object>, d.u);
+  merge(g.relics as Map<number, object>, d.r);
+  for (const [id, ed] of Object.entries(d.b ?? {})) {
+    const cur = g.buildings.get(+id);
+    if (cur) { patch(cur, ed); continue; }
+    const b = strip(ed) as unknown as Building;
+    g.buildings.set(b.id, b);
+    g.occupy(b, true);
+  }
+  for (const [id, ed] of Object.entries(d.n ?? {})) {
+    const cur = g.nodes.get(+id);
+    if (cur) { patch(cur, ed); continue; }
+    const n = strip(ed) as unknown as ResNode;
+    g.nodes.set(n.id, n);
+    const i = n.y * g.grid.size + n.x;
+    g.grid.occ[i] = n.id;
+    if (n.t === 'fish') g.grid.wblock[i] = 1; else g.grid.block[i] = 1;
+  }
+  for (const p of d.p ?? []) {
+    const cur = g.players[p.id];
+    if (cur) Object.assign(cur, p); else g.players[p.id] = p;
+  }
+  if (d.proj) g.projectiles = d.proj;
+  if (d.rubble) g.rubble.push(...d.rubble);
+  if (d.ev) g.events.push(...d.ev);
+}
+
+function merge(map: Map<number, object>, ch?: Record<number, EntityDelta>) {
+  for (const [id, ed] of Object.entries(ch ?? {})) {
+    const cur = map.get(+id);
+    if (cur) patch(cur, ed);
+    else map.set(+id, strip(ed));
+  }
+}
+
+function patch(o: object, ed: EntityDelta) {
+  const t = o as Fields;
+  for (const [k, v] of Object.entries(ed)) if (k !== '_d') t[k] = v;
+  for (const k of ed._d ?? []) delete t[k];
+}
+
+function strip(ed: EntityDelta): Fields {
+  const o: Fields = { ...ed };
+  delete o._d;
+  if (o.k === 'u' && !('path' in o)) o.path = null;
+  return o;
+}
+
+// ------------------------------------------------------------------ helpers
+
+function toB64(a: Uint8Array): string {
+  let s = '';
+  for (let i = 0; i < a.length; i += 0x8000) s += String.fromCharCode(...a.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+function fromB64(s: string): Uint8Array {
+  const bin = atob(s);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+/** Order-independent fingerprint of the state clients mirror (used by tests). */
+export function stateHash(g: Game): string {
+  const parts: string[] = [];
+  const ent = (e: object) => JSON.stringify(Object.fromEntries(Object.entries(e).filter(([k, v]) => !SKIP.has(k) && v !== undefined).sort(([a], [b]) => (a < b ? -1 : 1))));
+  for (const [coll] of COLLS) {
+    const m = g[coll] as Map<number, object>;
+    for (const id of [...m.keys()].sort((a, b) => a - b)) parts.push(coll[0] + ent(m.get(id)!));
+  }
+  for (const p of g.players) parts.push(JSON.stringify(p));
+  parts.push(String(g.time), JSON.stringify(g.market));
+  let h = 2166136261;
+  const s = parts.join('|');
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return (h >>> 0).toString(16) + ':' + s.length;
+}
+
+export type { BuildingKey };

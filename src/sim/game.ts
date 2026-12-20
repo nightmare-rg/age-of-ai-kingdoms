@@ -32,8 +32,11 @@ export class Game {
   time = 0;
   nextId = 1;
   market: Record<'food' | 'wood' | 'stone', number> = { food: 100, wood: 100, stone: 130 };
+  /** The local viewer (single player: the human; network client: this device's player). */
   human = 1;
-  explored: Uint8Array;
+  /** Players whose explored map / seen bits are kept. null = just `human` (single player, network client). */
+  viewers: number[] | null = null;
+  exploredBy = new Map<number, Uint8Array>();
   visible: Uint8Array;
   over = false;
   winner = 0;
@@ -54,8 +57,8 @@ export class Game {
   private buildersPrev = new Map<number, number>();
   private pathBudget = 0;
   private visTimer = 0;
-  private lastAlert = -99;
-  private housedT = -99;
+  private lastAlert = new Map<number, number>();
+  private housedT = new Map<number, number>();
   private diskCache = new Map<number, Int16Array>();
 
   constructor(settings: Settings, restore?: SaveData) {
@@ -64,7 +67,6 @@ export class Game {
     const gen = generateMap(settings, settings.players.length);
     this.grid = gen.grid;
     const S = settings.mapSize;
-    this.explored = new Uint8Array(S * S);
     this.visible = new Uint8Array(S * S);
     this.cellsW = Math.ceil(S / CELL);
     this.cells = Array.from({ length: this.cellsW * this.cellsW }, () => []);
@@ -84,6 +86,7 @@ export class Game {
       if (ps.human) this.human = i + 1;
     });
 
+    for (const p of this.players) if (p.human) this.exploredBy.set(p.id, new Uint8Array(S * S));
     if (restore) {
       this.restore(restore);
     } else {
@@ -92,6 +95,29 @@ export class Game {
     for (const p of this.players) if (p.id > 0 && !p.human) this.ais.push(new AIController(this, p.id));
     if (restore?.ai) this.ais.forEach((a, i) => a.load(restore.ai![i]));
     this.updateVisibility(true);
+  }
+
+  /** Explored tiles of the local viewer. */
+  get explored(): Uint8Array {
+    return this.exploredOf(this.human)!;
+  }
+
+  /** Explored tiles of a human player (created on demand), null for AI players. */
+  exploredOf(o: number): Uint8Array | null {
+    let e = this.exploredBy.get(o);
+    if (!e && (o === this.human || this.players[o]?.human)) {
+      e = new Uint8Array(this.grid.size * this.grid.size);
+      this.exploredBy.set(o, e);
+    }
+    return e ?? null;
+  }
+
+  isHuman(o: number): boolean {
+    return o > 0 && !!this.players[o]?.human;
+  }
+
+  private viewerIds(): number[] {
+    return this.viewers ?? [this.human];
   }
 
   private makePlayer(id: number, name: string, color: string, civ: CivId, human: boolean, team: number, diff: number): Player {
@@ -141,7 +167,7 @@ export class Game {
     }
     this.recountPop();
     for (const p of this.players) if (p.id) p.stats.ageT[p.age] = 0;
-    if (this.settings.reveal !== 'normal') this.explored.fill(1);
+    if (this.settings.reveal !== 'normal') for (const e of this.exploredBy.values()) e.fill(1);
   }
 
   // ------------------------------------------------------------------ entity helpers
@@ -216,12 +242,12 @@ export class Game {
     if (t === 'monastery') b.relics = [];
     this.buildings.set(id, b);
     this.occupy(b, true);
-    if (o === this.human || (this.players[this.human] && this.allied(o, this.human))) b.seen |= 1 << this.human;
+    for (const v of this.viewerIds()) if (o === v || (this.players[v] && this.allied(o, v))) b.seen |= 1 << v;
     if (complete) this.onBuildingComplete(b, true);
     return b;
   }
 
-  private occupy(b: Building, on: boolean) {
+  occupy(b: Building, on: boolean) {
     const d = buildingDef(b.t);
     const S = this.grid.size;
     for (let y = b.y; y < b.y + d.size; y++) {
@@ -383,17 +409,20 @@ export class Game {
     // team victory
     const teams = new Set<string>();
     for (const p of this.players) if (p.id && !p.defeated) teams.add(p.team ? 't' + p.team : 'p' + p.id);
-    const hp = this.players[this.human];
-    if (hp.defeated) return this.finish(-1, 'Defeat');
-    if (teams.size <= 1) return this.finish(this.human, 'Conquest');
+    const humans = this.players.filter((p) => p.human);
+    if (humans.length && humans.every((p) => p.defeated)) return this.finish(-1, 'Defeat');
+    if (teams.size <= 1) return this.finish(this.players.find((p) => p.id && !p.defeated)?.id ?? -1, 'Conquest');
   }
 
   private finish(winner: number, how: string) {
     if (this.over) return;
     this.over = true;
     this.winner = winner;
-    const won = winner > 0 && this.allied(winner, this.human);
-    this.events.push({ k: won ? 'victory' : 'defeat', text: how });
+    for (const p of this.players) {
+      if (!p.human) continue;
+      const won = winner > 0 && this.allied(winner, p.id);
+      this.events.push({ k: won ? 'victory' : 'defeat', text: how, to: p.id });
+    }
   }
 
   defeat(p: Player) {
@@ -435,10 +464,22 @@ export class Game {
   }
 
   updateVisibility(force: boolean) {
+    for (const v of this.viewerIds()) {
+      const exp = this.exploredOf(v);
+      if (!exp) continue;
+      // non-local viewers (network host) only need explored tiles and seen bits
+      const vis = v === this.human ? this.visible : (this.visScratch ??= new Uint8Array(this.grid.size * this.grid.size));
+      this.updateVisibilityFor(v, vis, exp);
+    }
+    void force;
+  }
+
+  private visScratch: Uint8Array | null = null;
+
+  private updateVisibilityFor(me: number, vis: Uint8Array, explored: Uint8Array) {
     const S = this.grid.size;
-    const vis = this.visible;
     vis.fill(0);
-    if (this.settings.reveal === 'all') { vis.fill(1); this.explored.fill(1); }
+    if (this.settings.reveal === 'all') { vis.fill(1); explored.fill(1); }
     const stamp = (cx: number, cy: number, r: number) => {
       const d = this.disk(r);
       const tx = Math.floor(cx), ty = Math.floor(cy);
@@ -447,10 +488,9 @@ export class Game {
         if (x < 0 || y < 0 || x >= S || y >= S) continue;
         const i = y * S + x;
         vis[i] = 1;
-        this.explored[i] = 1;
+        explored[i] = 1;
       }
     };
-    const me = this.human;
     for (const u of this.units.values()) {
       if (u.dead !== undefined || u.inside || !this.allied(u.o, me)) continue;
       const p = this.players[u.o];
@@ -471,7 +511,6 @@ export class Game {
       if (n.seen & bit) continue;
       if (vis[n.y * S + n.x]) n.seen |= bit;
     }
-    void force;
   }
 
   isVisible(x: number, y: number) {
@@ -814,7 +853,7 @@ export class Game {
 
   /** Explored-tile map for an owner (only the human keeps one; AIs see the whole map). */
   private exploredFor(o: number) {
-    return o === this.human && this.settings.reveal === 'normal' ? this.explored : null;
+    return this.isHuman(o) && this.settings.reveal === 'normal' ? this.exploredOf(o) : null;
   }
 
   /** Auto-scout: head for the nearest unexplored ground (biased to stay near home first), keep clear of
@@ -830,7 +869,7 @@ export class Game {
       const next = this.pickScoutTarget(u, t);
       if (!next) {
         this.endTask(u);
-        if (u.o === this.human) this.events.push({ k: 'msg', o: u.o, text: 'Scouting complete: the whole map is explored.' });
+        if (this.isHuman(u.o)) this.events.push({ k: 'msg', o: u.o, to: u.o, text: 'Scouting complete: the whole map is explored.' });
         return;
       }
       t.x = next[0]; t.y = next[1];
@@ -1151,10 +1190,10 @@ export class Game {
       tgt.hitT = this.time;
     }
     // alerts
-    if (tgt.o === this.human && o !== this.human && o !== 0 && this.time - this.lastAlert > 12) {
-      this.lastAlert = this.time;
+    if (this.isHuman(tgt.o) && o !== tgt.o && o !== 0 && this.time - (this.lastAlert.get(tgt.o) ?? -99) > 12) {
+      this.lastAlert.set(tgt.o, this.time);
       const [x, y] = this.epos(tgt);
-      this.events.push({ k: 'attack', o: tgt.o, x, y, text: tgt.k === 'b' ? 'Your buildings are under attack!' : 'You are under attack!' });
+      this.events.push({ k: 'attack', o: tgt.o, to: tgt.o, x, y, text: tgt.k === 'b' ? 'Your buildings are under attack!' : 'You are under attack!' });
     }
     if (tgt.hp <= 0) {
       if (tgt.k === 'u') this.killUnit(tgt, o);
@@ -1470,7 +1509,7 @@ export class Game {
         const amt = u.ca;
         p.res[u.ct] += amt;
         p.stats.gathered[u.ct] += amt;
-        if (u.o === this.human) this.events.push({ k: 'deposit', x: u.x, y: u.y, t: u.ct, o: u.o });
+        if (this.isHuman(u.o)) this.events.push({ k: 'deposit', x: u.x, y: u.y, t: u.ct, o: u.o, to: u.o });
         u.ca = 0;
         u.sub = 0;
         u.path = null;
@@ -1817,7 +1856,7 @@ export class Game {
       tgt.hp = Math.min(tgt.hp, ns.hp);
       if (tgt.cargo) for (const id of tgt.cargo) { const c = this.units.get(id); if (c) c.o = u.o; }
       this.players[u.o].stats.converted++;
-      this.events.push({ k: 'convert', o: u.o, x: tgt.x, y: tgt.y, text: from === this.human ? 'One of your units was converted!' : u.o === this.human ? 'Unit converted!' : undefined });
+      this.events.push({ k: 'convert', o: u.o, from, x: tgt.x, y: tgt.y });
       u.rest = 62 * eco(this.players[u.o], 'monkRest');
       this.endTask(u);
     }
@@ -1831,7 +1870,7 @@ export class Game {
     if (res !== 'arrived') return;
     r.carrier = u.id;
     u.relic = r.id;
-    this.events.push({ k: 'relic', o: u.o, text: u.o === this.human ? 'Relic picked up. Bring it to a Monastery.' : undefined });
+    if (this.isHuman(u.o)) this.events.push({ k: 'relic', o: u.o, to: u.o, text: 'Relic picked up. Bring it to a Monastery.' });
     // auto-return to nearest monastery
     let best: Building | null = null, bd = Infinity;
     for (const b of this.buildings.values()) {
@@ -1889,9 +1928,9 @@ export class Game {
         const pop = unitDef(item.u).pop ?? 1;
         if (p.pop + pop > p.popCap) {
           ok = false;
-          if (b.o === this.human && this.time - this.housedT > 15 && item.t >= item.total - 0.2) {
-            this.housedT = this.time;
-            this.events.push({ k: 'housed', o: b.o, text: p.popCap >= this.settings.popCap ? 'Population limit reached.' : 'You need to build more houses.' });
+          if (this.isHuman(b.o) && this.time - (this.housedT.get(b.o) ?? -99) > 15 && item.t >= item.total - 0.2) {
+            this.housedT.set(b.o, this.time);
+            this.events.push({ k: 'housed', o: b.o, to: b.o, text: p.popCap >= this.settings.popCap ? 'Population limit reached.' : 'You need to build more houses.' });
           }
         }
       }
@@ -1966,7 +2005,7 @@ export class Game {
     const u = this.spawnUnit(t, b.o, f[0], f[1]);
     u.a = ang;
     p.stats.trained++;
-    if (b.o === this.human) this.events.push({ k: 'trained', o: b.o, t, x: u.x, y: u.y, id: u.id });
+    if (this.isHuman(b.o)) this.events.push({ k: 'trained', o: b.o, to: b.o, t, x: u.x, y: u.y, id: u.id });
     if (b.rally) {
       const re = b.rally.id ? this.get(b.rally.id) : undefined;
       if (re && t === 'villager') {
@@ -1990,7 +2029,7 @@ export class Game {
       p.stats.ageT[p.age] = this.time;
       this.events.push({ k: 'age', o: p.id, text: `${p.name} advanced to the ${['', 'Dark', 'Feudal', 'Castle', 'Imperial'][p.age]} Age.` });
     } else {
-      this.events.push({ k: 'research', o: p.id, t: id, text: p.id === this.human ? `${t.name} researched.` : undefined, x: b.x, y: b.y });
+      this.events.push({ k: 'research', o: p.id, t: id, text: this.isHuman(p.id) ? `${t.name} researched.` : undefined, x: b.x, y: b.y });
     }
     // remember old max HP to scale current HP
     for (const u of this.units.values()) if (u.o === p.id && !oldHp.has(u.t)) oldHp.set(u.t, unitStats(p, u.t).hp);
@@ -2140,6 +2179,7 @@ export class Game {
   // ------------------------------------------------------------------ placement
 
   canPlace(o: number, t: BuildingKey, x: number, y: number, checkExplored = true): boolean {
+    const exp = checkExplored && this.isHuman(o) ? this.exploredOf(o) : null;
     const d = buildingDef(t);
     const S = this.grid.size;
     let touchesLand = false;
@@ -2152,7 +2192,7 @@ export class Game {
           const ob = this.buildings.get(this.grid.occ[i]);
           if (!(d.gate && ob && ob.o === o && buildingDef(ob.t).wall)) return false;
         }
-        if (checkExplored && o === this.human && !this.explored[i]) return false;
+        if (checkExplored && exp && !exp[i]) return false;
         const ter = this.grid.terrain[i];
         if (d.water) {
           if (ter !== T_WATER && ter !== T_SHALLOW) return false;
@@ -2534,8 +2574,8 @@ export class Game {
       case 'robin hood': add('gold', 1000); return '+1000 gold';
       case 'rock on': add('stone', 1000); return '+1000 stone';
       case 'ninjalui': for (const r of ['food', 'wood', 'gold', 'stone'] as Res[]) add(r, 100000); return '+100000 of everything';
-      case 'marco': this.explored.fill(1); return 'Map revealed';
-      case 'polo': this.settings.reveal = this.settings.reveal === 'all' ? 'explored' : 'all'; this.explored.fill(1); return this.settings.reveal === 'all' ? 'Fog of war removed' : 'Fog of war restored';
+      case 'marco': this.exploredOf(o)?.fill(1); return 'Map revealed';
+      case 'polo': this.settings.reveal = this.settings.reveal === 'all' ? 'explored' : 'all'; this.exploredOf(o)?.fill(1); return this.settings.reveal === 'all' ? 'Fog of war removed' : 'Fog of war restored';
       case 'aegis': if (this.aegis.has(o)) this.aegis.delete(o); else this.aegis.add(o); return this.aegis.has(o) ? 'Aegis: instant build & train' : 'Aegis off';
       case 'i r winner': for (const q of this.players) if (q.id && this.enemy(o, q.id)) this.defeat(q); return 'Victory!';
       case 'wimpywimpywimpy': this.defeat(p); return 'You gave up...';
@@ -2558,6 +2598,7 @@ export class Game {
       nodes: [...this.nodes.values()],
       relics: [...this.relics.values()],
       explored: rleEncode(this.explored),
+      exploredBy: [...this.exploredBy.entries()].map(([o, e]) => [o, rleEncode(e)] as [number, number[]]),
       wonderT: [...this.wonderT.entries()],
       relicT: this.relicT, relicHolder: this.relicHolder,
       ai: this.ais.map((a) => a.save()),
@@ -2580,10 +2621,13 @@ export class Game {
     for (const b of s.buildings) { this.buildings.set(b.id, b); this.occupy(b, true); }
     for (const u of s.units) this.units.set(u.id, u);
     for (const r of s.relics) this.relics.set(r.id, r);
-    this.explored = rleDecode(s.explored, this.grid.size * this.grid.size);
+    const N = this.grid.size * this.grid.size;
+    this.human = this.players.find((p) => p.human)?.id ?? 1;
+    this.exploredBy.clear();
+    if (s.exploredBy) for (const [o, e] of s.exploredBy) this.exploredBy.set(o, rleDecode(e, N));
+    else this.exploredBy.set(this.human, rleDecode(s.explored, N));
     this.wonderT = new Map(s.wonderT);
     this.relicT = s.relicT; this.relicHolder = s.relicHolder;
-    this.human = this.players.find((p) => p.human)?.id ?? 1;
   }
 }
 
@@ -2601,6 +2645,8 @@ export interface SaveData {
   nodes: ResNode[];
   relics: Relic[];
   explored: number[];
+  /** Explored tiles per human player (network games); older saves only have `explored`. */
+  exploredBy?: [number, number[]][];
   wonderT: [number, number][];
   relicT: number;
   relicHolder: number;

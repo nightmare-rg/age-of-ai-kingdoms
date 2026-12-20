@@ -237,7 +237,7 @@ export class Input {
         else app.menus.showPause();
         return;
       case 'f10': e.preventDefault(); app.menus.showPause(); return;
-      case 'p': case 'pause': app.paused = !app.paused; app.hud.toast(app.paused ? 'Paused' : 'Resumed', undefined, 1000); return;
+      case 'p': case 'pause': app.togglePause(); return;
       case 'delete': {
         const own = app.ownUnits().map((u) => u.id);
         if (own.length) { app.game!.cmdDelete(app.game!.human, own); app.deselect(); }

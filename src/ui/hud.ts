@@ -78,7 +78,7 @@ export class Hud {
       el.addEventListener('contextmenu', (e) => e.preventDefault());
     };
     on('btn-menu', () => this.app.menus.showPause());
-    on('btn-pause', () => { this.app.paused = !this.app.paused; this.toast(this.app.paused ? 'Paused' : 'Resumed', undefined, 1000); });
+    on('btn-pause', () => this.app.togglePause());
     on('sb-idle', () => this.app.selectIdleVillager());
     on('age-badge', () => {
       // jump to the town centre that is advancing the age (or the main one)

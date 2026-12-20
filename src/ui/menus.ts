@@ -2,6 +2,7 @@ import { AGE_NAMES, CIVS, CIV_LIST, PLAYER_COLORS, PLAYER_COLOR_NAMES, unitDef, 
 import type { Settings } from '../sim/types';
 import { applyAudioSettings, audioSettings, music, play } from '../audio/sfx';
 import { SAVE_KEYS, type App } from './app';
+import { NetClient, netName, setNetName } from '../net/client';
 
 interface SetupPlayer { civ: CivId | 'random'; human: boolean; team: number; diff: number; color: number; name: string }
 
@@ -73,6 +74,7 @@ export class Menus {
       <div class="menu-btns">
         ${auto ? `<button class="btn primary" id="m-continue">Continue <small style="opacity:.7">(${fmtTime(auto.time)}, ${AGE_NAMES[auto.age]})</small></button>` : ''}
         <button class="btn ${auto ? '' : 'primary'}" id="m-new">New Game</button>
+        <button class="btn hidden" id="m-lan">LAN Multiplayer</button>
         <button class="btn" id="m-load">Load Game</button>
         <button class="btn" id="m-civs">Civilizations</button>
         <button class="btn" id="m-help">How to Play</button>
@@ -81,6 +83,8 @@ export class Menus {
       <div class="version">Single player vs AI · Built with Three.js · Inspired by Age of Empires II and <a style="color:#c8a060" href="https://github.com/alexvilelabah/age-of-ai" target="_blank" rel="noopener">Age of AI</a></div>`);
     this.on('#m-continue', () => this.app.loadFrom(SAVE_KEYS[0]));
     this.on('#m-new', () => this.showSetup());
+    this.on('#m-lan', () => this.app.openNet());
+    void NetClient.available().then((yes) => { if (yes) this.root.querySelector('#m-lan')?.classList.remove('hidden'); });
     this.on('#m-load', () => this.showLoad(() => this.showMain()));
     this.on('#m-civs', () => this.showCivs());
     this.on('#m-help', () => this.showHelp(() => this.showMain()));
@@ -198,20 +202,21 @@ export class Menus {
   showPause() {
     const app = this.app;
     if (!app.game) return;
-    app.paused = true;
+    const net = !!app.net;
+    if (!net) app.paused = true;
     app.hud.hideTip();
     this.open(`
       <h2 style="text-align:center">Paused</h2>
       <div class="menu-btns">
-        <button class="btn primary" id="p-resume">Resume</button>
-        <button class="btn" id="p-save">Save Game</button>
-        <button class="btn" id="p-load">Load Game</button>
+        <button class="btn primary" id="p-resume">${net ? 'Back to the Game' : 'Resume'}</button>
+        ${net ? `<button class="btn" id="p-netpause">${app.paused ? 'Resume for Everyone' : 'Pause for Everyone'}</button>` : `<button class="btn" id="p-save">Save Game</button>
+        <button class="btn" id="p-load">Load Game</button>`}
         <button class="btn" id="p-obj">Objectives &amp; Scores</button>
         <button class="btn" id="p-settings">Settings</button>
         <button class="btn" id="p-help">How to Play</button>
-        <div class="row" style="flex-wrap:nowrap"><input type="text" id="p-cheat" placeholder="Chat / cheat code" style="flex:1;min-width:0" autocomplete="off" autocapitalize="off"><button class="btn small" id="p-cheat-go">Send</button></div>
+        <div class="row" style="flex-wrap:nowrap"><input type="text" id="p-cheat" placeholder="${net ? 'Chat message' : 'Chat / cheat code'}" style="flex:1;min-width:0" autocomplete="off" autocapitalize="off"><button class="btn small" id="p-cheat-go">Send</button></div>
         <button class="btn danger" id="p-resign">Resign</button>
-        <button class="btn" id="p-quit">Save &amp; Quit to Menu</button>
+        ${net ? '<button class="btn" id="p-lobby">Back to Lobby (ends the game for everyone)</button><button class="btn" id="p-quit">Leave (others wait for you)</button>' : '<button class="btn" id="p-quit">Save &amp; Quit to Menu</button>'}
       </div>`, true);
     this.on('#p-resume', () => this.resume());
     const sendCheat = () => {
@@ -229,10 +234,13 @@ export class Menus {
     this.on('#p-obj', () => this.showScores(false));
     this.on('#p-settings', () => this.showSettings(() => this.showPause()));
     this.on('#p-help', () => this.showHelp(() => this.showPause()));
+    this.on('#p-netpause', () => { app.togglePause(); this.resume(); });
+    this.on('#p-lobby', () => { if (confirm('End this game for all players and return to the lobby?')) app.net?.send({ t: 'abort' }); });
     this.on('#p-resign', () => {
       if (!confirm('Resign this game?')) return;
       const g = app.game!;
-      g.players[g.human].resigned = true;
+      if (app.net) app.net.send({ t: 'resign' });
+      else g.players[g.human].resigned = true;
       this.resume();
     });
     this.on('#p-quit', () => app.quitToMenu());
@@ -240,7 +248,7 @@ export class Menus {
 
   resume() {
     this.hideAll();
-    this.app.paused = false;
+    if (!this.app.net) this.app.paused = false;
   }
 
   resumeIfPause() {
@@ -406,15 +414,115 @@ export class Menus {
       ${objectives}
       <div style="overflow-x:auto"><table class="stats-table"><tr><th>Player</th><th>Score</th><th>Kills/Lost</th><th>Razed</th><th>Food/Wood/Gold/Stone</th><th>Age</th><th>Feudal/Castle/Imp</th></tr>${rows}</table></div>
       <p style="text-align:center;color:var(--muted)">Game time ${fmtTime(g.time)}</p>
-      <div class="row" style="justify-content:center;margin-top:10px">${final ? '<button class="btn" id="sc-view">Keep watching</button><button class="btn primary" id="sc-menu">Main Menu</button><button class="btn" id="sc-again">Play Again</button>' : '<button class="btn primary" id="sc-back">Back</button>'}</div>`, true);
+      <div class="row" style="justify-content:center;margin-top:10px">${final && this.app.net ? '<button class="btn" id="sc-view">Keep watching</button><button class="btn primary" id="sc-lobby">Back to Lobby</button>' : final ? '<button class="btn" id="sc-view">Keep watching</button><button class="btn primary" id="sc-menu">Main Menu</button><button class="btn" id="sc-again">Play Again</button>' : '<button class="btn primary" id="sc-back">Back</button>'}</div>`, true);
     this.on('#sc-back', () => this.showPause());
     this.on('#sc-menu', () => this.app.quitToMenu());
+    this.on('#sc-lobby', () => this.app.net?.send({ t: 'abort' }));
     this.on('#sc-view', () => this.hideAll());
     this.on('#sc-again', () => { this.app.quitToMenu(); this.showSetup(); });
   }
 
   showGameOver() {
     this.showScores(true);
+  }
+
+  // ------------------------------------------------------------------ LAN multiplayer lobby
+
+  showNetLobby() {
+    const app = this.app;
+    const net = app.net;
+    if (!net) return this.showMain();
+    // don't rebuild the form under a field the player is typing in
+    const active = document.activeElement as HTMLElement | null;
+    if (active && this.root.contains(active) && active.tagName === 'INPUT' && active.id === 'n-name') return;
+    const l = net.lobby;
+    const link = `http://${location.host}`;
+    if (!l) {
+      this.open(`<h2>LAN Multiplayer</h2><div class="sub">Connecting to ${esc(location.host)}…</div>
+        <div class="row" style="margin-top:16px"><button class="btn" id="n-back">Back</button></div>`);
+      this.on('#n-back', () => app.leaveNet());
+      return;
+    }
+    const mine = net.slot;
+    const r = l.rules;
+    const civOpts = (sel: string) => `<option value="random"${sel === 'random' ? ' selected' : ''}>Random</option>` + CIV_LIST.map((c) => `<option value="${c.id}"${c.id === sel ? ' selected' : ''}>${c.name}</option>`).join('');
+    const teamOpts = (t: number) => `<option value="0"${t === 0 ? ' selected' : ''}>No team</option>` + [1, 2, 3, 4].map((k) => `<option value="${k}"${t === k ? ' selected' : ''}>Team ${k}</option>`).join('');
+    const inGame = l.phase === 'game';
+    const rows = l.slots.map((s, i) => {
+      const edit = !inGame && (s.kind === 'ai' || i === mine);
+      const dis = edit ? '' : ' disabled';
+      const who = s.kind === 'ai'
+        ? `<select data-f="diff"${dis}>${DIFFS.map((d, k) => `<option value="${k}"${k === s.diff ? ' selected' : ''}>${d}</option>`).join('')}</select>`
+        : `<div style="font-size:12px;text-align:center;color:${s.connected ? 'var(--gold)' : '#e06a5a'}">${i === mine ? 'You' : 'Human'}${s.connected ? '' : ' · offline'}</div>`;
+      return `<div class="prow" data-i="${i}">
+        <div class="sw" style="background:${PLAYER_COLORS[s.color]}" ${edit ? 'data-act="color"' : ''} title="${PLAYER_COLOR_NAMES[s.color]}"></div>
+        ${i === mine && !inGame ? `<input type="text" id="n-name" value="${esc(s.name)}" maxlength="16">` : `<div style="padding:0 6px">${esc(s.name)}</div>`}
+        <select data-f="civ"${dis}>${civOpts(s.civ)}</select>
+        ${who}
+        <select data-f="team"${dis}>${teamOpts(s.team)}</select>
+        ${s.kind === 'ai' && !inGame ? '<button class="x" data-act="del" aria-label="Remove AI">✕</button>' : '<span class="xs"></span>'}
+      </div>`;
+    }).join('');
+    const sel = (id: string, opts: [string | number, string][], v: string | number) => `<select id="${id}"${inGame ? ' disabled' : ''}>${opts.map(([k, n]) => `<option value="${k}"${String(k) === String(v) ? ' selected' : ''}>${n}</option>`).join('')}</select>`;
+    const takeover = inGame && mine === null ? l.slots.map((s, i) => (s.kind === 'human' && !s.connected ? `<button class="btn" data-claim="${i}">Play as ${esc(s.name)}</button>` : '')).join('') : '';
+    this.open(`
+      <h2>LAN Multiplayer</h2>
+      <div class="sub">Other players open <b style="color:var(--gold)">${esc(link)}</b> on the same network.</div>
+      ${inGame ? `<div class="civinfo">A game is running${l.paused ? ` (${esc(l.pauseReason ?? 'paused')})` : ''}.${mine !== null ? ' Rejoining…' : takeover ? ' Pick your seat:' : ' Every seat is taken.'}</div><div class="menu-btns">${takeover}</div>` : ''}
+      <h3>Players</h3>
+      ${rows}
+      ${inGame ? '' : `<div class="row"><button class="btn small" id="n-add" ${l.slots.length >= 6 ? 'disabled' : ''}>+ Add AI player</button></div>`}
+      <h3>Map &amp; Rules</h3>
+      <div class="grid2">
+        <label class="f">Map type${sel('n-map', MAPS.map(([k, n]) => [k, n]), r.mapType)}</label>
+        <label class="f">Map size${sel('n-size', SIZES, r.mapSize)}</label>
+        <label class="f">Starting resources${sel('n-res', [['standard', 'Standard'], ['medium', 'Medium'], ['high', 'High']], r.startRes)}</label>
+        <label class="f">Starting age${sel('n-age', [1, 2, 3, 4].map((a) => [a, AGE_NAMES[a]]), r.startAge)}</label>
+        <label class="f">Population limit${sel('n-pop', [75, 100, 125, 150, 200].map((n) => [n, String(n)]), r.popCap)}</label>
+        <label class="f">Victory${sel('n-vic', [['standard', 'Standard (conquest, wonder, relics)'], ['conquest', 'Conquest only']], r.victory)}</label>
+        <label class="f">Reveal map${sel('n-rev', [['normal', 'Normal'], ['explored', 'Explored'], ['all', 'All visible']], r.reveal)}</label>
+        <label class="f">Game speed${sel('n-speed', [[1, 'Slow (1.0×)'], [1.5, 'Normal (1.5×)'], [1.7, 'AoE2 Normal (1.7×)'], [2, 'Fast (2.0×)'], [3, 'Very fast (3.0×)']], r.speed)}</label>
+      </div>
+      <div class="row" style="margin-top:16px;justify-content:space-between">
+        <button class="btn" id="n-back">Leave</button>
+        ${inGame ? (mine !== null || takeover ? '' : '<button class="btn danger" id="n-abort">End running game</button>') : `<button class="btn primary" id="n-start" ${mine === null ? 'disabled' : ''}>Start Game ▶</button>`}
+      </div>`);
+    const send = net.send.bind(net);
+    this.root.querySelectorAll<HTMLElement>('.prow').forEach((row) => {
+      const i = +row.dataset.i!;
+      const s = l.slots[i];
+      row.querySelectorAll<HTMLSelectElement>('select[data-f]').forEach((el) => el.addEventListener('change', () => {
+        const f = el.dataset.f!;
+        send({ t: 'slot', slot: i, patch: f === 'civ' ? { civ: el.value as CivId | 'random' } : { [f]: +el.value } });
+      }));
+      row.querySelector('[data-act=color]')?.addEventListener('click', () => {
+        const used = new Set(l.slots.map((pp) => pp.color));
+        let c = s.color;
+        for (let k = 0; k < 8; k++) { c = (c % 8) + 1; if (!used.has(c)) break; }
+        send({ t: 'slot', slot: i, patch: { color: c } });
+      });
+      row.querySelector('[data-act=del]')?.addEventListener('click', () => send({ t: 'removeSlot', slot: i }));
+    });
+    const name = this.root.querySelector<HTMLInputElement>('#n-name');
+    name?.addEventListener('change', () => { const v = name.value.trim(); if (v && mine !== null) { setNetName(v); send({ t: 'slot', slot: mine, patch: { name: v } }); } });
+    name?.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') name.blur(); });
+    const rule = (id: string, key: string, num: boolean) => this.root.querySelector<HTMLSelectElement>('#' + id)?.addEventListener('change', (e) => {
+      const v = (e.target as HTMLSelectElement).value;
+      send({ t: 'rules', patch: { [key]: num ? +v : v } });
+    });
+    rule('n-map', 'mapType', false); rule('n-size', 'mapSize', true); rule('n-res', 'startRes', false); rule('n-age', 'startAge', true);
+    rule('n-pop', 'popCap', true); rule('n-vic', 'victory', false); rule('n-rev', 'reveal', false); rule('n-speed', 'speed', true);
+    this.on('#n-add', () => send({ t: 'addAi' }));
+    this.on('#n-start', () => {
+      const teams = new Set(l.slots.map((p, k) => (p.team ? 't' + p.team : 'p' + k)));
+      if (l.slots.length < 2) { alert('Add a second player or an AI.'); return; }
+      if (teams.size < 2) { alert('Everyone is on the same team: add an AI on another team.'); return; }
+      send({ t: 'start' });
+    });
+    this.on('#n-abort', () => { if (confirm('End the running game for everyone?')) send({ t: 'abort' }); });
+    this.on('[data-claim]', (el) => { net.close(); app.net = null; app.openNetClaim(+el.dataset.claim!); });
+    this.on('#n-back', () => app.leaveNet());
+    void netName;
   }
 }
 

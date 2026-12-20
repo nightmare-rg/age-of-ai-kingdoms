@@ -11,6 +11,8 @@ import { ICON, BUILDING_ROLE, techIcon } from './icons';
 import { Hud } from './hud';
 import { Input } from './input';
 import { Menus } from './menus';
+import { NetClient } from '../net/client';
+import type { LobbyState } from '../net/protocol';
 
 export interface Cmd {
   key: string;
@@ -71,6 +73,10 @@ export class App {
   mode: Mode = { k: 'normal' };
   menuPath: 'root' | 'eco' | 'mil' = 'root';
   paused = false;
+  /** LAN multiplayer connection (null in single player). */
+  net: NetClient | null = null;
+  private netDeltas = 0;
+  private lastPauseReason = '';
   prefs: Prefs;
   groups = new Map<number, number[]>();
   lastAlert: { x: number; y: number; t: number } | null = null;
@@ -99,7 +105,7 @@ export class App {
     this.menus = new Menus(this);
     window.addEventListener('resize', () => this.renderer?.resize());
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden && this.game && !this.game.over) this.saveTo(SAVE_KEYS[0]);
+      if (document.hidden && this.game && !this.game.over && !this.net) this.saveTo(SAVE_KEYS[0]);
     });
     const unlock = () => { initAudio(); music.resume(); };
     window.addEventListener('pointerdown', unlock);
@@ -112,7 +118,7 @@ export class App {
 
   // ------------------------------------------------------------------ lifecycle
 
-  start(settings: Settings, save?: SaveData) {
+  start(settings: Settings, save?: SaveData, mirror?: Game) {
     this.stop();
     const token = ++this.startToken;
     const loading = document.getElementById('loading')!;
@@ -121,7 +127,7 @@ export class App {
     setTimeout(async () => {
       try {
         if (token !== this.startToken) return;
-        this.game = new Game(settings, save);
+        this.game = mirror ?? new Game(settings, save);
         this.view = { selection: new Set(), hover: 0, ghost: null, markers: [], flashIds: new Map() };
         this.renderer = new Renderer(this.canvas, this.game, this.view, this.prefs.quality, this.prefs.realism, this.prefs.haze, this.prefs.perspective);
         this.renderer.setFullRes(this.prefs.fullRes);
@@ -131,7 +137,7 @@ export class App {
         this.menuPath = 'root';
         this.groups.clear();
         this.overShown = false;
-        this.paused = false;
+        this.paused = !!this.net?.lobby?.paused;
         this.hud.show(true);
         this.hud.reset();
         this.menus.hideAll();
@@ -167,6 +173,7 @@ export class App {
   }
 
   quitToMenu() {
+    if (this.net) { this.leaveNet(); return; }
     if (this.game && !this.game.over) this.saveTo(SAVE_KEYS[0]);
     this.stop();
     this.menus.showMain();
@@ -225,7 +232,10 @@ export class App {
     this.lastT = now;
     if (dt > 0.25) dt = 0.25;
     this.input.update(dt);
-    if (!this.paused && !g.over) {
+    if (this.net) {
+      // the host simulates; deltas reset `acc`, which only drives interpolation here
+      if (!this.paused && !g.over) this.acc = Math.min(TICK, this.acc + dt * g.settings.speed);
+    } else if (!this.paused && !g.over) {
       this.acc += dt * this.prefs.speed;
       let n = 0;
       while (this.acc >= TICK && n < 10) {
@@ -265,9 +275,71 @@ export class App {
     if (g.over && !this.overShown) {
       this.overShown = true;
       setTimeout(() => this.menus.showGameOver(), 1500);
-      try { localStorage.removeItem(SAVE_KEYS[0]); } catch { /* ignore */ }
+      if (!this.net) try { localStorage.removeItem(SAVE_KEYS[0]); } catch { /* ignore */ }
     }
   };
+
+  togglePause() {
+    if (this.net) { this.net.send({ t: 'pause', on: !this.paused }); return; }
+    this.paused = !this.paused;
+    this.hud.toast(this.paused ? 'Paused' : 'Resumed', undefined, 1000);
+  }
+
+  // ------------------------------------------------------------------ LAN multiplayer
+
+  /** Connect to the host that served this page and show its lobby. */
+  openNet(claim?: number) {
+    if (this.net) { this.menus.showNetLobby(); return; }
+    const net = new NetClient({
+      lobby: (l) => this.onNetLobby(l),
+      init: (g) => {
+        this.netDeltas = 0;
+        this.start(g.settings, undefined, g);
+      },
+      delta: () => {
+        this.acc = 0;
+        if (++this.netDeltas % 3 === 0) this.game?.updateVisibility(false);
+      },
+      error: (text) => { if (this.game) this.hud.toast(text, 'bad', 3000); else alert(text); },
+      closed: () => {
+        alert('Lost the connection to the multiplayer host.');
+        this.leaveNet();
+      },
+    });
+    this.net = net;
+    net.connect(claim);
+    this.menus.showNetLobby();
+  }
+
+  /** Take over a disconnected player's seat in a running game (e.g. a device whose storage was cleared). */
+  openNetClaim(slot: number) {
+    this.openNet(slot);
+  }
+
+  leaveNet() {
+    this.net?.close();
+    this.net = null;
+    this.stop();
+    this.menus.showMain();
+    music.play('menu');
+  }
+
+  private onNetLobby(l: LobbyState) {
+    const net = this.net!;
+    if (l.phase === 'lobby') {
+      if (this.game) { this.stop(); music.play('menu'); }
+      this.menus.showNetLobby();
+      return;
+    }
+    // game running
+    if (!this.game || net.game !== this.game) { this.menus.showNetLobby(); return; }
+    this.paused = !!l.paused;
+    const reason = l.pauseReason ?? '';
+    if (reason !== this.lastPauseReason) {
+      this.lastPauseReason = reason;
+      this.hud.toast(reason || 'Resumed', reason ? 'bad' : undefined, reason.startsWith('Waiting') ? 6000 : 1500);
+    }
+  }
 
   // ------------------------------------------------------------------ events
 
@@ -279,6 +351,8 @@ export class App {
     g.events = [];
     const me = g.human;
     for (const e of evs) {
+      if (e.to !== undefined && e.to !== me) continue; // another player's notification
+      if (e.k === 'convert' && e.text === undefined) e.text = e.from === me ? 'One of your units was converted!' : e.o === me ? 'Unit converted!' : undefined;
       r.handleEvent(e);
       this.eventSound(e);
       switch (e.k) {

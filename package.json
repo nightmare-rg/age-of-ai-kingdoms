@@ -7,17 +7,21 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.server.json",
     "check:graphics": "node --import tsx scripts/graphicscheck.ts",
     "check:viewport": "node --import tsx scripts/viewportcheck.ts",
     "check:interaction": "node --import tsx scripts/interactioncheck.ts",
-    "check:helpers": "node --import tsx scripts/helpercheck.ts"
+    "check:helpers": "node --import tsx scripts/helpercheck.ts",
+    "host": "node --import tsx server/server.ts",
+    "check:mp": "node --import tsx scripts/mptest.ts"
   },
   "dependencies": {
-    "three": "^0.186.1"
+    "three": "^0.186.1",
+    "ws": "^8.23.4"
   },
   "devDependencies": {
     "@types/three": "^0.186.0",
+    "@types/ws": "^8.18.2",
     "tsx": "^4.23.15",
     "typescript": "~5.9.3",
     "vite": "^8.3.4"

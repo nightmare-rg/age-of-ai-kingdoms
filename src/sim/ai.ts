@@ -935,7 +935,7 @@ export class AIController {
       const b = this.nearestEnemyBuilding(tgt[0], tgt[1]);
       if (b) g.cmdTarget(this.id, [u.id], b.id);
     }
-    if (this.s.enemy === g.human && this.s.wave === 1) g.events.push({ k: 'msg', text: `${this.p.name} is marching on your town!` });
+    if (g.isHuman(this.s.enemy) && this.s.wave === 1) g.events.push({ k: 'msg', o: this.s.enemy, to: this.s.enemy, text: `${this.p.name} is marching on your town!` });
   }
 
   private nearestEnemyBuilding(x: number, y: number): Building | null {

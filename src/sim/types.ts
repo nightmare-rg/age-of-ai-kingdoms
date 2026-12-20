@@ -207,4 +207,8 @@ export interface GameEvent {
   text?: string;
   t?: string;
   id?: number;
+  /** Personal notification: only this player's client shows it. */
+  to?: number;
+  /** convert: the unit's previous owner. */
+  from?: number;
 }

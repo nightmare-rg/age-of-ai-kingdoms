@@ -1,0 +1,315 @@
+// LAN multiplayer host: serves the built game (dist/) and runs the authoritative simulation.
+// Start: node --import tsx server/server.ts   (PORT, DIST env vars; default 5300, ./dist)
+
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { readFile, stat } from 'node:fs/promises';
+import { extname, join, normalize, resolve } from 'node:path';
+import { networkInterfaces } from 'node:os';
+import { WebSocketServer, type WebSocket } from 'ws';
+import { Game, TICK } from '../src/sim/game';
+import type { Settings } from '../src/sim/types';
+import { CIV_LIST } from '../src/data/defs';
+import {
+  DeltaEncoder, NET_COMMANDS, NET_VERSION, snapshot,
+  type ClientMsg, type LobbyRules, type LobbySlot, type LobbyState, type NetCommand, type ServerMsg,
+} from '../src/net/protocol';
+
+const AI_NAMES = ['Charlemagne', 'Joan of Arc', 'Saladin', 'Genghis Khan', 'Barbarossa', 'Richard', 'Tamerlane', 'Ragnar', 'Justinian', 'Oda Nobunaga', 'Cyrus', 'Wu Zetian'];
+const MAX_SLOTS = 6;
+const MAP_TYPES: Settings['mapType'][] = ['arabia', 'black_forest', 'lakes', 'coastal', 'highland', 'oasis'];
+
+interface Client { ws: WebSocket; token: string; name: string; slot: number | null }
+interface SlotState extends LobbySlot { token?: string }
+
+export interface HostOptions { port: number; dist?: string; log?: (s: string) => void }
+
+export function startHost(opts: HostOptions) {
+  const log = opts.log ?? ((s: string) => console.log(s));
+  const dist = opts.dist ? resolve(opts.dist) : null;
+  const clients = new Set<Client>();
+  let rules: LobbyRules = { mapType: 'arabia', mapSize: 120, startRes: 'standard', startAge: 1, popCap: 150, victory: 'standard', reveal: 'normal', speed: 1.7 };
+  let slots: SlotState[] = [];
+  let game: Game | null = null;
+  let enc: DeltaEncoder | null = null;
+  /** slot index -> player id in the running game */
+  let slotPlayer: number[] = [];
+  let userPaused = false;
+  let timer: ReturnType<typeof setInterval> | null = null;
+
+  // ---------------------------------------------------------------- lobby helpers
+
+  const lobby = (): LobbyState => {
+    const st: LobbyState = {
+      phase: game ? 'game' : 'lobby',
+      rules,
+      slots: slots.map(({ token, ...s }) => ({ ...s, connected: s.kind === 'human' ? [...clients].some((c) => c.token === token) : undefined })),
+    };
+    if (game) { st.paused = isPaused(); st.pauseReason = pauseReason(); st.over = game.over; }
+    return st;
+  };
+  const send = (c: Client, m: ServerMsg) => { if (c.ws.readyState === c.ws.OPEN) c.ws.send(JSON.stringify(m)); };
+  const broadcastLobby = () => { const l = lobby(); for (const c of clients) send(c, { t: 'lobby', lobby: l, you: c.slot }); };
+  const freeColor = () => { const used = new Set(slots.map((s) => s.color)); let c = 1; while (used.has(c) && c < 8) c++; return c; };
+  const missingHumans = () => (game ? slots.filter((s) => s.kind === 'human' && !game!.players[slotPlayer[slots.indexOf(s)]]?.defeated && ![...clients].some((c) => c.token === s.token)) : []);
+  const pauseReason = () => { const m = missingHumans(); return m.length ? `Waiting for ${m.map((s) => s.name).join(', ')}` : userPaused ? 'Paused' : ''; };
+  const isPaused = () => !!pauseReason();
+
+  /** Slot indexes shift when lobby slots are removed: map every client to its slot again. */
+  const reindex = () => {
+    for (const c of clients) {
+      const i = slots.findIndex((s) => s.kind === 'human' && s.token === c.token);
+      c.slot = i >= 0 ? i : null;
+    }
+  };
+
+  const sendInit = (c: Client) => {
+    if (!game || c.slot === null) return;
+    const snap = snapshot(game);
+    send(c, { t: 'init', you: slotPlayer[c.slot], ...snap });
+  };
+
+  // ---------------------------------------------------------------- game
+
+  const startGame = (): string | null => {
+    if (game) return 'A game is already running.';
+    if (slots.length < 2) return 'At least two players are needed.';
+    const teams = new Set(slots.map((s, i) => (s.team ? 't' + s.team : 'p' + i)));
+    if (teams.size < 2) return 'Everyone is on the same team: there would be no enemy.';
+    const settings: Settings = {
+      ...rules,
+      seed: Math.floor(Math.random() * 1e9),
+      players: slots.map((s) => ({ civ: s.civ, human: s.kind === 'human', team: s.team, diff: s.diff, color: s.color, name: s.name })),
+    };
+    game = new Game(settings);
+    game.viewers = game.players.filter((p) => p.human).map((p) => p.id);
+    game.updateVisibility(true);
+    game.events = [];
+    slotPlayer = slots.map((_, i) => i + 1);
+    enc = new DeltaEncoder(game);
+    userPaused = false;
+    log(`game started: ${settings.mapType} ${settings.mapSize}, ${slots.map((s) => `${s.name}(${s.kind}, team ${s.team})`).join(', ')}`);
+    for (const c of clients) sendInit(c);
+    broadcastLobby();
+    restartTimer();
+    return null;
+  };
+
+  const stopGame = () => {
+    game = null; enc = null; slotPlayer = []; userPaused = false;
+    if (timer) clearInterval(timer);
+    timer = null;
+    // forget humans that are gone, keep the rest of the table for a rematch
+    slots = slots.filter((s) => s.kind === 'ai' || [...clients].some((c) => c.token === s.token));
+    reindex();
+    broadcastLobby();
+  };
+
+  const restartTimer = () => {
+    if (timer) clearInterval(timer);
+    timer = setInterval(step, Math.max(10, (TICK * 1000) / rules.speed));
+  };
+
+  let wasPaused = false;
+  const step = () => {
+    if (!game || !enc) return;
+    const paused = isPaused();
+    if (paused !== wasPaused) { wasPaused = paused; broadcastLobby(); }
+    if (paused || game.over) return;
+    game.tick();
+    const ev = game.events;
+    game.events = [];
+    const d = JSON.stringify({ t: 'd', d: enc.encode(game, ev) } satisfies ServerMsg);
+    for (const c of clients) if (c.slot !== null && c.ws.readyState === c.ws.OPEN) c.ws.send(d);
+    if (game.over) { log(`game over, winner ${game.winner}`); broadcastLobby(); }
+  };
+
+  const runCommand = (c: Client, m: Extract<ClientMsg, { t: 'cmd' }>) => {
+    if (!game || c.slot === null || game.over) return;
+    if (!(NET_COMMANDS as readonly string[]).includes(m.c) || !Array.isArray(m.a)) return;
+    const o = slotPlayer[c.slot];
+    if (!o || game.players[o]?.defeated) return;
+    try {
+      const fn = (game as unknown as Record<NetCommand, (...a: unknown[]) => unknown>)[m.c];
+      const res = fn.call(game, o, ...m.a);
+      // a right-click on something the units can't act on becomes a plain move (as in single player)
+      if (m.c === 'cmdTarget' && !res && m.fb) game.cmdMove(o, m.a[0] as number[], m.fb[0], m.fb[1], { queue: m.fb[2] });
+    } catch (e) {
+      log(`command ${m.c} from ${c.name} failed: ${(e as Error).message}`);
+    }
+  };
+
+  // ---------------------------------------------------------------- messages
+
+  const onMessage = (c: Client, m: ClientMsg) => {
+    switch (m.t) {
+      case 'hello': {
+        if (m.v !== NET_VERSION) { send(c, { t: 'err', text: 'Version mismatch: reload the page.' }); c.ws.close(); return; }
+        c.token = String(m.token).slice(0, 64);
+        c.name = String(m.name || 'Player').slice(0, 16);
+        // the same device again (reload, lock screen): take its slot back
+        for (const o of clients) if (o !== c && o.token === c.token) { o.slot = null; o.ws.close(); }
+        let idx = slots.findIndex((s) => s.kind === 'human' && s.token === c.token);
+        if (idx < 0 && m.claim !== undefined && game) {
+          // a device that lost its token takes over a disconnected human slot
+          const s = slots[m.claim];
+          if (s && s.kind === 'human' && missingHumans().includes(s)) { s.token = c.token; idx = m.claim; }
+        }
+        if (idx < 0 && !game) {
+          if (slots.length >= MAX_SLOTS) { const ai = slots.findIndex((s) => s.kind === 'ai'); if (ai >= 0) slots.splice(ai, 1); }
+          if (slots.length < MAX_SLOTS) {
+            slots.push({ kind: 'human', name: c.name, civ: 'random', team: 0, diff: 1, color: freeColor(), token: c.token });
+            idx = slots.length - 1;
+          }
+        }
+        c.slot = idx >= 0 ? idx : null;
+        log(`${c.name} joined${c.slot !== null ? ` as slot ${c.slot + 1}` : ' (watching the lobby)'}`);
+        send(c, { t: 'welcome', you: c.slot, lobby: lobby() });
+        if (game && c.slot !== null) sendInit(c);
+        broadcastLobby();
+        return;
+      }
+      case 'slot': {
+        if (game) return;
+        const s = slots[m.slot];
+        if (!s) return;
+        if (s.kind === 'human' && s.token !== c.token) return; // only your own human slot
+        const p = m.patch;
+        if (typeof p.name === 'string' && p.name.trim()) s.name = p.name.trim().slice(0, 16);
+        if (p.civ === 'random' || CIV_LIST.some((x) => x.id === p.civ)) s.civ = p.civ!;
+        if (Number.isInteger(p.team) && p.team! >= 0 && p.team! <= 4) s.team = p.team!;
+        if (Number.isInteger(p.color) && p.color! >= 1 && p.color! <= 8 && !slots.some((o) => o !== s && o.color === p.color)) s.color = p.color!;
+        if (s.kind === 'ai' && Number.isInteger(p.diff) && p.diff! >= 0 && p.diff! <= 4) s.diff = p.diff!;
+        broadcastLobby();
+        return;
+      }
+      case 'addAi': {
+        if (game || slots.length >= MAX_SLOTS) return;
+        const names = AI_NAMES.filter((n) => !slots.some((s) => s.name === n));
+        slots.push({ kind: 'ai', name: names[Math.floor(Math.random() * names.length)] ?? 'AI', civ: 'random', team: 0, diff: 1, color: freeColor() });
+        broadcastLobby();
+        return;
+      }
+      case 'removeSlot': {
+        if (game || slots[m.slot]?.kind !== 'ai') return;
+        slots.splice(m.slot, 1);
+        broadcastLobby();
+        return;
+      }
+      case 'rules': {
+        if (game) return;
+        const p = m.patch;
+        if (p.mapType && MAP_TYPES.includes(p.mapType)) rules.mapType = p.mapType;
+        if (p.mapSize && [96, 120, 144, 168].includes(p.mapSize)) rules.mapSize = p.mapSize;
+        if (p.startRes && ['standard', 'medium', 'high'].includes(p.startRes)) rules.startRes = p.startRes;
+        if (p.startAge && [1, 2, 3, 4].includes(p.startAge)) rules.startAge = p.startAge;
+        if (p.popCap && [75, 100, 125, 150, 200].includes(p.popCap)) rules.popCap = p.popCap;
+        if (p.victory && ['standard', 'conquest'].includes(p.victory)) rules.victory = p.victory;
+        if (p.reveal && ['normal', 'explored', 'all'].includes(p.reveal)) rules.reveal = p.reveal;
+        if (p.speed && [1, 1.5, 1.7, 2, 3].includes(p.speed)) rules.speed = p.speed;
+        rules = { ...rules };
+        broadcastLobby();
+        return;
+      }
+      case 'start': {
+        if (c.slot === null) return;
+        const err = startGame();
+        if (err) send(c, { t: 'err', text: err });
+        return;
+      }
+      case 'abort': if (game && c.slot !== null) { log(`${c.name} ended the game`); stopGame(); } return;
+      case 'cmd': runCommand(c, m); return;
+      case 'pause': if (game && c.slot !== null) { userPaused = !!m.on; broadcastLobby(); } return;
+      case 'resign': {
+        if (!game || c.slot === null) return;
+        const p = game.players[slotPlayer[c.slot]];
+        if (p) p.resigned = true;
+        return;
+      }
+      case 'chat': {
+        if (!game || c.slot === null) return;
+        const text = String(m.text).trim().slice(0, 120);
+        if (text) game.events.push({ k: 'msg', text: `${slots[c.slot]?.name ?? c.name}: ${text}` });
+        return;
+      }
+    }
+  };
+
+  // ---------------------------------------------------------------- http + ws
+
+  const MIME: Record<string, string> = {
+    '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json',
+    '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.mp3': 'audio/mpeg',
+    '.ogg': 'audio/ogg', '.wav': 'audio/wav', '.hdr': 'application/octet-stream', '.ktx2': 'application/octet-stream',
+  };
+  const serveFile = async (req: IncomingMessage, res: ServerResponse) => {
+    const url = new URL(req.url ?? '/', 'http://x');
+    if (url.pathname === '/healthz') { res.writeHead(200, { 'content-type': 'text/plain' }); res.end('ok'); return; }
+    if (url.pathname === '/mp/info') {
+      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+      res.end(JSON.stringify({ v: NET_VERSION, phase: game ? 'game' : 'lobby', players: slots.length }));
+      return;
+    }
+    if (!dist) { res.writeHead(404); res.end(); return; }
+    let rel = decodeURIComponent(url.pathname);
+    if (rel.endsWith('/')) rel += 'index.html';
+    const file = normalize(join(dist, rel));
+    if (!file.startsWith(dist)) { res.writeHead(403); res.end(); return; }
+    try {
+      const st = await stat(file);
+      if (!st.isFile()) throw new Error('not a file');
+      const body = await readFile(file);
+      const type = MIME[extname(file).toLowerCase()] ?? 'application/octet-stream';
+      const cache = rel.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache';
+      res.writeHead(200, { 'content-type': type, 'cache-control': cache, 'content-length': body.length });
+      res.end(req.method === 'HEAD' ? undefined : body);
+    } catch {
+      res.writeHead(404); res.end('not found');
+    }
+  };
+
+  const http = createServer((req, res) => { void serveFile(req, res); });
+  const wss = new WebSocketServer({ server: http, path: '/mp', maxPayload: 64 * 1024 });
+  wss.on('connection', (ws) => {
+    const c: Client = { ws, token: '', name: 'Player', slot: null };
+    clients.add(c);
+    ws.on('message', (raw) => {
+      let m: ClientMsg;
+      try { m = JSON.parse(String(raw)); } catch { return; }
+      if (!m || typeof m !== 'object') return;
+      if (m.t !== 'hello' && !c.token) return;
+      onMessage(c, m);
+    });
+    ws.on('close', () => {
+      clients.delete(c);
+      if (c.token) log(`${c.name} disconnected`);
+      if (!game) {
+        slots = slots.filter((s) => !(s.kind === 'human' && s.token === c.token && ![...clients].some((o) => o.token === c.token)));
+        reindex();
+      }
+      broadcastLobby();
+    });
+  });
+
+  return new Promise<{ port: number; close: () => Promise<void>; game: () => Game | null }>((res) => {
+    http.listen(opts.port, () => {
+      const addr = http.address();
+      const port = typeof addr === 'object' && addr ? addr.port : opts.port;
+      res({
+        port,
+        game: () => game,
+        close: () => new Promise((r) => { if (timer) clearInterval(timer); for (const c of clients) c.ws.terminate(); wss.close(); http.close(() => r()); }),
+      });
+    });
+  });
+}
+
+// run directly
+if (process.argv[1] && /server\.ts$/.test(process.argv[1])) {
+  const port = +(process.env.PORT ?? 5300);
+  const dist = process.env.DIST ?? join(process.cwd(), 'dist');
+  void startHost({ port, dist }).then(({ port: p }) => {
+    const ips = Object.values(networkInterfaces()).flat().filter((i) => i && i.family === 'IPv4' && !i.internal).map((i) => i!.address);
+    console.log(`Age of AI: Kingdoms LAN host on port ${p}`);
+    for (const ip of ips) console.log(`  http://${ip}:${p}`);
+  });
+}

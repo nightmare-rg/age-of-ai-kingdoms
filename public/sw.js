@@ -15,6 +15,7 @@ self.addEventListener('fetch', (e) => {
   const sameOrigin = url.origin === self.location.origin;
   const fonts = url.host.endsWith('fonts.googleapis.com') || url.host.endsWith('fonts.gstatic.com');
   if (!sameOrigin && !fonts) return;
+  if (sameOrigin && (url.pathname.endsWith('/mp/info') || url.pathname.endsWith('/healthz'))) return; // live multiplayer status
   if (req.mode === 'navigate') {
     e.respondWith(
       fetch(req)
