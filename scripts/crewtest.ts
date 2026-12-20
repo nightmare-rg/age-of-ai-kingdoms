@@ -27,4 +27,14 @@ g.cmdRepairCrew(me, [vil.id]); g.cmdRepairCrew(me, [vil.id]);
 check(!vil.crew, 'pressing twice switches crew off');
 p.res.wood = 0; p.res.stone = 0; tc.hp = max * 0.5; g.cmdRepairCrew(me, [vil.id]);
 check(!!vil.crew && !vil.task, 'without resources the crew villager waits');
+// a building the villager could not reach (it gave up while we could pay) is skipped for a while
+p.res.wood = 500; p.res.stone = 500;
+const house = g.addBuilding('house', me, tc.x - 5, tc.y - 5, true);
+house.hp = 10; tc.hp = max * 0.5;
+if (vil.crew) g.cmdRepairCrew(me, [vil.id]); // off
+g.cmdRepairCrew(me, [vil.id]); // on again
+const first = vil.task?.id;
+g.cmdStop(me, [vil.id]); vil.crew = true; vil.crewLast = first; // as if the walk there had failed
+for (let i = 0; i < 20; i++) g.tick();
+check(!!vil.task && vil.task.id !== first && !!vil.crewSkip?.[first!], 'an unreachable building is skipped and the next one repaired');
 process.exit(fails ? 1 : 0);

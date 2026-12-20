@@ -923,6 +923,7 @@ export class Game {
     const vils = this.ownUnits(o, ids).filter((u) => u.t === 'villager');
     const on = vils.some((u) => !u.crew);
     for (const u of vils) {
+      u.crewLast = undefined; u.crewSkip = undefined; // a fresh start: nothing counts as unreachable yet
       if (!on) { u.crew = undefined; continue; }
       if (!this.crewRepair(u)) { u.q = []; this.endTask(u); }
       u.crew = true;
@@ -932,12 +933,17 @@ export class Game {
   /** Send a crew villager to the nearest damaged, finished own building it can pay to repair. */
   private crewRepair(u: Unit): boolean {
     const p = this.players[u.o];
+    // the previous target is still damaged although we could pay: it was out of reach, so leave it for a while
+    const last = u.crewLast !== undefined ? this.buildings.get(u.crewLast) : undefined;
+    if (last && last.hp < buildingStats(p, last.t).hp && this.crewAffordable(u.o, last)) (u.crewSkip ??= {})[last.id] = this.time + 30;
+    u.crewLast = undefined;
     let best: Building | null = null, bestD = Infinity;
     for (const b of this.buildings.values()) {
       if (b.o !== u.o || !b.done || b.hp <= 0) continue;
+      if ((u.crewSkip?.[b.id] ?? 0) > this.time) continue;
       const bs = buildingStats(p, b.t);
       if (b.hp >= bs.hp) continue;
-      if (Object.keys(bs.cost).some((k) => (bs.cost[k as Res] ?? 0) > 0 && p.res[k as Res] < 1)) continue;
+      if (!this.crewAffordable(u.o, b)) continue;
       const [cx, cy] = this.bcenter(b);
       const dist = Math.hypot(cx - u.x, cy - u.y);
       if (dist < bestD) { bestD = dist; best = b; }
@@ -945,7 +951,21 @@ export class Game {
     if (!best) return false;
     this.assign(u, { k: 'repair', id: best.id }, false);
     u.crew = true;
+    u.crewLast = best.id;
     return true;
+  }
+
+  private crewAffordable(o: number, b: Building) {
+    const p = this.players[o], cost = buildingStats(p, b.t).cost;
+    return !Object.keys(cost).some((k) => (cost[k as Res] ?? 0) > 0 && p.res[k as Res] < 1);
+  }
+
+  /** Switch automatic reseeding of own farms on or off. */
+  cmdReseed(o: number, ids: number[], on: boolean) {
+    for (const id of ids) {
+      const b = this.buildings.get(id);
+      if (b && b.o === o && b.t === 'farm') b.reseed = on;
+    }
   }
 
   cmdScout(o: number, ids: number[]) {

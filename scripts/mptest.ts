@@ -61,6 +61,11 @@ try {
   const a = new TestClient(url, 'tok-a', 'Mac');
   const b = new TestClient(url, 'tok-b', 'iPad');
   await a.connect(); await b.connect();
+  const evil = new TestClient(url, 'tok-evil', '<b>Evil</b>');
+  await evil.connect();
+  await until(() => a.lobby?.slots.length === 3, 3000, 'third device');
+  ok(a.lobby!.slots[2].name === 'bEvil/b', `player names lose markup characters ("${a.lobby!.slots[2].name}")`);
+  evil.send({ t: 'leave' }); evil.ws.close();
   await until(() => a.lobby?.slots.length === 2 && b.lobby?.slots.length === 2, 3000, 'two humans in lobby');
   ok(a.lobby!.slots.every((s) => s.kind === 'human' && s.connected), 'lobby: two connected human slots');
 
@@ -120,6 +125,7 @@ try {
   const g = host.game()!;
   ok(a.you !== b.you && a.you! > 0 && b.you! > 0, `players assigned (Mac=${a.you}, iPad=${b.you})`);
   ok(g.allied(a.you!, b.you!) && g.enemy(a.you!, 3), 'humans are allies, AI is the enemy');
+  ok(g.grid.size === 120, `three players on Tiny get at least a Small map (${g.grid.size})`);
   ok(g.players.filter((p) => p.human).length === 2 && g.ais.length === 1, 'server: two humans, one AI controller');
 
   await until(() => a.deltas > 20 && b.deltas > 20, 8000, 'deltas flowing');
@@ -145,6 +151,15 @@ try {
   ok(tcB.q.length + [...g.units.values()].filter((u) => u.o === b.you && u.t === 'villager').length - vilB.length === 1, 'iPad trained exactly one villager (foreign train order ignored)');
   ok(g.players[b.you!].res.gold < goldB + 1000 && Number.isFinite(g.players[b.you!].res.gold), 'cheat, huge wall and bad market orders rejected');
 
+  // rally point on open ground: the optional target id arrives as null (JSON) and must be accepted
+  a.send({ t: 'cmd', c: 'cmdRally', a: [tcA.id, tcA.x + 6, tcA.y + 6, null] });
+  const farm = g.addBuilding('farm', a.you!, tcA.x - 6, tcA.y, true);
+  a.send({ t: 'cmd', c: 'cmdReseed', a: [[farm.id], false] });
+  b.send({ t: 'cmd', c: 'cmdReseed', a: [[farm.id], true] }); // foreign farm: ignored
+  await until(() => !!tcA.rally && a.game!.buildings.get(farm.id)?.reseed === false, 3000, 'rally + reseed');
+  ok(tcA.rally!.x === tcA.x + 6, 'rally point on open ground is accepted');
+  ok(farm.reseed === false, 'auto-reseed switch reaches the server, a foreign player cannot change it');
+
   // chat
   a.send({ t: 'chat', text: 'hello team' });
   await until(() => b.msgs.some((m) => m.includes('hello team')), 3000, 'chat');
@@ -160,7 +175,26 @@ try {
   ok(a.game!.tickCount === g.tickCount && b.game!.tickCount === g.tickCount, 'clients are on the server tick');
   const hs = stateHash(g);
   ok(stateHash(a.game!) === hs && stateHash(b.game!) === hs, `mirrors identical to server state (${hs})`);
+  const qB = tcB.q.length, foodB = g.players[b.you!].res.food;
+  b.send({ t: 'cmd', c: 'cmdTrain', a: [tcB.id, 'villager', 1] });
+  a.send({ t: 'chat', text: 'still there?' });
+  await until(() => b.msgs.some((m) => m.includes('still there?')), 3000, 'chat while paused');
+  ok(true, 'chat arrives while the game is paused');
+  ok(tcB.q.length === qB && g.players[b.you!].res.food === foodB, 'orders during a pause are ignored (no hidden spending)');
   console.log(`      delta size avg ${(a.bytes / a.deltas / 1024).toFixed(1)} KB over ${a.deltas} ticks`);
+
+  // a simulation error pauses the match instead of killing the host
+  const realTick = g.tick.bind(g);
+  let thrown = false;
+  g.tick = () => { if (!thrown) { thrown = true; throw new Error('test fault'); } realTick(); };
+  a.send({ t: 'pause', on: false });
+  await until(() => !!a.lobby?.pauseReason?.includes('server error'), 3000, 'error pause');
+  ok(true, `a simulation error pauses the game ("${a.lobby!.pauseReason}")`);
+  g.tick = realTick;
+  const tErr = g.tickCount;
+  a.send({ t: 'pause', on: false });
+  await until(() => g.tickCount > tErr + 5, 3000, 'resume after error');
+  ok(true, 'the game resumes after a server error');
 
   // reconnect: iPad drops (lock screen), server waits, iPad returns with the same token
   a.send({ t: 'pause', on: false });

@@ -47,7 +47,7 @@ export interface LobbyState {
 export const NET_COMMANDS = [
   'cmdMove', 'cmdTarget', 'cmdAttack', 'cmdAttackGround', 'cmdAutoVillagers', 'cmdStop', 'cmdStance', 'cmdDelete',
   'cmdGarrison', 'cmdUngarrison', 'cmdUnload', 'cmdTownBell', 'cmdBuild', 'cmdBuildWall', 'cmdTrain', 'cmdResearch',
-  'cmdCancel', 'cmdRally', 'cmdMarket', 'cmdScout', 'cmdRepairCrew',
+  'cmdCancel', 'cmdRally', 'cmdMarket', 'cmdScout', 'cmdRepairCrew', 'cmdReseed',
 ] as const;
 export type NetCommand = (typeof NET_COMMANDS)[number];
 
@@ -109,59 +109,69 @@ const SKIP = new Set(['path']);
 type Coll = 'units' | 'buildings' | 'nodes' | 'relics';
 const COLLS: [Coll, 'u' | 'b' | 'n' | 'r'][] = [['units', 'u'], ['buildings', 'b'], ['nodes', 'n'], ['relics', 'r']];
 
-function repr(v: unknown): unknown {
-  return v !== null && typeof v === 'object' ? JSON.stringify(v) : v;
-}
-
 /** Server side: remembers what every client already has and produces per-tick deltas. */
 export class DeltaEncoder {
-  private sent = new Map<Coll, Map<number, Map<string, unknown>>>();
+  /** per collection and entity: field -> what the clients have (objects as JSON), plus the number of fields */
+  private sent = new Map<Coll, Map<number, { f: Record<string, unknown>; n: number }>>();
   private players = new Map<number, string>();
   private projSent = '[]';
   private rubbleSent = 0;
   private meta = { market: '', wonderT: '', reveal: '' };
+  private calls = 0;
 
   /** Mark the current state as known by clients (after sending a full snapshot). */
   constructor(g: Game) {
     this.encode(g, []);
   }
 
-  encode(g: Game, events: GameEvent[]): Delta {
+  /** `full`: also compare the slow-changing resource nodes this time (pause, game over). */
+  encode(g: Game, events: GameEvent[], full = false): Delta {
     const d: Delta = {
       meta: { time: g.time, tickCount: g.tickCount, over: g.over, winner: g.winner, relicT: g.relicT, relicHolder: g.relicHolder },
     };
+    // hot loop (tens of thousands of trees on big maps every tick): for-in, no per-entity allocations
+    const nodesNow = this.calls++ % 4 === 0 || full;
     for (const [coll, key] of COLLS) {
+      // resource nodes (mostly trees) change slowly and are many: every 4th tick is enough
+      if (coll === 'nodes' && !nodesNow) continue;
       let cache = this.sent.get(coll);
       if (!cache) { cache = new Map(); this.sent.set(coll, cache); }
-      const map = g[coll] as Map<number, object>;
+      const map = g[coll] as unknown as Map<number, Record<string, unknown>>;
       const changed: Record<number, EntityDelta> = {};
       let any = false;
       for (const [id, e] of map) {
         let c = cache.get(id);
         const fresh = !c;
-        if (!c) { c = new Map(); cache.set(id, c); }
+        if (!c) { c = { f: {}, n: 0 }; cache.set(id, c); }
         let ed: EntityDelta | null = null;
-        const seen = new Set<string>();
-        for (const [k, v] of Object.entries(e)) {
-          if (SKIP.has(k) || v === undefined) continue;
-          seen.add(k);
-          const r = repr(v);
-          if (!fresh && c.get(k) === r) continue;
-          c.set(k, r);
+        let n = 0;
+        for (const k in e) {
+          const v = e[k];
+          if (v === undefined || SKIP.has(k)) continue;
+          n++;
+          const r = v !== null && typeof v === 'object' ? JSON.stringify(v) : v;
+          if (!fresh && k in c.f && c.f[k] === r) continue;
+          if (!(k in c.f)) c.n++;
+          c.f[k] = r;
           (ed ??= {})[k] = v;
         }
-        for (const k of c.keys()) {
-          if (seen.has(k)) continue;
-          c.delete(k);
-          ((ed ??= {})._d ??= []).push(k);
+        if (n !== c.n) {
+          // some fields were removed (set to undefined or deleted)
+          for (const k in c.f) {
+            if (e[k] !== undefined && !SKIP.has(k)) continue;
+            delete c.f[k]; c.n--;
+            ((ed ??= {})._d ??= []).push(k);
+          }
         }
         if (ed) { changed[id] = ed; any = true; }
       }
       if (any) (d as unknown as Record<string, unknown>)[key] = changed;
-      const removed: number[] = [];
-      for (const id of cache.keys()) if (!map.has(id)) removed.push(id);
-      for (const id of removed) cache.delete(id);
-      if (removed.length) (d as unknown as Record<string, unknown>)[key + 'd'] = removed;
+      if (cache.size !== map.size) {
+        const removed: number[] = [];
+        for (const id of cache.keys()) if (!map.has(id)) removed.push(id);
+        for (const id of removed) cache.delete(id);
+        if (removed.length) (d as unknown as Record<string, unknown>)[key + 'd'] = removed;
+      }
     }
     const ps: Player[] = [];
     for (const p of g.players) {

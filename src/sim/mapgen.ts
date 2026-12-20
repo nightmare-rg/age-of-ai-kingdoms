@@ -209,10 +209,14 @@ export function generateMap(settings: Settings, nPlayers: number): MapGenResult 
   const nodes: GenNode[] = [];
   const animals: GenAnimal[] = [];
   const relics: { x: number; y: number }[] = [];
+  const nodeAt = new Map<number, GenNode>(); // tile -> node, so carving lanes needs no linear search
   const putNode = (t: NodeKind, x: number, y: number) => {
     used[y * S + x] = 1;
-    nodes.push({ t, x, y });
+    const n = { t, x, y };
+    nodes.push(n);
+    if (!nodeAt.has(y * S + x)) nodeAt.set(y * S + x, n);
   };
+  const carved = new Set<GenNode>();
   const areaFree = (x: number, y: number, r: number) => {
     for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) if (!free(x + dx, y + dy)) return false;
     return true;
@@ -293,6 +297,7 @@ export function generateMap(settings: Settings, nPlayers: number): MapGenResult 
       if (starts.length > 2 || i === 0) carveLane(a.cx, a.cy, b.cx, b.cy);
     }
   }
+  if (carved.size) { const kept = nodes.filter((n) => !carved.has(n)); nodes.length = 0; nodes.push(...kept); }
   if (type === 'oasis') {
     // palm ring around oasis
     for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
@@ -311,9 +316,9 @@ export function generateMap(settings: Settings, nPlayers: number): MapGenResult 
         const i = y * S + x;
         if (used[i] === 1) {
           used[i] = 0;
-          const ni = nodes.findIndex((n) => n.x === x && n.y === y);
-          if (ni >= 0 && nodes[ni].t === 'tree') nodes.splice(ni, 1);
-          else if (ni >= 0) used[i] = 1;
+          const n = nodeAt.get(i);
+          if (n && n.t === 'tree') { carved.add(n); nodeAt.delete(i); }
+          else if (n) used[i] = 1;
         }
       }
     }

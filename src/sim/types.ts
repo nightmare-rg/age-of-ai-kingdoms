@@ -57,6 +57,9 @@ export interface Unit {
   scan: number;
   /** villager repair crew: when idle, walks to the nearest damaged own building and repairs it */
   crew?: boolean;
+  /** last building the crew went for, and buildings it could not reach (id -> game time until it retries) */
+  crewLast?: number;
+  crewSkip?: Record<number, number>;
   stuck: number;
   lx: number;
   ly: number;

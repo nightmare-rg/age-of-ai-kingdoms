@@ -249,7 +249,7 @@ export class Hud {
     $('wonder-timer').textContent = w ? `${g.players[w.o].name}: ${Math.ceil(w.t)}s` : '';
     // side buttons
     let idle = 0;
-    for (const u of g.units.values()) if (u.o === g.human && u.t === 'villager' && u.dead === undefined && !u.inside && !u.task && u.idleT > 1) idle++;
+    for (const u of g.units.values()) if (u.o === g.human && u.t === 'villager' && u.dead === undefined && !u.inside && !u.task && !u.crew && u.idleT > 1) idle++;
     const badge = $('sb-idle').querySelector('.badge') as HTMLElement;
     badge.textContent = String(idle);
     badge.classList.toggle('hidden', idle === 0);

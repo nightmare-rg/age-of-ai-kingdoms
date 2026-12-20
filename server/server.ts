@@ -27,8 +27,10 @@ const ARGS: Record<NetCommand, Arg[]> = {
   cmdAutoVillagers: ['id', 'bool'], cmdStop: ['ids'], cmdStance: ['ids', 'stance'], cmdDelete: ['ids'], cmdGarrison: ['ids', 'id'],
   cmdUngarrison: ['id'], cmdUnload: ['ids', 'xy', 'xy'], cmdTownBell: ['bool'], cmdBuild: ['ids', 'bkey', 'xy', 'xy', 'bool?'],
   cmdBuildWall: ['ids', 'bkey', 'xy', 'xy', 'xy', 'xy'], cmdTrain: ['id', 'ukey', 'count'], cmdResearch: ['id', 'tech'],
-  cmdCancel: ['id', 'qidx'], cmdRally: ['id', 'xy', 'xy', 'id?'], cmdMarket: ['buysell', 'res3'], cmdScout: ['ids'], cmdRepairCrew: ['ids'],
+  cmdCancel: ['id', 'qidx'], cmdRally: ['id', 'xy', 'xy', 'id?'], cmdMarket: ['buysell', 'res3'], cmdScout: ['ids'], cmdRepairCrew: ['ids'], cmdReseed: ['ids', 'bool'],
 };
+/** Player names end up in HTML on the other devices: no markup characters. */
+const cleanName = (v: unknown) => (typeof v === 'string' ? v.replace(/[<>&"']/g, '').trim().slice(0, 16) : '');
 const isId = (v: unknown) => Number.isInteger(v) && (v as number) > 0 && (v as number) < 2 ** 31;
 /** Returns cleaned arguments, or null when the message does not fit the command. */
 export function checkArgs(c: NetCommand, a: unknown[], mapSize: number): unknown[] | null {
@@ -37,7 +39,7 @@ export function checkArgs(c: NetCommand, a: unknown[], mapSize: number): unknown
   const out: unknown[] = [];
   for (let i = 0; i < spec.length; i++) {
     const v = a[i], k = spec[i];
-    if (v === undefined && (k === 'id?' || k === 'bool?' || k === 'moveOpts')) { out.push(undefined); continue; }
+    if (v == null && (k === 'id?' || k === 'bool?' || k === 'moveOpts')) { out.push(undefined); continue; }
     switch (k) {
       case 'ids': if (!Array.isArray(v) || v.length > 400 || !v.every(isId)) return null; break;
       case 'id': case 'id?': if (!isId(v)) return null; break;
@@ -77,6 +79,7 @@ export function startHost(opts: HostOptions) {
   /** slot index -> player id in the running game */
   let slotPlayer: number[] = [];
   let userPaused = false;
+  let errorPause = '';
   let timer: ReturnType<typeof setInterval> | null = null;
 
   // ---------------------------------------------------------------- lobby helpers
@@ -95,7 +98,7 @@ export function startHost(opts: HostOptions) {
   const freeColor = () => { const used = new Set(slots.map((s) => s.color)); let c = 1; while (used.has(c) && c < 8) c++; return c; };
   const online = (s: SlotState) => [...clients].some((c) => c.token === s.token);
   const missingHumans = () => (game ? slots.filter((s) => s.kind === 'human' && !game!.players[slotPlayer[slots.indexOf(s)]]?.defeated && ![...clients].some((c) => c.token === s.token)) : []);
-  const pauseReason = () => { const m = missingHumans(); return m.length ? `Waiting for ${m.map((s) => s.name).join(', ')}` : userPaused ? 'Paused' : ''; };
+  const pauseReason = () => { const m = missingHumans(); return m.length ? `Waiting for ${m.map((s) => s.name).join(', ')}` : errorPause || (userPaused ? 'Paused' : ''); };
   const isPaused = () => !!pauseReason();
 
   /** Slot indexes shift when lobby slots are removed: map every client to its slot again. */
@@ -121,18 +124,21 @@ export function startHost(opts: HostOptions) {
     if (off.length) return `${off.map((s) => s.name).join(', ')} ${off.length > 1 ? 'are' : 'is'} offline: wait for them or remove the seat.`;
     const teams = new Set(slots.map((s, i) => (s.team ? 't' + s.team : 'p' + i)));
     if (teams.size < 2) return 'Everyone is on the same team: there would be no enemy.';
+    const minSize = slots.length > 4 ? 144 : slots.length > 2 ? 120 : 96;
     const settings: Settings = {
       ...rules,
+      mapSize: Math.max(rules.mapSize, minSize),
       seed: Math.floor(Math.random() * 1e9),
       players: slots.map((s) => ({ civ: s.civ, human: s.kind === 'human', team: s.team, diff: s.diff, color: s.color, name: s.name })),
     };
     game = new Game(settings);
+    wasOver = false;
     game.viewers = game.players.filter((p) => p.human).map((p) => p.id);
     game.updateVisibility(true);
     game.events = [];
     slotPlayer = slots.map((_, i) => i + 1);
     enc = new DeltaEncoder(game);
-    userPaused = false;
+    userPaused = false; errorPause = '';
     log(`game started: ${settings.mapType} ${settings.mapSize}, ${slots.map((s) => `${s.name}(${s.kind}, team ${s.team})`).join(', ')}`);
     for (const c of clients) sendInit(c);
     broadcastLobby();
@@ -141,7 +147,7 @@ export function startHost(opts: HostOptions) {
   };
 
   const stopGame = () => {
-    game = null; enc = null; slotPlayer = []; userPaused = false;
+    game = null; enc = null; slotPlayer = []; userPaused = false; errorPause = '';
     if (timer) clearInterval(timer);
     timer = null;
     // forget humans that are gone, keep the rest of the table for a rematch
@@ -156,21 +162,32 @@ export function startHost(opts: HostOptions) {
   };
 
   let wasPaused = false;
+  let wasOver = false;
   const step = () => {
     if (!game || !enc) return;
     const paused = isPaused();
+    const justPaused = paused && !wasPaused;
     if (paused !== wasPaused) { wasPaused = paused; broadcastLobby(); }
-    if (paused || game.over) return;
-    game.tick();
-    const ev = game.events;
-    game.events = [];
-    const d = JSON.stringify({ t: 'd', d: enc.encode(game, ev) } satisfies ServerMsg);
-    for (const c of clients) if (c.slot !== null && c.ws.readyState === c.ws.OPEN) c.ws.send(d);
-    if (game.over) { log(`game over, winner ${game.winner}`); broadcastLobby(); }
+    // paused or over: no tick, but chat and other events still go out
+    if ((paused || game.over) && !game.events.length && !justPaused) return;
+    try {
+      if (!paused && !game.over) game.tick();
+      const ev = game.events;
+      game.events = [];
+      const d = JSON.stringify({ t: 'd', d: enc.encode(game, ev, paused || game.over) } satisfies ServerMsg);
+      for (const c of clients) if (c.slot !== null && c.ws.readyState === c.ws.OPEN) c.ws.send(d);
+    } catch (e) {
+      // a bug in the simulation must not take the host (and the match) down: pause and let the players decide
+      log(`simulation error: ${(e as Error).stack ?? e}`);
+      errorPause = 'Paused after a server error (resume to try again)';
+      broadcastLobby();
+      return;
+    }
+    if (game.over && !wasOver) { wasOver = true; log(`game over, winner ${game.winner}`); broadcastLobby(); }
   };
 
   const runCommand = (c: Client, m: Extract<ClientMsg, { t: 'cmd' }>) => {
-    if (!game || c.slot === null || game.over) return;
+    if (!game || c.slot === null || game.over || isPaused()) return;
     if (!(NET_COMMANDS as readonly string[]).includes(m.c) || !Array.isArray(m.a)) return;
     const o = slotPlayer[c.slot];
     if (!o || game.players[o]?.defeated) return;
@@ -196,7 +213,7 @@ export function startHost(opts: HostOptions) {
       case 'hello': {
         if (m.v !== NET_VERSION) { send(c, { t: 'err', text: 'Version mismatch: reload the page.' }); c.ws.close(); return; }
         c.token = String(m.token).slice(0, 64);
-        c.name = String(m.name || 'Player').slice(0, 16);
+        c.name = cleanName(m.name) || 'Player';
         // the same device again (reload, lock screen) or a second tab: the newest connection gets the seat
         for (const o of clients) if (o !== c && o.token === c.token) { send(o, { t: 'kicked' }); o.token = ''; o.slot = null; o.ws.close(); }
         let idx = slots.findIndex((s) => s.kind === 'human' && s.token === c.token);
@@ -230,7 +247,7 @@ export function startHost(opts: HostOptions) {
         if (!s || typeof m.patch !== 'object' || m.patch === null) return;
         if (s.kind === 'human' && s.token !== c.token) return; // only your own human slot
         const p = m.patch;
-        if (typeof p.name === 'string' && p.name.trim()) s.name = p.name.trim().slice(0, 16);
+        if (cleanName(p.name)) s.name = cleanName(p.name);
         if (p.civ === 'random' || CIV_LIST.some((x) => x.id === p.civ)) s.civ = p.civ!;
         if (Number.isInteger(p.team) && p.team! >= 0 && p.team! <= 4) s.team = p.team!;
         if (Number.isInteger(p.color) && p.color! >= 1 && p.color! <= 8 && !slots.some((o) => o !== s && o.color === p.color)) s.color = p.color!;
@@ -277,7 +294,7 @@ export function startHost(opts: HostOptions) {
       }
       case 'abort': if (game && c.slot !== null) { log(`${c.name} ended the game`); stopGame(); } return;
       case 'cmd': runCommand(c, m); return;
-      case 'pause': if (game && c.slot !== null) { userPaused = !!m.on; broadcastLobby(); } return;
+      case 'pause': if (game && c.slot !== null) { userPaused = !!m.on; if (!m.on) errorPause = ''; broadcastLobby(); } return;
       case 'resign': {
         if (!game || c.slot === null) return;
         const p = game.players[slotPlayer[c.slot]];
@@ -307,6 +324,7 @@ export function startHost(opts: HostOptions) {
     '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.mp3': 'audio/mpeg',
     '.ogg': 'audio/ogg', '.wav': 'audio/wav', '.hdr': 'application/octet-stream', '.ktx2': 'application/octet-stream',
   };
+  const fileCache = new Map<string, Buffer>(); // dist/ does not change while the host runs
   const serveFile = async (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? '/', 'http://x');
     if (url.pathname === '/healthz') { res.writeHead(200, { 'content-type': 'text/plain' }); res.end('ok'); return; }
@@ -324,7 +342,8 @@ export function startHost(opts: HostOptions) {
     try {
       const st = await stat(file);
       if (!st.isFile()) throw new Error('not a file');
-      const body = await readFile(file);
+      const body = fileCache.get(file) ?? await readFile(file);
+      if (!fileCache.has(file) && body.length < 8e6) fileCache.set(file, body);
       const type = MIME[extname(file).toLowerCase()] ?? 'application/octet-stream';
       const cache = rel.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache';
       // byte ranges: Safari streams audio this way

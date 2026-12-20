@@ -494,7 +494,7 @@ export class App {
 
   selectIdleVillager(all = false) {
     const g = this.game!;
-    const idle = [...g.units.values()].filter((u) => u.o === g.human && u.t === 'villager' && u.dead === undefined && !u.inside && !u.task && u.idleT > 1);
+    const idle = [...g.units.values()].filter((u) => u.o === g.human && u.t === 'villager' && u.dead === undefined && !u.inside && !u.task && !u.crew && u.idleT > 1);
     if (!idle.length) { this.hud.toast('No idle villagers.', undefined, 1500); return; }
     if (all) {
       this.select(idle.map((u) => u.id));
@@ -956,7 +956,7 @@ export class App {
       if (b.t === 'farm' || b.t === 'mill') {
         const farms = b.t === 'farm' ? [b] : [...g.buildings.values()].filter((f) => f.o === me && f.t === 'farm');
         const on = farms.every((f) => f.reseed);
-        out.push({ key: 'reseed', icon: ICON.reseed, name: on ? 'Auto-reseed: ON' : 'Auto-reseed: OFF', desc: 'Automatically rebuild exhausted farms (60 wood).', on, act: () => { for (const f of farms) f.reseed = !on; this.hud.dirty = true; play('click'); } });
+        out.push({ key: 'reseed', icon: ICON.reseed, name: on ? 'Auto-reseed: ON' : 'Auto-reseed: OFF', desc: 'Automatically rebuild exhausted farms (60 wood).', on, act: () => { g.cmdReseed(me, farms.map((f) => f.id), !on); this.hud.dirty = true; play('click'); } });
       }
       out.push({ key: 'del', icon: ICON.del, name: 'Delete', act: () => { if (confirm(`Delete this ${buildingDef(b.t).name}?`)) { g.cmdDelete(me, [b.id]); this.deselect(); } } });
       return out;
