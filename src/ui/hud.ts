@@ -296,7 +296,7 @@ export class Hud {
         const caption = document.createElement('span');
         caption.className = 'cmd-caption';
         caption.setAttribute('aria-hidden', 'true');
-        caption.textContent = ({ eco: 'Build', mil: 'Military', rally: 'Rally', bell: 'Town bell', clear: 'All clear', ungar: 'Exit', am: 'Attack', ag: 'Bombard', reseed: 'Reseed', scout: 'Auto scout', autovil: 'Auto vills' } as Record<string, string>)[c.key] ?? shortName(c.name);
+        caption.textContent = ({ eco: 'Build', mil: 'Military', rally: 'Rally', bell: 'Town bell', clear: 'All clear', ungar: 'Exit', am: 'Attack', ag: 'Bombard', reseed: 'Reseed', scout: 'Auto scout', crew: 'Repair crew', autovil: 'Auto vills' } as Record<string, string>)[c.key] ?? shortName(c.name);
         slot.append(el, caption);
         box.appendChild(slot);
         return el;

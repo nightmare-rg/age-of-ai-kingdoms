@@ -854,6 +854,13 @@ export class App {
         out.push({ key: 'eco', icon: ICON.buildeco, name: 'Build Economic', desc: 'Houses, drop-off camps, farms and civic buildings.', act: () => { this.menuPath = 'eco'; this.hud.dirty = true; } });
         out.push({ key: 'mil', icon: ICON.buildmil, name: 'Build Military', desc: 'Barracks, walls, towers, castles…', act: () => { this.menuPath = 'mil'; this.hud.dirty = true; } });
         out.push({ key: 'repair', icon: ICON.repair, name: 'Repair', desc: 'Tap a damaged building to repair it (costs resources).', act: () => this.setMode({ k: 'target', action: 'repair', label: 'Tap a building to repair' }) });
+        const vils = units.filter((u) => u.t === 'villager');
+        const crewOn = vils.length > 0 && vils.every((u) => u.crew);
+        out.push({
+          key: 'crew', icon: ICON.repair, name: crewOn ? 'Repair Crew (on)' : 'Repair Crew', on: crewOn,
+          desc: 'Keep repairing by itself: walks to the nearest damaged building of yours, repairs it, then the next. Waits when resources run out. Tap again or give any other order to stop.',
+          act: () => { g.cmdRepairCrew(me, vils.map((u) => u.id)); this.hud.toast(crewOn ? 'Repair crew off' : 'Repair crew on', 'gold', 1500); this.hud.dirty = true; play('click'); },
+        });
       }
       const mil = others.filter((u) => !unitDef(u.t).cls.includes('animal'));
       const canFight = units.some((u) => unitStats(p, u.t).atk > 0 && u.t !== 'villager');

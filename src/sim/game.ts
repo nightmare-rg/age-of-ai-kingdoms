@@ -918,6 +918,36 @@ export class Game {
     return exp ? best : best ?? [this.rnd() * S, this.rnd() * S];
   }
 
+  /** Toggle repair-crew duty for villagers: on if any of them is off, else off. */
+  cmdRepairCrew(o: number, ids: number[]) {
+    const vils = this.ownUnits(o, ids).filter((u) => u.t === 'villager');
+    const on = vils.some((u) => !u.crew);
+    for (const u of vils) {
+      if (!on) { u.crew = undefined; continue; }
+      if (!this.crewRepair(u)) { u.q = []; this.endTask(u); }
+      u.crew = true;
+    }
+  }
+
+  /** Send a crew villager to the nearest damaged, finished own building it can pay to repair. */
+  private crewRepair(u: Unit): boolean {
+    const p = this.players[u.o];
+    let best: Building | null = null, bestD = Infinity;
+    for (const b of this.buildings.values()) {
+      if (b.o !== u.o || !b.done || b.hp <= 0) continue;
+      const bs = buildingStats(p, b.t);
+      if (b.hp >= bs.hp) continue;
+      if (Object.keys(bs.cost).some((k) => (bs.cost[k as Res] ?? 0) > 0 && p.res[k as Res] < 1)) continue;
+      const [cx, cy] = this.bcenter(b);
+      const dist = Math.hypot(cx - u.x, cy - u.y);
+      if (dist < bestD) { bestD = dist; best = b; }
+    }
+    if (!best) return false;
+    this.assign(u, { k: 'repair', id: best.id }, false);
+    u.crew = true;
+    return true;
+  }
+
   cmdScout(o: number, ids: number[]) {
     for (const u of this.ownUnits(o, ids)) {
       if (!this.canScout(u)) continue;
@@ -935,6 +965,7 @@ export class Game {
     u.scan -= dt;
     if (u.scan > 0) return;
     u.scan = 0.5 + this.rnd() * 0.3;
+    if (u.crew && this.crewRepair(u)) return;
     // trebuchets idle packed
     if (d.cls.includes('monk')) {
       if (u.relic) return;
@@ -2249,6 +2280,7 @@ export class Game {
     if (queue && (u.task || u.q.length)) { u.q.push(task); return; }
     u.q = [];
     u.task = task;
+    u.crew = undefined; // any new order ends repair-crew duty (crewRepair sets it again)
     u.path = null;
     u.sub = u.ca > 0 && task.k === 'gather' ? u.sub : 0;
     u.conv = undefined;
@@ -2383,7 +2415,7 @@ export class Game {
   }
 
   cmdStop(o: number, ids: number[]) {
-    for (const u of this.ownUnits(o, ids)) { u.q = []; this.endTask(u); u.hx = u.x; u.hy = u.y; }
+    for (const u of this.ownUnits(o, ids)) { u.q = []; this.endTask(u); u.crew = undefined; u.hx = u.x; u.hy = u.y; }
   }
 
   cmdStance(o: number, ids: number[], s: 0 | 1 | 2 | 3) {

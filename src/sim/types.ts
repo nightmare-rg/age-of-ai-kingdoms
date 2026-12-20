@@ -55,6 +55,8 @@ export interface Unit {
   hx?: number;
   hy?: number;
   scan: number;
+  /** villager repair crew: when idle, walks to the nearest damaged own building and repairs it */
+  crew?: boolean;
   stuck: number;
   lx: number;
   ly: number;

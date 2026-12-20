@@ -47,7 +47,7 @@ export interface LobbyState {
 export const NET_COMMANDS = [
   'cmdMove', 'cmdTarget', 'cmdAttack', 'cmdAttackGround', 'cmdAutoVillagers', 'cmdStop', 'cmdStance', 'cmdDelete',
   'cmdGarrison', 'cmdUngarrison', 'cmdUnload', 'cmdTownBell', 'cmdBuild', 'cmdBuildWall', 'cmdTrain', 'cmdResearch',
-  'cmdCancel', 'cmdRally', 'cmdMarket', 'cmdScout',
+  'cmdCancel', 'cmdRally', 'cmdMarket', 'cmdScout', 'cmdRepairCrew',
 ] as const;
 export type NetCommand = (typeof NET_COMMANDS)[number];
 

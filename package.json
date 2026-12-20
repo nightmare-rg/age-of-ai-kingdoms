@@ -13,7 +13,7 @@
     "check:interaction": "node --import tsx scripts/interactioncheck.ts",
     "check:helpers": "node --import tsx scripts/helpercheck.ts",
     "host": "node --import tsx server/server.ts",
-    "check:mp": "node --import tsx scripts/mptest.ts"
+    "check:mp": "node --import tsx scripts/mptest.ts && node --import tsx scripts/crewtest.ts"
   },
   "dependencies": {
     "three": "^0.186.1",

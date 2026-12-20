@@ -1,5 +1,5 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": { "types": ["vite/client", "node"] },
-  "include": ["src", "server", "scripts/mptest.ts"]
+  "include": ["src", "server", "scripts/mptest.ts", "scripts/crewtest.ts"]
 }

@@ -27,7 +27,7 @@ const ARGS: Record<NetCommand, Arg[]> = {
   cmdAutoVillagers: ['id', 'bool'], cmdStop: ['ids'], cmdStance: ['ids', 'stance'], cmdDelete: ['ids'], cmdGarrison: ['ids', 'id'],
   cmdUngarrison: ['id'], cmdUnload: ['ids', 'xy', 'xy'], cmdTownBell: ['bool'], cmdBuild: ['ids', 'bkey', 'xy', 'xy', 'bool?'],
   cmdBuildWall: ['ids', 'bkey', 'xy', 'xy', 'xy', 'xy'], cmdTrain: ['id', 'ukey', 'count'], cmdResearch: ['id', 'tech'],
-  cmdCancel: ['id', 'qidx'], cmdRally: ['id', 'xy', 'xy', 'id?'], cmdMarket: ['buysell', 'res3'], cmdScout: ['ids'],
+  cmdCancel: ['id', 'qidx'], cmdRally: ['id', 'xy', 'xy', 'id?'], cmdMarket: ['buysell', 'res3'], cmdScout: ['ids'], cmdRepairCrew: ['ids'],
 };
 const isId = (v: unknown) => Number.isInteger(v) && (v as number) > 0 && (v as number) < 2 ** 31;
 /** Returns cleaned arguments, or null when the message does not fit the command. */
