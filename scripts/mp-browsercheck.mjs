@@ -11,10 +11,13 @@ let failed = 0;
 const ok = (c, what) => { console.log(`${c ? 'PASS' : 'FAIL'}  ${what}`); if (!c) failed++; };
 const errors = { mac: [], ipad: [] };
 
-const macB = await chromium.launch();
+const macB = await chromium.launch({ args: ['--mute-audio'] });
 const ipadB = await webkit.launch();
-const mac = await (await macB.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+const macCtx = await macB.newContext({ viewport: { width: 1440, height: 900 } });
+await macCtx.addInitScript((() => { try { const p = JSON.parse(localStorage.getItem('aoak-prefs') || '{}'); p.muted = true; p.music = 0; p.sfx = 0; localStorage.setItem('aoak-prefs', JSON.stringify(p)); } catch {} }));
+const mac = await macCtx.newPage();
 const ipadCtx = await ipadB.newContext({ ...devices['iPad Pro 11 landscape'] });
+await ipadCtx.addInitScript((() => { try { const p = JSON.parse(localStorage.getItem('aoak-prefs') || '{}'); p.muted = true; p.music = 0; p.sfx = 0; localStorage.setItem('aoak-prefs', JSON.stringify(p)); } catch {} })); // test runs stay silent
 let ipad = await ipadCtx.newPage();
 const watch = (p, who) => {
   p.on('pageerror', (e) => errors[who].push('pageerror: ' + e.message));

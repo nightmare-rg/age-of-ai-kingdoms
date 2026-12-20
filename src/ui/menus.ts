@@ -225,7 +225,7 @@ export class Menus {
       const res = app.game!.cheat(app.game!.human, inp.value);
       app.hud.toast(res ?? 'Unknown code.', res ? 'gold' : undefined, 2500);
       inp.value = '';
-      if (res) this.resume();
+      if (res && !app.net) this.resume(); // chat keeps the menu open
     };
     this.on('#p-cheat-go', sendCheat);
     (this.root.querySelector('#p-cheat') as HTMLInputElement).addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') sendCheat(); });
