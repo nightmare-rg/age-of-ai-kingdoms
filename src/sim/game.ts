@@ -23,6 +23,21 @@ const FISH_REGROW = 90;
 const MINE_REGROW = 600;
 
 /** A tree or shoal waiting to grow back. */
+/** A transport ship ferrying a group the player sent to another island: load, sail, land, then carry on. */
+export interface Ferry {
+  ship: number;
+  units: number[];
+  /** landing spot on the far shore */
+  lx: number; ly: number;
+  /** the order to carry on with after landing */
+  then: { k: 'move'; x: number; y: number; am?: boolean } | { k: 'target'; id: number };
+  /** 0 loading, 1 sailing */
+  phase: number;
+  t: number;
+  /** when the first unit got aboard */
+  bt?: number;
+}
+
 export interface Regrow { t: 'tree' | 'fish' | 'gold' | 'stone'; x: number; y: number; at: number; tries: number }
 
 export type Entity = Unit | Building | ResNode | Relic;
@@ -55,6 +70,7 @@ export class Game {
   /** Recent building collapses (for rubble visuals). */
   rubble: { x: number; y: number; size: number; t: number; type: BuildingKey }[] = [];
   regrow: Regrow[] = [];
+  ferries: Ferry[] = [];
   private shoreDist: Int16Array | null = null;
   rnd: () => number;
   tickCount = 0;
@@ -413,6 +429,7 @@ export class Game {
       }
     }
     if (this.tickCount % 10 === 0 && this.regrow.length) this.updateRegrow();
+    if (this.tickCount % 5 === 0 && this.ferries.length) this.updateFerries();
     if (this.tickCount % 5 === 0) {
       this.recountPop();
       this.checkVictory();
@@ -2485,8 +2502,9 @@ export class Game {
     u.hx = undefined;
   }
 
-  cmdMove(o: number, ids: number[], x: number, y: number, opts: { am?: boolean; queue?: boolean; patrol?: boolean } = {}) {
-    const us = this.ownUnits(o, ids);
+  cmdMove(o: number, ids: number[], x: number, y: number, opts: { am?: boolean; queue?: boolean; patrol?: boolean; nf?: boolean } = {}) {
+    let us = this.ownUnits(o, ids);
+    if (!opts.patrol && !opts.queue && !opts.nf) us = this.autoFerry(o, us, x, y, { k: 'move', x, y, am: opts.am });
     if (!us.length) return;
     // formation: spread units in a grid around the target, keeping relative order
     const n = us.length;
@@ -2525,9 +2543,14 @@ export class Game {
   }
 
   /** Smart right-click / tap on an entity. */
-  cmdTarget(o: number, ids: number[], targetId: number, queue = false): string | null {
+  cmdTarget(o: number, ids: number[], targetId: number, queue = false, nf = false): string | null {
     const tgt = this.get(targetId);
-    const us = this.ownUnits(o, ids);
+    let us = this.ownUnits(o, ids);
+    if (tgt && !queue && !nf && (tgt.k === 'u' || tgt.k === 'b') && this.enemy(o, tgt.o)) {
+      const [ex, ey] = this.epos(tgt);
+      us = this.autoFerry(o, us, ex, ey, { k: 'target', id: tgt.id });
+      if (!us.length) return 'ferry';
+    }
     if (!tgt || !us.length) return null;
     let did: string | null = null;
     const moveTo = (u: Unit) => { const [x, y] = this.epos(tgt); this.assign(u, { k: 'move', x, y }, queue); };
@@ -2662,6 +2685,106 @@ export class Game {
     if (b && b.o === o) { this.ungarrison(b); return; }
     const s = this.units.get(id);
     if (s && s.o === o && s.cargo?.length) this.assign(s, { k: 'unload', x: s.x, y: s.y }, false);
+  }
+
+  // ------------------------------------------------------------------ auto ferry
+
+  /** Shore tile of land region `reg` next to water region `wr`, nearest to (x, y). */
+  private shoreSpot(reg: number, wr: number, x: number, y: number): [number, number] | null {
+    const g = this.grid, S = g.size;
+    g.landRegionAt(0, 0); g.waterRegionAt(0, 0); // refresh the region maps
+    let best: [number, number] | null = null, bd = Infinity;
+    for (let ty = 1; ty < S - 1; ty++) for (let tx = 1; tx < S - 1; tx++) {
+      const i = ty * S + tx;
+      if (g.region[i] !== reg || !g.landOk(i)) continue;
+      const d = (tx + 0.5 - x) ** 2 + (ty + 0.5 - y) ** 2;
+      if (d >= bd) continue;
+      if (![i + 1, i - 1, i + S, i - S].some((j) => g.wregion[j] === wr && g.waterOk(j) && g.terrain[j] === T_WATER)) continue;
+      bd = d; best = [tx + 0.5, ty + 0.5];
+    }
+    return best;
+  }
+
+  /** A human's land units ordered to another island board free transport ships, which pick them up on the
+   *  near shore, land them on the far shore next to the target, and the units then carry out the order.
+   *  Returns the units that still need the plain order (already on the right island, or no room on a ship). */
+  private autoFerry(o: number, us: Unit[], x: number, y: number, then: Ferry['then']): Unit[] {
+    if (!this.isHuman(o)) return us;
+    const g = this.grid;
+    const tr = g.landRegionAt(x, y);
+    if (tr < 0) return us;
+    const go = us.filter((u) => !unitDef(u.t).naval && u.t !== 'sheep' && g.landRegionAt(u.x, u.y) >= 0 && g.landRegionAt(u.x, u.y) !== tr);
+    if (!go.length) return us;
+    const stay = us.filter((u) => !go.includes(u));
+    let cx = 0, cy = 0;
+    for (const u of go) { cx += u.x; cy += u.y; }
+    cx /= go.length; cy /= go.length;
+    const home = g.landRegionAt(go[0].x, go[0].y);
+    const busy = new Set(this.ferries.map((f) => f.ship));
+    const ships = [...this.units.values()]
+      .filter((s) => s.o === o && s.t === 'transport_ship' && s.dead === undefined && s.cargo && !busy.has(s.id) && s.task?.k !== 'unload')
+      .sort((a, b) => Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy));
+    // nearest first: the units closest to the shore fill the first ship
+    const queue = [...go].sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y));
+    const spots = new Map<number, [[number, number] | null, [number, number] | null]>();
+    for (const ship of ships) {
+      if (!queue.length) break;
+      const wr = g.waterRegionAt(ship.x, ship.y);
+      if (!spots.has(wr)) spots.set(wr, [this.shoreSpot(tr, wr, x, y), this.shoreSpot(home, wr, cx * 0.6 + x * 0.4, cy * 0.6 + y * 0.4)]);
+      const [land, pick] = spots.get(wr)!;
+      if (!land || !pick) continue;
+      const room = unitStats(this.players[o], ship.t).cargo - ship.cargo!.length;
+      if (room <= 0) continue;
+      const load = queue.splice(0, room);
+      const w = nearestFree(g, pick[0], pick[1], true, 4);
+      if (w) this.assign(ship, { k: 'move', x: w[0], y: w[1] }, false);
+      for (const u of load) this.assign(u, { k: 'garrison', id: ship.id }, false);
+      this.ferries.push({ ship: ship.id, units: load.map((u) => u.id), lx: land[0], ly: land[1], then, phase: 0, t: this.time });
+    }
+    if (queue.length && queue.length === go.length) {
+      this.events.push({ k: 'msg', o, to: o, text: ships.length ? 'Your transport ships cannot reach that shore.' : 'Build a Transport Ship at a Dock to cross the water.' });
+    } else if (queue.length) {
+      this.events.push({ k: 'msg', o, to: o, text: `Not enough room on your transport ships: ${queue.length} unit${queue.length > 1 ? 's wait' : ' waits'} on the shore.` });
+    }
+    return [...stay, ...queue];
+  }
+
+  /** Ferries: sail once everyone is aboard (or 45 s after the first boarded), then hand the units their order on the far shore. */
+  private updateFerries() {
+    const keep: Ferry[] = [];
+    for (const f of this.ferries) {
+      const ship = this.units.get(f.ship);
+      if (!ship || ship.dead !== undefined || !ship.cargo) continue;
+      if (f.phase === 0) {
+        f.units = f.units.filter((id) => {
+          const u = this.units.get(id);
+          return u && u.dead === undefined && (u.inside === ship.id || (u.task?.k === 'garrison' && u.task.id === ship.id));
+        });
+        if (!f.units.length) continue;
+        const aboard = f.units.filter((id) => this.units.get(id)!.inside === ship.id);
+        if (aboard.length && f.bt === undefined) f.bt = this.time;
+        // stragglers get 45 s after the first one boarded, then the ship leaves without them
+        if (aboard.length === f.units.length || (aboard.length && this.time - f.bt! > 45)) {
+          for (const id of f.units) if (!aboard.includes(id)) this.endTask(this.units.get(id)!);
+          f.units = aboard;
+          this.assign(ship, { k: 'unload', x: f.lx, y: f.ly }, false);
+          f.phase = 1;
+        }
+        keep.push(f);
+        continue;
+      }
+      // sailing: wait until our units are off the ship
+      if (f.units.some((id) => ship.cargo!.includes(id))) {
+        if (ship.task?.k === 'unload') keep.push(f); // the player took the ship over otherwise: leave the units aboard
+        continue;
+      }
+      const ids = f.units.filter((id) => { const u = this.units.get(id); return u && u.dead === undefined && !u.inside; });
+      if (!ids.length) continue;
+      const o = ship.o, th = f.then;
+      if (th.k === 'target' && this.get(th.id)) this.cmdTarget(o, ids, th.id, false, true);
+      else if (th.k === 'move') this.cmdMove(o, ids, th.x, th.y, { am: th.am, nf: true });
+    }
+    this.ferries = keep;
   }
 
   cmdUnload(o: number, ids: number[], x: number, y: number) {
@@ -2852,6 +2975,7 @@ export class Game {
       relicT: this.relicT, relicHolder: this.relicHolder,
       ai: this.ais.map((a) => a.save()),
       regrow: this.regrow,
+      ferries: this.ferries,
     };
   }
 
@@ -2879,6 +3003,7 @@ export class Game {
     this.wonderT = new Map(s.wonderT);
     this.relicT = s.relicT; this.relicHolder = s.relicHolder;
     this.regrow = s.regrow ?? [];
+    this.ferries = s.ferries ?? [];
   }
 }
 
@@ -2904,6 +3029,7 @@ export interface SaveData {
   ai?: unknown[];
   /** Trees and shoals waiting to grow back (older saves have none). */
   regrow?: Regrow[];
+  ferries?: Ferry[];
 }
 
 function rleEncode(a: Uint8Array): number[] {

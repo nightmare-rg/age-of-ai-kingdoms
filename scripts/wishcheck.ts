@@ -341,6 +341,65 @@ for (const [teams, size, seed] of [[[1, 2], 120, 11], [[1, 1, 2], 120, 6], [[1, 
   run(g, 60);
   ok(ship.cargo!.length === 20, `20 soldiers fit in after all three upgrades (${ship.cargo!.length})`);
 }
+// auto ferry: land units ordered onto another island take a transport ship by themselves
+{
+  const g = fresh(base('islands'));
+  const me = g.human, foe = me === 1 ? 2 : 1;
+  const myTc = [...g.buildings.values()].find((b) => b.o === me && b.t === 'town_center')!;
+  const foeTc = [...g.buildings.values()].find((b) => b.o === foe && b.t === 'town_center')!;
+  const [hx, hy] = g.bcenter(myTc), [fx, fy] = g.bcenter(foeTc);
+  const homeR = g.grid.landRegionAt(hx, hy), foeR = g.grid.landRegionAt(fx, fy);
+  const S = g.grid.size;
+  // a ship somewhere off our coast, the army at home
+  let sea: [number, number] | null = null, sd = Infinity;
+  for (let y = 1; y < S - 1; y++) for (let x = 1; x < S - 1; x++) {
+    const i = y * S + x;
+    if (!g.grid.waterOk(i)) continue;
+    const d = Math.hypot(x - hx, y - hy);
+    if (d > 12 && d < sd) { sd = d; sea = [x + 0.5, y + 0.5]; }
+  }
+  const msgs: string[] = [];
+  const army = Array.from({ length: 7 }, (_, k) => g.spawnUnit(k < 4 ? 'knight' : 'crossbowman', me, hx + 4 + (k % 3), hy + 4 + Math.floor(k / 3)));
+  // no ship yet: a hint, and nobody gets lost
+  g.cmdMove(me, army.map((u) => u.id), fx + 6, fy + 6);
+  msgs.push(...g.events.filter((e) => e.k === 'msg').map((e) => e.text!));
+  ok(msgs.some((t) => /Transport Ship/.test(t)), 'Without a ship the player is told to build one');
+  ok(g.ferries.length === 0, 'No ferry without a ship');
+  g.cmdStop(me, army.map((u) => u.id));
+  const ship = g.spawnUnit('transport_ship', me, sea![0], sea![1]);
+  // a spot on the enemy island out of reach of its town centre
+  let dest: [number, number] = [fx, fy], dd = 0;
+  for (let y = 1; y < S - 1; y++) for (let x = 1; x < S - 1; x++) {
+    const i = y * S + x;
+    if (g.grid.region[i] !== foeR || !g.grid.landOk(i)) continue;
+    const d = Math.hypot(x - fx, y - fy);
+    if (d > dd && d < 22) { dd = d; dest = [x + 0.5, y + 0.5]; }
+  }
+  const destR = g.grid.landRegionAt(...dest);
+  ok(destR === foeR && dd > 14, 'The target spot is on the enemy island');
+  g.cmdMove(me, army.map((u) => u.id), dest[0], dest[1]);
+  ok(g.ferries.length === 1 && g.ferries[0].units.length === 5, `One ship takes the first five (${g.ferries[0]?.units.length})`);
+  const save = g.save();
+  ok(save.ferries?.length === 1, 'The ferry is saved');
+  run(g, 240);
+  const over = army.filter((u) => u.dead === undefined && !u.inside && g.grid.landRegionAt(u.x, u.y) === foeR);
+  ok(over.length === 5, `Five units crossed to the enemy island (${over.length})`);
+  ok(over.every((u) => Math.hypot(u.x - dest[0], u.y - dest[1]) < 8), 'And walked on to where the player clicked');
+  ok(army.filter((u) => g.grid.landRegionAt(u.x, u.y) === homeR).length === 2, 'The two without room stayed home');
+  ok(g.ferries.length === 0, 'The ferry is done');
+  // attack order on an enemy building across the sea
+  const rest = army.filter((u) => g.grid.landRegionAt(u.x, u.y) === homeR).map((u) => u.id);
+  g.cmdTarget(me, rest, foeTc.id);
+  ok(g.ferries.length === 1, 'Attacking a building on the other island uses the ferry too');
+  const tcHp = foeTc.hp;
+  run(g, 300);
+  ok(rest.every((id) => { const u = g.units.get(id); return !u || u.dead !== undefined || g.grid.landRegionAt(u.x, u.y) === foeR; }), 'They land on the enemy island');
+  ok(foeTc.hp < tcHp, `And attack the town centre (${tcHp} -> ${Math.round(foeTc.hp)})`);
+  // a move on the same island is a plain move
+  const n0 = g.ferries.length;
+  g.cmdMove(me, [over[0].id], over[0].x + 3, over[0].y);
+  ok(g.ferries.length === n0 && over[0].task?.k === 'move', 'Moving on the same island needs no ship');
+}
 // the computer sails over too
 {
   const s = base('islands', 42, 120);

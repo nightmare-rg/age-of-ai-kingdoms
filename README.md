@@ -38,6 +38,7 @@ All additions are by [nightmare-rg](https://github.com/nightmare-rg) on top of t
 - **Minimap** draws unexplored land dark grey, so the map edge stays visible.
 - Faster map generation (about 3×).
 - **Islands map**: every player starts on a big island of their own, the only way to the enemy is by sea (Dock, Transport Ships, warships). The AI builds a fleet and lands troops. Option **"Teams on islands"** (single player and LAN lobby): team mates share one big island, or every player keeps an own island.
+- **Auto ferry**: select land units and click a spot or an enemy on another island. Free transport ships pick them up at the nearest shore, sail over and the units carry on with the order.
 - **Transport upgrades** at the Dock, one per age: Larger Hulls (Feudal), Reinforced Hulls (Castle), Great Transports (Imperial). Each adds +5 units (5 → 20) plus HP, armour or speed.
 - **Archers on stone walls**: foot archers and crossbowmen can man stone walls (one per segment, a group spreads out), shoot from the top with +1 range and step down on the home side with Exit.
 - **More fish**: about three to five times more fish on water maps.
