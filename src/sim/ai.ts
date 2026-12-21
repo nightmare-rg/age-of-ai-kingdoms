@@ -733,6 +733,7 @@ export class AIController {
       if (has('archer')) list.push('fletching', 'padded_archer_armor', 'bodkin_arrow', 'crossbowman_up', 'elite_skirmisher_up', 'thumb_ring', 'leather_archer_armor', 'bracer', 'arbalester_up', 'heavy_ca_up', 'ring_archer_armor');
       if (has('siege')) list.push('capped_ram_up', 'onager_up', 'siege_engineers');
       if (p.age >= 3) list.push('ballistics', 'masonry', 'conscription', 'chemistry');
+      if (this.isle) list.push('larger_hulls', 'reinforced_hulls', 'great_transports');
       if (p.age >= 3 && this.count('castle')) {
         const ut = Object.values(TECH_BY_ID).find((t) => t.civ === p.civ);
         if (ut) list.push(ut.id);
@@ -874,7 +875,7 @@ export class AIController {
         let foeWar = 0; // enemy warships only (fishing and transport ships don't fight)
         for (const e of g.units.values()) if (e.dead === undefined && g.enemy(this.id, e.o) && unitDef(e.t).naval && unitDef(e.t).atk > 0) foeWar++;
         const military = this.army.filter((u) => !unitDef(u.t).naval).length;
-        if (this.isle && (foeWar <= war || ferries === 0) && this.p.age >= 2 && military >= 4 && ferries < Math.min(5, Math.ceil(this.armyNeed() / 5))) {
+        if (this.isle && (foeWar <= war || ferries === 0) && this.p.age >= 2 && military >= 4 && ferries < Math.min(5, Math.ceil(this.armyNeed() / unitStats(this.p, 'transport_ship').cargo))) {
           if (this.afford(unitStats(this.p, 'transport_ship').cost)) g.cmdTrain(this.id, d.id, 'transport_ship', 1);
         } else if (((this.isle ? foeWar : comp.ship) > war || (this.isle && war < Math.min(10, 3 + this.s.wave * 2))) && this.p.age >= 2) {
           const t = g.trainable(d).find((x) => unitDef(x).line === 'galley');
@@ -1109,7 +1110,7 @@ export class AIController {
     }
     // board: soldiers at home walk to a transport with room
     const room = new Map<number, number>();
-    for (const sh of ships) room.set(sh.id, (unitDef(sh.t).cargo ?? 0) - sh.cargo!.length);
+    for (const sh of ships) room.set(sh.id, unitStats(this.p, sh.t).cargo - sh.cargo!.length);
     for (const u of g.units.values()) if (u.o === this.id && u.task?.k === 'garrison' && room.has(u.task.id!)) room.set(u.task.id!, room.get(u.task.id!)! - 1);
     const dock = this.blds.find((b) => b.t === 'dock' && b.done);
     const [dkx, dky] = dock ? g.bcenter(dock) : this.base();

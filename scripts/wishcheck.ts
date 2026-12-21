@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { Game, TICK } from '../src/sim/game';
 import { generateMap } from '../src/sim/mapgen';
+import { unitStats } from '../src/sim/stats';
 import type { Settings, Unit } from '../src/sim/types';
 
 const base = (mapType: Settings['mapType'], seed = 42, size = 120): Settings => ({
@@ -15,6 +16,7 @@ const base = (mapType: Settings['mapType'], seed = 42, size = 120): Settings => 
 const run = (g: Game, seconds: number) => { for (let i = 0; i < Math.round(seconds / TICK); i++) g.tick(); };
 const fresh = (s: Settings) => { const g = new Game(s); g.ais = []; return g; };
 const fishOf = (t: Settings['mapType']) => generateMap(base(t), 2).nodes.filter((n) => n.t === 'fish').length;
+const unitStatsOf = (g: Game, o: number) => unitStats(g.players[o], 'transport_ship');
 let checks = 0;
 const ok = (cond: unknown, msg: string) => { assert(cond, msg); checks++; };
 
@@ -269,6 +271,44 @@ for (const [teams, size, seed] of [[[1, 2], 120, 11], [[1, 1, 2], 120, 6], [[1, 
   run(g, 120);
   ok(ferry.cargo!.length === 0, 'The transport unloaded');
   ok(troops.every((u) => !u.inside && g.grid.landRegionAt(u.x, u.y) === foeR), 'The troops stand on the enemy island');
+}
+// transport upgrades at the dock: +5 units per age (Larger Hulls, Reinforced Hulls, Great Transports)
+{
+  const g = fresh(base('islands'));
+  const me = g.human, p = g.players[me];
+  p.age = 4; p.res = { food: 9999, wood: 9999, gold: 9999, stone: 9999 };
+  const S = g.grid.size;
+  const myTc = [...g.buildings.values()].find((b) => b.o === me && b.t === 'town_center')!;
+  const [tx, ty] = g.bcenter(myTc);
+  let spot: [number, number] | null = null, sd = Infinity;
+  for (let y = 2; y < S - 4; y++) for (let x = 2; x < S - 4; x++) {
+    const d = Math.hypot(x - tx, y - ty);
+    if (d < sd && g.canPlace(me, 'dock', x, y, false)) { sd = d; spot = [x, y]; }
+  }
+  ok(spot, 'Found a dock spot');
+  const dock = g.addBuilding('dock', me, spot![0], spot![1], true);
+  const ship = g.spawnUnit('transport_ship', me, spot![0] + 1.5, spot![1] + 1.5);
+  const hp0 = ship.hp;
+  const caps: number[] = [];
+  for (const id of ['larger_hulls', 'reinforced_hulls', 'great_transports']) {
+    ok(g.cmdResearch(me, dock.id, id), `${id} can be researched`);
+    run(g, 70);
+    ok(p.techs.includes(id), `${id} researched`);
+    caps.push(unitStatsOf(g, me).cargo);
+  }
+  ok(caps.join() === '10,15,20', `Transport capacity grows per age (${caps.join(', ')})`);
+  ok(ship.hp > hp0 + 150, `The ship already afloat got the extra HP (${hp0} -> ${ship.hp})`);
+  // twenty soldiers board one ship
+  const [sx, sy] = [ship.x, ship.y];
+  let land: [number, number] | null = null, ld = Infinity;
+  for (let y = 1; y < S - 1; y++) for (let x = 1; x < S - 1; x++) {
+    const d = Math.hypot(x - sx, y - sy);
+    if (d < ld && g.grid.landOk(y * S + x) && g.grid.landRegionAt(x, y) === g.grid.landRegionAt(tx, ty)) { ld = d; land = [x + 0.5, y + 0.5]; }
+  }
+  const army = Array.from({ length: 22 }, (_, k) => g.spawnUnit('man_at_arms', me, land![0] + (k % 3) * 0.3 - 0.3, land![1] + Math.floor(k / 3) * 0.3 - 1));
+  g.cmdGarrison(me, army.map((u) => u.id), ship.id);
+  run(g, 60);
+  ok(ship.cargo!.length === 20, `20 soldiers fit in after all three upgrades (${ship.cargo!.length})`);
 }
 // the computer sails over too
 {

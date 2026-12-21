@@ -311,7 +311,7 @@ export const buildingDef = (t: string): BuildingDef => (BUILDINGS as Record<stri
 // Modifiers — shared by civilization bonuses and technologies
 // ---------------------------------------------------------------------------
 
-export type UnitStat = 'hp' | 'atk' | 'armorM' | 'armorP' | 'range' | 'speed' | 'reload' | 'los' | 'cost' | 'time' | 'bldgBonus' | 'heal';
+export type UnitStat = 'hp' | 'atk' | 'armorM' | 'armorP' | 'range' | 'speed' | 'reload' | 'los' | 'cost' | 'time' | 'bldgBonus' | 'heal' | 'cargo';
 export type BuildingStat = 'bhp' | 'barmorM' | 'barmorP' | 'batk' | 'brange' | 'bcost' | 'btime' | 'bgarrison' | 'blos';
 export type EcoStat =
   | 'gather_wood' | 'gather_gold' | 'gather_stone' | 'gather_farm' | 'gather_forage' | 'gather_hunt' | 'gather_sheep' | 'gather_fish'
@@ -384,6 +384,9 @@ export const TECHS: TechDef[] = [
   // Dock
   { id: 'gillnets', name: 'Gillnets', desc: 'Fishing ships +25% work rate.', at: 'dock', age: 3, cost: { food: 150, wood: 200 }, time: 45, icon: 'fish', mods: [{ stat: 'gather_fish', mul: 1.25 }] },
   { id: 'careening', name: 'Careening', desc: 'Ships +1 pierce armour.', at: 'dock', age: 3, cost: { food: 250, gold: 150 }, time: 50, icon: 'ship', mods: [{ stat: 'armorP', add: 1, c: ['ship'] }] },
+  { id: 'larger_hulls', name: 'Larger Hulls', desc: 'Transport Ships carry +5 units and get +50 HP.', at: 'dock', age: 2, cost: { food: 100, wood: 150 }, time: 35, icon: 'ship', mods: [{ stat: 'cargo', add: 5, u: ['transport_ship'] }, { stat: 'hp', add: 50, u: ['transport_ship'] }] },
+  { id: 'reinforced_hulls', name: 'Reinforced Hulls', desc: 'Transport Ships carry +5 units, +60 HP, +1/+2 armour.', at: 'dock', age: 3, cost: { food: 200, wood: 200, gold: 50 }, time: 50, req: ['larger_hulls'], icon: 'ship', mods: [{ stat: 'cargo', add: 5, u: ['transport_ship'] }, { stat: 'hp', add: 60, u: ['transport_ship'] }, { stat: 'armorM', add: 1, u: ['transport_ship'] }, { stat: 'armorP', add: 2, u: ['transport_ship'] }] },
+  { id: 'great_transports', name: 'Great Transports', desc: 'Transport Ships carry +5 units, +80 HP, move 15% faster.', at: 'dock', age: 4, cost: { food: 400, wood: 300, gold: 100 }, time: 60, req: ['reinforced_hulls'], icon: 'ship', mods: [{ stat: 'cargo', add: 5, u: ['transport_ship'] }, { stat: 'hp', add: 80, u: ['transport_ship'] }, { stat: 'speed', mul: 1.15, u: ['transport_ship'] }] },
   { id: 'war_galley_up', name: 'War Galley', desc: 'Upgrade Galleys to War Galleys.', at: 'dock', age: 3, cost: { food: 230, gold: 100 }, time: 50, upgrade: ['galley', 'war_galley'], icon: 'up' },
   { id: 'galleon_up', name: 'Galleon', desc: 'Upgrade War Galleys to Galleons.', at: 'dock', age: 4, cost: { food: 400, wood: 315 }, time: 65, req: ['war_galley_up'], upgrade: ['war_galley', 'galleon'], icon: 'up' },
 

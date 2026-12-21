@@ -915,7 +915,7 @@ export class App {
         const n = b.q.filter((q) => q.u === t).length;
         const ud = unitDef(t);
         out.push({
-          key: 'u-' + t, icon: uIcon(t), name: ud.name, desc: ud.desc + unitStatLine(st, ud.range > 0), cost: st.cost, disabled: block, poor: !canAfford(p, st.cost), count: n || undefined,
+          key: 'u-' + t, icon: uIcon(t), name: ud.name, desc: (st.cargo ? ud.desc.replace(/up to \d+/, `up to ${st.cargo}`) : ud.desc) + unitStatLine(st, ud.range > 0), cost: st.cost, disabled: block, poor: !canAfford(p, st.cost), count: n || undefined,
           tag: ud.cls.includes('unique') ? '★' : undefined,
           act: (shift) => this.train(b, t, shift ? 5 : 1),
           long: () => this.train(b, t, 5),

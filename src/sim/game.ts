@@ -1908,7 +1908,7 @@ export class Game {
       // transport ship
       const ship = tgt as Unit;
       if (ship.dead !== undefined || !ship.cargo || ship.o !== u.o) { this.endTask(u); return; }
-      const cap = unitDef(ship.t).cargo ?? 0;
+      const cap = unitStats(this.players[ship.o], ship.t).cargo;
       if (ship.cargo.length >= cap) { this.endTask(u); return; }
       const dist = Math.hypot(ship.x - u.x, ship.y - u.y);
       if (dist > 3.2) {
@@ -2246,9 +2246,13 @@ export class Game {
 
   private completeTech(p: Player, id: string, b: Building) {
     const t = TECH_BY_ID[id];
+    // remember old max HP (before the tech counts) to scale current HP
+    const oldHp = new Map<string, number>();
+    for (const u of this.units.values()) if (u.o === p.id && !oldHp.has(u.t)) oldHp.set(u.t, unitStats(p, u.t).hp);
+    const oldB = new Map<string, number>();
+    for (const bb of this.buildings.values()) if (bb.o === p.id && !oldB.has(bb.t)) oldB.set(bb.t, buildingStats(p, bb.t).hp);
     p.techs.push(id);
     p.stats.techs++;
-    const oldHp = new Map<string, number>();
     if (t.isAge) {
       p.age = t.isAge;
       p.stats.ageT[p.age] = this.time;
@@ -2256,10 +2260,6 @@ export class Game {
     } else {
       this.events.push({ k: 'research', o: p.id, t: id, text: this.isHuman(p.id) ? `${t.name} researched.` : undefined, x: b.x, y: b.y });
     }
-    // remember old max HP to scale current HP
-    for (const u of this.units.values()) if (u.o === p.id && !oldHp.has(u.t)) oldHp.set(u.t, unitStats(p, u.t).hp);
-    const oldB = new Map<string, number>();
-    for (const bb of this.buildings.values()) if (bb.o === p.id && !oldB.has(bb.t)) oldB.set(bb.t, buildingStats(p, bb.t).hp);
     clearStatCache();
     if (t.upgrade) {
       const [from, to] = t.upgrade;
