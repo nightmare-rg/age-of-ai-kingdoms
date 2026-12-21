@@ -19,9 +19,11 @@ const RELIC_TIME = 400;
 /** Seconds until a felled tree grows back on its tile, and until a fished-out shoal reappears elsewhere. */
 const TREE_REGROW = 300;
 const FISH_REGROW = 90;
+/** gold and stone come back on the same tile after about 10 minutes */
+const MINE_REGROW = 600;
 
 /** A tree or shoal waiting to grow back. */
-export interface Regrow { t: 'tree' | 'fish'; x: number; y: number; at: number; tries: number }
+export interface Regrow { t: 'tree' | 'fish' | 'gold' | 'stone'; x: number; y: number; at: number; tries: number }
 
 export type Entity = Unit | Building | ResNode | Relic;
 
@@ -211,14 +213,14 @@ export class Game {
     return n;
   }
 
-  /** Grow back due trees (same tile, once it is clear) and shoals (somewhere else in the same water). */
+  /** Grow back due trees, gold and stone (same tile, once it is clear) and shoals (somewhere else in the same water). */
   private updateRegrow() {
     const keep: Regrow[] = [];
     for (const r of this.regrow) {
       if (r.at > this.time) { keep.push(r); continue; }
-      const ok = r.t === 'tree' ? this.regrowTree(r) : this.regrowFish(r);
-      // shoals always come back; a tree keeps trying for 20 minutes (woodcutters nearby, a farm on the spot)
-      if (!ok && (r.t === 'fish' || ++r.tries < 40)) { r.at = this.time + 30; keep.push(r); }
+      const ok = r.t === 'fish' ? this.regrowFish(r) : this.regrowTree(r);
+      // shoals and mines always come back; a tree keeps trying for 20 minutes (woodcutters nearby, a farm on the spot)
+      if (!ok && (r.t !== 'tree' || ++r.tries < 40)) { r.at = this.time + 30; keep.push(r); }
     }
     this.regrow = keep;
   }
@@ -237,7 +239,7 @@ export class Game {
     let blocked = false; // only a unit standing on the tile itself stops it
     this.unitsNear(r.x + 0.5, r.y + 0.5, 0.75, () => { blocked = true; });
     if (blocked) return false;
-    this.addNode('tree', r.x, r.y);
+    this.addNode(r.t as NodeKind, r.x, r.y);
     return true;
   }
 
@@ -1740,8 +1742,8 @@ export class Game {
       tgt.amt -= amt;
       if (tgt.amt <= 0) {
         this.removeNode(tgt);
-        if (tgt.t === 'tree' || tgt.t === 'fish') {
-          const wait = tgt.t === 'tree' ? TREE_REGROW : FISH_REGROW;
+        if (tgt.t === 'tree' || tgt.t === 'fish' || tgt.t === 'gold' || tgt.t === 'stone') {
+          const wait = tgt.t === 'tree' ? TREE_REGROW : tgt.t === 'fish' ? FISH_REGROW : MINE_REGROW;
           this.regrow.push({ t: tgt.t, x: tgt.x, y: tgt.y, at: this.time + wait * (0.8 + this.rnd() * 0.4), tries: 0 });
         }
       }

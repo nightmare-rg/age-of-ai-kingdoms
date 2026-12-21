@@ -129,6 +129,28 @@ ok(fishOf('coastal') >= 50, `Coastal has plenty of fish (${fishOf('coastal')})`)
   ok(back === small.length, `Every fished-out pond shoal came back (${back}/${small.length})`);
 }
 
+// 4b. Gold and stone come back on their tile after about ten minutes
+for (const kind of ['gold', 'stone'] as const) {
+  const g = fresh(base('arabia'));
+  const me = g.human;
+  const S = g.grid.size;
+  const free = (x: number, y: number) => g.grid.passable(x + 0.5, y + 0.5, false);
+  const mine = [...g.nodes.values()].find((n) => n.t === kind && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => free(n.x + dx, n.y + dy)))!;
+  ok(mine, `Found a ${kind} mine`);
+  const side = [[1, 0], [-1, 0], [0, 1], [0, -1]].find(([dx, dy]) => free(mine.x + dx, mine.y + dy))!;
+  const v = g.spawnUnit('villager', me, mine.x + side[0] + 0.5, mine.y + side[1] + 0.5);
+  mine.amt = 1;
+  g.cmdTarget(me, [v.id], mine.id);
+  run(g, 15);
+  ok(!g.nodes.has(mine.id), `The ${kind} tile was mined out`);
+  g.killUnit(v, 0, true);
+  run(g, 400);
+  ok(!g.grid.occ[mine.y * S + mine.x], `${kind}: not back after ~7 minutes yet`);
+  run(g, 400);
+  const back = g.nodes.get(g.grid.occ[mine.y * S + mine.x]);
+  ok(back && back.t === kind && back.amt > 0, `${kind} grew back on its tile`);
+}
+
 // 5. Archers stand on stone walls, one per segment, and shoot from there
 {
   const g = fresh(base('arabia'));

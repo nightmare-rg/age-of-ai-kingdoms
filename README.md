@@ -42,7 +42,7 @@ All additions are by [nightmare-rg](https://github.com/nightmare-rg) on top of t
 - **Archers on stone walls**: foot archers and crossbowmen can man stone walls (one per segment, a group spreads out), shoot from the top with +1 range and step down on the home side with Exit.
 - **More fish**: about three to five times more fish on water maps.
 - **Gatherers move on**: villagers and fishing ships walk to the next patch of the same resource when theirs runs out (same island or water only).
-- **Regrowth**: felled trees grow back after about 5 minutes, fish come back after about 90 seconds elsewhere in the same water.
+- **Regrowth**: felled trees grow back after about 5 minutes, mined-out gold and stone after about 10 minutes (same tile), fish come back after about 90 seconds elsewhere in the same water.
 
 ## LAN multiplayer (beta)
 
