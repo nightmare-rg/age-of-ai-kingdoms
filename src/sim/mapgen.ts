@@ -98,8 +98,16 @@ export function generateMap(settings: Settings, nPlayers: number): MapGenResult 
   /** Distance to the nearest island (a player, or a team on shared team islands) and to the next nearest one. */
   const isleDist = (x: number, y: number): [number, number] => {
     const best = new Map<string, number>();
+    const px = x + 0.5, py = y + 0.5;
     starts.forEach((s, i) => {
-      const d = Math.hypot(x + 0.5 - s.cx, y + 0.5 - s.cy);
+      let d = Math.hypot(px - s.cx, py - s.cy);
+      // shared team island: also the stretch between neighbouring team mates is land, so their island is one
+      const j = teamIsles ? slot.indexOf((slot[i] + 1) % nPlayers) : -1;
+      if (j >= 0 && j !== i && group[j] === group[i]) {
+        const o = starts[j], vx = o.cx - s.cx, vy = o.cy - s.cy;
+        const t = Math.max(0, Math.min(1, ((px - s.cx) * vx + (py - s.cy) * vy) / (vx * vx + vy * vy)));
+        d = Math.min(d, Math.hypot(px - s.cx - vx * t, py - s.cy - vy * t));
+      }
       if (d < (best.get(group[i]) ?? Infinity)) best.set(group[i], d);
     });
     let d1 = Infinity, d2 = Infinity;

@@ -203,7 +203,7 @@ for (const [n, size] of [[2, 120], [3, 120], [4, 144], [6, 144], [8, 168]] as co
   ok(Math.min(...area) > 450, `${n} players on ${size}: islands are big (${Math.min(...area)} tiles or more)`);
 }
 // 6b. Islands with shared team islands: team mates on one big island, every team on its own
-for (const [teams, size, seed] of [[[1, 2], 120, 11], [[1, 1, 2, 2], 144, 11], [[1, 2, 1, 2], 144, 5], [[2, 1, 2, 1, 2, 1], 144, 7], [[1, 1, 1, 2, 2, 2], 168, 3], [[1, 1, 2, 0], 144, 9], [[1, 2, 3, 1, 2, 3], 168, 4], [[1, 1, 2, 2, 3, 3, 4, 4], 168, 8]] as const) {
+for (const [teams, size, seed] of [[[1, 2], 120, 11], [[1, 1, 2], 120, 6], [[1, 1, 0], 120, 13], [[1, 1, 2, 2], 144, 11], [[1, 2, 1, 2], 144, 5], [[2, 1, 2, 1, 2, 1], 144, 7], [[1, 1, 1, 2, 2, 2], 168, 3], [[1, 1, 2, 0], 144, 9], [[1, 2, 3, 1, 2, 3], 168, 4], [[1, 1, 2, 2, 3, 3, 4, 4], 168, 8]] as const) {
   for (const sd of [seed, seed + 100, seed + 200]) {
     const s = base('islands', sd, size);
     s.teamIslands = true;
@@ -218,6 +218,7 @@ for (const [teams, size, seed] of [[[1, 2], 120, 11], [[1, 1, 2, 2], 144, 11], [
     ok(regs.every((r, i) => regs.every((r2, j) => (key(i) === key(j)) === (r === r2))), `${label}: team mates share an island, enemies apart (${regs.join(',')})`);
     const area = [...new Set(regs)].map((r) => gen.grid.region.reduce((c, v) => c + (v === r ? 1 : 0), 0));
     ok(Math.min(...area) > 450, `${label}: islands are big (${Math.min(...area)})`);
+    ok(!gen.grid.terrain.some((t) => t === 2 /* T_SHALLOW */), `${label}: team island is one piece of land, no shallow bridge`);
   }
 }
 {
