@@ -32,7 +32,7 @@ const SETUP_KEY = 'aoak-setup';
 export class Menus {
   app: App;
   root: HTMLDivElement;
-  setup: { mapType: Settings['mapType']; mapSize: number; players: SetupPlayer[]; startRes: Settings['startRes']; startAge: number; popCap: number; victory: Settings['victory']; reveal: Settings['reveal'] };
+  setup: { mapType: Settings['mapType']; mapSize: number; players: SetupPlayer[]; startRes: Settings['startRes']; startAge: number; popCap: number; victory: Settings['victory']; reveal: Settings['reveal']; teamIslands?: boolean };
 
   constructor(app: App) {
     this.app = app;
@@ -127,6 +127,9 @@ export class Menus {
         <label class="f">Map size<select id="s-size">${SIZES.map(([k, n]) => `<option value="${k}"${k === s.mapSize ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
       </div>
       <div class="civinfo" id="s-mapdesc">${MAPS.find((m) => m[0] === s.mapType)?.[2]}</div>
+      <div class="grid2" id="s-isle-row" style="display:${s.mapType === 'islands' ? '' : 'none'}">
+        <label class="f">Teams on islands<select id="s-isle"><option value="0">Every player has an own island</option><option value="1"${s.teamIslands ? ' selected' : ''}>Team mates share one big island</option></select></label>
+      </div>
       <h3>Rules</h3>
       <div class="grid2">
         <label class="f">Starting resources<select id="s-res"><option value="standard">Standard</option><option value="medium">Medium</option><option value="high">High</option></select></label>
@@ -175,7 +178,8 @@ export class Menus {
       if (s.players.length > 4 && s.mapSize < 144) s.mapSize = 144;
       this.showSetup();
     });
-    q('#s-map').addEventListener('change', (e) => { s.mapType = (e.target as HTMLSelectElement).value as Settings['mapType']; q('#s-mapdesc').textContent = MAPS.find((m) => m[0] === s.mapType)?.[2] ?? ''; });
+    q('#s-map').addEventListener('change', (e) => { s.mapType = (e.target as HTMLSelectElement).value as Settings['mapType']; q('#s-mapdesc').textContent = MAPS.find((m) => m[0] === s.mapType)?.[2] ?? ''; q('#s-isle-row').style.display = s.mapType === 'islands' ? '' : 'none'; });
+    q('#s-isle').addEventListener('change', (e) => { s.teamIslands = (e.target as HTMLSelectElement).value === '1'; });
     q('#s-size').addEventListener('change', (e) => { s.mapSize = +(e.target as HTMLSelectElement).value; });
     q('#s-diff').addEventListener('change', (e) => {
       const k = +(e.target as HTMLSelectElement).value;
@@ -196,6 +200,7 @@ export class Menus {
       const settings: Settings = {
         mapType: s.mapType, mapSize: s.mapType === 'islands' ? Math.max(s.mapSize, ISLAND_MIN_SIZE(s.players.length)) : s.mapSize, players: s.players.map((p) => ({ ...p })), startRes: s.startRes, startAge: s.startAge,
         popCap: s.popCap, victory: s.victory, reveal: s.reveal, speed: this.app.prefs.speed, seed: Math.floor(Math.random() * 1e9),
+        ...(s.mapType === 'islands' && s.teamIslands ? { teamIslands: true } : {}),
       };
       this.app.start(settings);
     });
@@ -480,6 +485,7 @@ export class Menus {
       <div class="grid2">
         <label class="f">Map type${sel('n-map', MAPS.map(([k, n]) => [k, n]), r.mapType)}</label>
         <label class="f">Map size${sel('n-size', SIZES, r.mapSize)}</label>
+        ${r.mapType === 'islands' ? `<label class="f">Teams on islands${sel('n-isle', [[0, 'Every player has an own island'], [1, 'Team mates share one big island']], r.teamIslands ? 1 : 0)}</label>` : ''}
         <label class="f">Starting resources${sel('n-res', [['standard', 'Standard'], ['medium', 'Medium'], ['high', 'High']], r.startRes)}</label>
         <label class="f">Starting age${sel('n-age', [1, 2, 3, 4].map((a) => [a, AGE_NAMES[a]]), r.startAge)}</label>
         <label class="f">Population limit${sel('n-pop', POP_CAPS.map((n) => [n, String(n)]), r.popCap)}</label>
@@ -516,6 +522,7 @@ export class Menus {
     });
     rule('n-map', 'mapType', false); rule('n-size', 'mapSize', true); rule('n-res', 'startRes', false); rule('n-age', 'startAge', true);
     rule('n-pop', 'popCap', true); rule('n-vic', 'victory', false); rule('n-rev', 'reveal', false); rule('n-speed', 'speed', true);
+    this.root.querySelector<HTMLSelectElement>('#n-isle')?.addEventListener('change', (e) => send({ t: 'rules', patch: { teamIslands: (e.target as HTMLSelectElement).value === '1' } }));
     this.on('#n-add', () => send({ t: 'addAi' }));
     this.on('#n-start', () => {
       const teams = new Set(l.slots.map((p, k) => (p.team ? 't' + p.team : 'p' + k)));

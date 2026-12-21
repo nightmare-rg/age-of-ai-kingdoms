@@ -202,6 +202,8 @@ export interface Settings {
   reveal: 'normal' | 'explored' | 'all';
   speed: number;
   seed: number;
+  /** islands map: team mates share one big island instead of one each */
+  teamIslands?: boolean;
 }
 
 export interface GameEvent {

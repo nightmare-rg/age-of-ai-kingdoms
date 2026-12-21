@@ -29,6 +29,7 @@ export interface LobbyRules {
   victory: Settings['victory'];
   reveal: Settings['reveal'];
   speed: number;
+  teamIslands?: boolean;
 }
 
 export interface LobbyState {

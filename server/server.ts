@@ -285,6 +285,7 @@ export function startHost(opts: HostOptions) {
         if (p.victory && ['standard', 'conquest'].includes(p.victory)) rules.victory = p.victory;
         if (p.reveal && ['normal', 'explored', 'all'].includes(p.reveal)) rules.reveal = p.reveal;
         if (p.speed && [1, 1.5, 1.7, 2, 3].includes(p.speed)) rules.speed = p.speed;
+        if (typeof p.teamIslands === 'boolean') rules.teamIslands = p.teamIslands;
         rules = { ...rules };
         broadcastLobby();
         return;

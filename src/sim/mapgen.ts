@@ -75,15 +75,37 @@ export function generateMap(settings: Settings, nPlayers: number): MapGenResult 
   // ---------------------------------------------------------------- players
   const startR = S * (type === 'coastal' ? 0.32 : type === 'oasis' ? 0.37 : type === 'islands' ? 0.38 : 0.36);
   const a0 = rnd() * Math.PI * 2;
+  // islands with shared team islands: team mates sit next to each other on the ring and share one island
+  const teamIsles = type === 'islands' && !!settings.teamIslands;
+  const group = Array.from({ length: nPlayers }, (_, i) => {
+    const t = settings.players[i]?.team ?? 0;
+    return teamIsles && t ? 't' + t : 'p' + i;
+  });
+  const slot = Array.from({ length: nPlayers }, (_, i) => i);
+  if (teamIsles) {
+    const order = [...new Set(group)].flatMap((gk) => slot.filter((i) => group[i] === gk));
+    order.forEach((pi, k) => (slot[pi] = k));
+  }
   const starts: GenStart[] = [];
   for (let i = 0; i < nPlayers; i++) {
-    const ang = a0 + (i / nPlayers) * Math.PI * 2 + R(-0.12, 0.12) * (type === 'islands' ? 0.25 : 1); // islands: fair sizes
+    const ang = a0 + (slot[i] / nPlayers) * Math.PI * 2 + R(-0.12, 0.12) * (type === 'islands' ? 0.25 : 1); // islands: fair sizes
     const cx = Math.round(c + Math.cos(ang) * startR);
     const cy = Math.round(c + Math.sin(ang) * startR);
     starts.push({ x: cx - 2, y: cy - 2, cx, cy, angle: ang });
   }
   const nearStart = (x: number, y: number, r: number) => starts.some((s) => (s.cx - x) ** 2 + (s.cy - y) ** 2 < r * r);
   const distStart = (x: number, y: number) => Math.min(...starts.map((s) => Math.hypot(s.cx - x, s.cy - y)));
+  /** Distance to the nearest island (a player, or a team on shared team islands) and to the next nearest one. */
+  const isleDist = (x: number, y: number): [number, number] => {
+    const best = new Map<string, number>();
+    starts.forEach((s, i) => {
+      const d = Math.hypot(x + 0.5 - s.cx, y + 0.5 - s.cy);
+      if (d < (best.get(group[i]) ?? Infinity)) best.set(group[i], d);
+    });
+    let d1 = Infinity, d2 = Infinity;
+    for (const d of best.values()) if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
+    return [d1, d2];
+  };
 
   // ---------------------------------------------------------------- water
   const water = new Float32Array(S * S); // >0.5 = water
@@ -129,11 +151,7 @@ export function generateMap(settings: Settings, nPlayers: number): MapGenResult 
     const gap = 8 + S * 0.03;
     for (let y = 0; y < S; y++) {
       for (let x = 0; x < S; x++) {
-        let d1 = Infinity, d2 = Infinity;
-        for (const s of starts) {
-          const d = Math.hypot(x + 0.5 - s.cx, y + 0.5 - s.cy);
-          if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
-        }
+        const [d1, d2] = isleDist(x, y);
         const n = (noise2.fbm(x * 0.09 + 3, y * 0.09 + 9, 3) - 0.5) * 2;
         const edge = Math.min(x, y, S - 1 - x, S - 1 - y);
         const land = d1 < S * 0.3 + n * 5 && d2 - d1 > gap + n * 3 && edge > 3 + n * 2;
@@ -155,11 +173,7 @@ export function generateMap(settings: Settings, nPlayers: number): MapGenResult 
   if (type === 'islands') {
     // the channel between two islands always stays open water, even next to a town
     for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-      let d1 = Infinity, d2 = Infinity;
-      for (const s of starts) {
-        const d = Math.hypot(x + 0.5 - s.cx, y + 0.5 - s.cy);
-        if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
-      }
+      const [d1, d2] = isleDist(x, y);
       if (d2 - d1 < 3) water[y * S + x] = 1.5;
     }
   }
@@ -426,10 +440,13 @@ export function generateMap(settings: Settings, nPlayers: number): MapGenResult 
   // connectivity: make sure all starts share a land region (carve shallows if needed); islands stay apart
   g.computeRegions();
   const r0 = g.region[starts[0].cy * S + starts[0].cx];
-  for (const s of starts) {
-    if (type === 'islands') break;
-    if (g.region[s.cy * S + s.cx] === r0) continue;
-    const a = starts[0];
+  for (let si = 0; si < starts.length; si++) {
+    const s = starts[si];
+    // islands: only team mates on a shared island get joined, to the first start of their team
+    const ai = type === 'islands' ? group.indexOf(group[si]) : 0;
+    if (type === 'islands' && ai === si) continue;
+    const a = starts[ai];
+    if (g.region[s.cy * S + s.cx] === (type === 'islands' ? g.region[a.cy * S + a.cx] : r0)) continue;
     const len = Math.hypot(s.cx - a.cx, s.cy - a.cy);
     for (let t = 0; t <= len; t += 0.5) {
       const x = Math.round(a.cx + ((s.cx - a.cx) * t) / len), y = Math.round(a.cy + ((s.cy - a.cy) * t) / len);

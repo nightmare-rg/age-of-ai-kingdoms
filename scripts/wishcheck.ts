@@ -202,6 +202,32 @@ for (const [n, size] of [[2, 120], [3, 120], [4, 144], [6, 144], [8, 168]] as co
   const area = regs.map((r) => gen.grid.region.reduce((c, v) => c + (v === r ? 1 : 0), 0));
   ok(Math.min(...area) > 450, `${n} players on ${size}: islands are big (${Math.min(...area)} tiles or more)`);
 }
+// 6b. Islands with shared team islands: team mates on one big island, every team on its own
+for (const [teams, size, seed] of [[[1, 2], 120, 11], [[1, 1, 2, 2], 144, 11], [[1, 2, 1, 2], 144, 5], [[2, 1, 2, 1, 2, 1], 144, 7], [[1, 1, 1, 2, 2, 2], 168, 3], [[1, 1, 2, 0], 144, 9], [[1, 2, 3, 1, 2, 3], 168, 4], [[1, 1, 2, 2, 3, 3, 4, 4], 168, 8]] as const) {
+  for (const sd of [seed, seed + 100, seed + 200]) {
+    const s = base('islands', sd, size);
+    s.teamIslands = true;
+    const n = teams.length;
+    s.players = teams.map((t, i) => ({ civ: 'franks', human: i === 0, team: t, diff: 1, color: i + 1, name: `P${i}` }));
+    const gen = generateMap(s, n);
+    gen.grid.computeRegions();
+    const regs = gen.starts.map((st) => gen.grid.region[st.cy * gen.grid.size + st.cx]);
+    const key = (i: number) => (teams[i] ? 't' + teams[i] : 'p' + i);
+    const label = `teams ${teams.join('')} on ${size} seed ${sd}`;
+    ok(regs.every((r) => r >= 0), `${label}: every town on land`);
+    ok(regs.every((r, i) => regs.every((r2, j) => (key(i) === key(j)) === (r === r2))), `${label}: team mates share an island, enemies apart (${regs.join(',')})`);
+    const area = [...new Set(regs)].map((r) => gen.grid.region.reduce((c, v) => c + (v === r ? 1 : 0), 0));
+    ok(Math.min(...area) > 450, `${label}: islands are big (${Math.min(...area)})`);
+  }
+}
+{
+  // without the option the teams still get one island each per player
+  const s = base('islands', 11, 144);
+  s.players = [1, 1, 2, 2].map((t, i) => ({ civ: 'franks', human: i === 0, team: t, diff: 1, color: i + 1, name: `P${i}` }));
+  const gen = generateMap(s, 4);
+  gen.grid.computeRegions();
+  ok(new Set(gen.starts.map((st) => gen.grid.region[st.cy * gen.grid.size + st.cx])).size === 4, 'Teams without the option: own island each');
+}
 {
   const g = fresh(base('islands'));
   const me = g.human, foe = me === 1 ? 2 : 1;
