@@ -142,6 +142,7 @@ export class App {
         this.overShown = false;
         this.paused = !!this.net?.lobby?.paused;
         this.hud.show(true);
+        this.updatePauseOverlay();
         this.hud.reset();
         this.menus.hideAll();
         this.running = true;
@@ -173,6 +174,7 @@ export class App {
     this.renderer = null;
     this.game = null;
     this.hud.show(false);
+    this.hud.setPause(null);
   }
 
   quitToMenu() {
@@ -286,7 +288,27 @@ export class App {
   togglePause() {
     if (this.net) { this.net.send({ t: 'pause', on: !this.paused }); return; }
     this.paused = !this.paused;
-    this.hud.toast(this.paused ? 'Paused' : 'Resumed', undefined, 1000);
+    this.updatePauseOverlay();
+  }
+
+  /** Show or hide the big pause screen: who paused, why, and a resume button for whoever may resume. */
+  private updatePauseOverlay() {
+    if (!this.game || !this.paused) { this.hud.setPause(null); return; }
+    const l = this.net?.lobby;
+    if (!l) { this.hud.setPause({ title: 'PAUSED', sub: 'Press P or Resume to continue.', canResume: true }); return; }
+    const reason = l.pauseReason ?? 'Paused';
+    const mine = this.net!.slot;
+    if (reason.startsWith('Waiting')) {
+      this.hud.setPause({ title: 'PAUSED', sub: `${reason} (connection lost). The game goes on as soon as they are back.`, canResume: false });
+      return;
+    }
+    const can = mine !== null && (l.pausedBy === undefined || mine === l.pausedBy || mine === l.host);
+    const who = l.pausedBy !== undefined ? l.slots[l.pausedBy]?.name : undefined;
+    this.hud.setPause({
+      title: 'PAUSED',
+      sub: can ? reason : `${reason}. ${[...new Set([who ?? 'They', l.slots[l.host ?? -1]?.name ?? 'the lobby owner'])].join(' or ')} can resume.`,
+      canResume: can,
+    });
   }
 
   // ------------------------------------------------------------------ LAN multiplayer
@@ -343,9 +365,10 @@ export class App {
     this.paused = !!l.paused;
     const reason = l.pauseReason ?? '';
     if (reason !== this.lastPauseReason) {
+      if (!reason && this.lastPauseReason) this.hud.toast('Resumed', undefined, 1500);
       this.lastPauseReason = reason;
-      this.hud.toast(reason || 'Resumed', reason ? 'bad' : undefined, reason.startsWith('Waiting') ? 6000 : 1500);
     }
+    this.updatePauseOverlay();
   }
 
   // ------------------------------------------------------------------ events

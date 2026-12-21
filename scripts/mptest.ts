@@ -271,6 +271,23 @@ try {
   await until(() => !!b3.game, 15000, 'claim init');
   ok(b3.you === b.you, 'a new device can claim the disconnected seat');
 
+  // a guest's pause: the overlay names them; only they or the owner may resume
+  a.send({ t: 'pause', on: false });
+  await until(() => !a.lobby?.paused, 3000, 'running before guest pause');
+  b3.send({ t: 'pause', on: true });
+  await until(() => !!a.lobby?.paused && a.lobby.pausedBy === b3.slot, 3000, 'guest pause');
+  ok(a.lobby!.pauseReason === `Paused by ${a.lobby!.slots[b3.slot!].name}`, `the pause names who paused ("${a.lobby!.pauseReason}")`);
+  b3.send({ t: 'pause', on: false });
+  await until(() => !a.lobby?.paused, 3000, 'pauser resumes');
+  ok(true, 'the player who paused can resume');
+  a.send({ t: 'pause', on: true });
+  await until(() => !!b3.lobby?.paused, 3000, 'owner pause');
+  b3.errors.length = 0;
+  b3.send({ t: 'pause', on: false });
+  await until(() => b3.errors.length > 0, 3000, 'resume refused');
+  ok(!!b3.lobby?.paused && b3.errors[0].includes('can resume'), `someone else cannot resume ("${b3.errors[0]}")`);
+  b3.errors.length = 0;
+
   // save on the host, abort, load: everyone gets the same seat and the same state back
   a.send({ t: 'pause', on: true });
   await until(() => !!a.lobby?.paused, 3000, 'paused for save');

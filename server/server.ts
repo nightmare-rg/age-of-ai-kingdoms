@@ -84,6 +84,8 @@ export function startHost(opts: HostOptions) {
   /** slot index -> player id in the running game */
   let slotPlayer: number[] = [];
   let userPaused = false;
+  /** slot of the player who paused (they or the lobby owner may resume) */
+  let pausedBy = -1;
   let errorPause = '';
   let timer: ReturnType<typeof setInterval> | null = null;
   const saveDir = opts.saveDir ? resolve(opts.saveDir) : null;
@@ -101,7 +103,7 @@ export function startHost(opts: HostOptions) {
       rules,
       slots: slots.map(({ token, ...s }) => ({ ...s, connected: s.kind === 'human' ? [...clients].some((c) => c.token === token) : undefined })),
     };
-    if (game) { st.paused = isPaused(); st.pauseReason = pauseReason(); st.over = game.over; }
+    if (game) { st.paused = isPaused(); st.pauseReason = pauseReason(); st.over = game.over; if (userPaused && pausedBy >= 0) st.pausedBy = pausedBy; }
     if (saves.length) st.saves = saves;
     const h = hostSlot();
     if (h >= 0) st.host = h;
@@ -112,7 +114,7 @@ export function startHost(opts: HostOptions) {
   const freeColor = () => { const used = new Set(slots.map((s) => s.color)); let c = 1; while (used.has(c) && c < 8) c++; return c; };
   const online = (s: SlotState) => [...clients].some((c) => c.token === s.token);
   const missingHumans = () => (game ? slots.filter((s) => s.kind === 'human' && !game!.players[slotPlayer[slots.indexOf(s)]]?.defeated && ![...clients].some((c) => c.token === s.token)) : []);
-  const pauseReason = () => { const m = missingHumans(); return m.length ? `Waiting for ${m.map((s) => s.name).join(', ')}` : errorPause || (userPaused ? 'Paused' : ''); };
+  const pauseReason = () => { const m = missingHumans(); return m.length ? `Waiting for ${m.map((s) => s.name).join(', ')}` : errorPause || (userPaused ? `Paused by ${slots[pausedBy]?.name ?? 'a player'}` : ''); };
   const isPaused = () => !!pauseReason();
 
   /** Slot indexes shift when lobby slots are removed: map every client to its slot again. */
@@ -304,7 +306,7 @@ export function startHost(opts: HostOptions) {
     game.updateVisibility(true);
     game.events = [];
     enc = new DeltaEncoder(game);
-    userPaused = true; errorPause = ''; // starts paused: everyone looks around, then someone resumes
+    userPaused = true; pausedBy = hostSlot(); errorPause = ''; // starts paused: everyone looks around, then the owner resumes
     log(`game loaded: ${f.name} (${slots.map((x) => x.name).join(', ')})`);
     for (const c of clients) sendInit(c);
     broadcastLobby();
@@ -402,7 +404,22 @@ export function startHost(opts: HostOptions) {
       }
       case 'abort': if (game && c.slot !== null) { log(`${c.name} ended the game`); stopGame(); } return;
       case 'cmd': runCommand(c, m); return;
-      case 'pause': if (game && c.slot !== null) { userPaused = !!m.on; if (!m.on) errorPause = ''; broadcastLobby(); } return;
+      case 'pause': {
+        if (!game || c.slot === null) return;
+        if (m.on) {
+          if (!userPaused) { userPaused = true; pausedBy = c.slot; log(`${c.name} paused`); }
+        } else {
+          // only whoever paused, or the lobby owner, may resume
+          if (userPaused && pausedBy !== c.slot && !isHost(c)) {
+            const who = [...new Set([slots[pausedBy]?.name ?? 'the player who paused', slots[hostSlot()]?.name ?? 'the lobby owner'])].join(' or ');
+            send(c, { t: 'err', text: `Only ${who} can resume.` });
+            return;
+          }
+          userPaused = false; errorPause = '';
+        }
+        broadcastLobby();
+        return;
+      }
       case 'resign': {
         if (!game || c.slot === null) return;
         const p = game.players[slotPlayer[c.slot]];

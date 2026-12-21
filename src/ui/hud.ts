@@ -173,6 +173,35 @@ export class Hud {
     for (const t of ['house', 'mill', 'lumber_camp', 'mining_camp', 'farm', 'barracks'] as const) r.icon(`b:${t}:2`, col);
   }
 
+  // ------------------------------------------------------------------ pause overlay
+
+  /** Big dimmed "Paused" screen with who paused and, if allowed, a resume button (null hides it). */
+  setPause(p: { title: string; sub: string; canResume: boolean } | null) {
+    let el = document.getElementById('pause-ov');
+    if (!p) { el?.remove(); return; }
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'pause-ov';
+      document.body.appendChild(el);
+    }
+    const key = JSON.stringify(p);
+    if (el.dataset.key === key) return;
+    el.dataset.key = key;
+    el.innerHTML = '';
+    const box = document.createElement('div');
+    box.className = 'pause-box';
+    const h = document.createElement('div'); h.className = 'pause-title'; h.textContent = p.title;
+    const s = document.createElement('div'); s.className = 'pause-sub'; s.textContent = p.sub;
+    box.append(h, s);
+    if (p.canResume) {
+      const b = document.createElement('button');
+      b.className = 'btn primary'; b.textContent = 'Resume ▶';
+      b.addEventListener('click', () => this.app.togglePause());
+      box.appendChild(b);
+    }
+    el.appendChild(box);
+  }
+
   // ------------------------------------------------------------------ toasts
 
   toast(text: string, kind?: 'bad' | 'good' | 'gold', ms = 3000, onClick?: () => void) {

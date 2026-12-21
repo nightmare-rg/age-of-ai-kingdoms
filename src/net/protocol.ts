@@ -42,6 +42,8 @@ export interface LobbyState {
   over?: boolean;
   /** saved games on the host, newest first */
   saves?: SaveInfo[];
+  /** game phase: slot of the player who paused the game (they or the lobby owner may resume) */
+  pausedBy?: number;
   /** slot of the lobby owner, who alone sets up the game (rules, AI seats, start, load) */
   host?: number;
 }
