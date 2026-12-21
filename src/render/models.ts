@@ -428,6 +428,8 @@ function buildBuilding(mb: MB, t: string, tier: number, variant = 0) {
       break;
     }
     case 'farm': {
+      // earth bank below the tilted field, so a bumpy hillside never shows a gap underneath
+      mb.box(2.92, 0.6, 2.92, C.soil, 0, -0.3, 0);
       mb.boxB(2.92, 0.06, 2.92, C.soil, 0, 0, 0);
       for (let i = 0; i < 7; i++) mb.boxB(2.7, 0.04, 0.16, C.soil2, 0, 0.06, -1.2 + i * 0.4);
       for (const [x, z] of [[1.42, 1.42], [-1.42, 1.42], [1.42, -1.42], [-1.42, -1.42]]) mb.boxB(0.06, 0.25, 0.06, C.dwood, x, 0, z);

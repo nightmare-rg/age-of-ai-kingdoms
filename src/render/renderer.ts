@@ -485,10 +485,14 @@ export class Renderer {
 
   // ------------------------------------------------------------------ helpers
 
+  private farmY = new Map<number, { y: number; cx: number; cy: number; ax: number; az: number }>();
+
   unitY(u: Unit, x: number, y: number) {
     const d = unitDef(u.t);
     if (d.naval) return WATER_Y + Math.sin(this.time * 1.6 + u.id) * 0.03 - 0.04;
-    return Math.max(this.game.grid.h(x, y), d.naval ? WATER_Y : -0.2);
+    const f = this.farmY.get(Math.floor(y) * this.game.grid.size + Math.floor(x));
+    const fy = f ? f.y + f.ax * (x - f.cx) + f.az * (y - f.cy) : -0.2;
+    return Math.max(this.game.grid.h(x, y), fy);
   }
 
   buildingKey(b: Building) {
@@ -763,6 +767,15 @@ export class Renderer {
       if (Math.random() < dt * 3) this.spark(r.x + (Math.random() - 0.5) * 0.4, h + 0.4, r.y + (Math.random() - 0.5) * 0.4, '#ffe68a', 0.8);
     }
 
+    // farm fields sit level on their highest corner: farmers walk on the field, not under it
+    this.farmY.clear();
+    for (const bl of g.buildings.values()) {
+      if (bl.t !== 'farm') continue;
+      const s = g.bsize(bl), fp = this.farmPlane(bl.x, bl.y, s);
+      for (let j = 0; j < s; j++) for (let i = 0; i < s; i++) {
+        this.farmY.set((bl.y + j) * g.grid.size + bl.x + i, { y: fp.y + 0.04, cx: bl.x + s / 2, cy: bl.y + s / 2, ax: fp.ax, az: fp.az });
+      }
+    }
     // buildings
     for (const bl of g.buildings.values()) {
       const s = g.bsize(bl);
@@ -771,23 +784,25 @@ export class Renderer {
       const def = buildingDef(bl.t);
       const team = this.teamColors[bl.o];
       const h = def.water ? WATER_Y : this.buildingBaseY(bl.t, bl.x, bl.y, s);
+      const tilt = bl.t === 'farm' ? this.farmPlane(bl.x, bl.y, s) : null;
+      const pitch = tilt?.pitch ?? 0, roll = tilt?.roll ?? 0;
       const flash = this.view.flashIds.get(bl.id);
       const tint = flash && flash > this.time ? C_FLASH : null;
       const key = this.buildingKey(bl);
       if (!bl.done) {
-        B.add(`found:${s}`, cx, h, cy, 0, 1, 1, 1, team, null, 'lit', false);
+        B.add(`found:${s}`, cx, h, cy, 0, 1, 1, 1, team, null, 'lit', false, pitch, roll);
         if (bl.prog > 0) {
           const m = getModel(key, this.realism);
-          B.add(key, cx, h, cy, 0, 1, Math.max(0.04, bl.prog), 1, team, tint);
+          B.add(key, cx, h, cy, 0, 1, Math.max(0.04, bl.prog), 1, team, tint, 'lit', true, pitch, roll);
           if (bl.t !== 'farm' && !def.wall) B.add(`scaffold:${s}:${Math.max(0.6, Math.round(m.height * Math.min(1, bl.prog + 0.2) * 2) / 2)}`, cx, h, cy, 0, 1, 1, 1, null, null, 'lit', false);
         }
       } else {
-        B.add(key, cx, h, cy, 0, 1, 1, 1, team, tint);
+        B.add(key, cx, h, cy, 0, 1, 1, 1, team, tint, 'lit', true, pitch, roll);
         if (bl.t === 'farm') {
           const maxF = 175 + 425;
           const f = Math.max(0.15, Math.min(1, (bl.food ?? 0) / Math.min(maxF, Math.max(175, bl.food ?? 0) + 1) + 0.25));
           tmpC.set('#7fbf3f').lerp(new THREE.Color('#e0c050'), 1 - Math.min(1, (bl.food ?? 0) / 300));
-          B.add('fx:cropRow', cx, h + 0.06, cy, 0, 1, f, 1, null, tmpC, 'lit', false);
+          B.add('fx:cropRow', cx, h + 0.06, cy, 0, 1, f, 1, null, tmpC, 'lit', false, pitch, roll);
         }
         // damage fire
         const maxHp = buildingStats(g.players[bl.o], bl.t).hp;
@@ -916,7 +931,8 @@ export class Renderer {
         const cx = tx + def.size / 2, cy = ty + def.size / 2;
         const ok = gh.tiles ? g.canPlace(g.human, gh.type, tx, ty) : gh.ok;
         const h = def.water ? WATER_Y : this.buildingBaseY(gh.type, tx, ty, def.size);
-        B.add(`b:${gh.type}:${g.players[g.human].age}`, cx, h, cy, 0, 1, 1, 1, null, ok ? C_GHOST_OK : C_GHOST_BAD, 'ghost', false);
+        const tilt = gh.type === 'farm' ? this.farmPlane(tx, ty, def.size) : null;
+        B.add(`b:${gh.type}:${g.players[g.human].age}`, cx, h, cy, 0, 1, 1, 1, null, ok ? C_GHOST_OK : C_GHOST_BAD, 'ghost', false, tilt?.pitch ?? 0, tilt?.roll ?? 0);
         B.add('fx:tile', cx, h + 0.04, cy, 0, def.size, 1, def.size, null, ok ? C_GHOST_OK : C_GHOST_BAD, 'ghost', false);
       }
     }
@@ -935,16 +951,32 @@ export class Renderer {
 
   /** Ground height a building stands at. Buildings with a yard sit on the highest point of their footprint
    *  so no hillside cuts through them; their deep stone foundation shows on the downhill side (as in AoE4).
-   *  Thin footprints (farms, walls, gates) follow the lowest point instead so they never float. */
+   *  Farms lie tilted along the slope (see farmPlane). Walls and gates follow the lowest point instead so they never float. */
   buildingBaseY(t: BuildingKey, x: number, y: number, s: number) {
     const g = this.game, d = buildingDef(t);
-    const flat = t === 'farm' || !!d.wall;
+    if (t === 'farm') return this.farmPlane(x, y, s).y;
+    const flat = !!d.wall;
     let h = flat ? Infinity : -Infinity;
     for (let i = 0; i <= 2; i++) for (let j = 0; j <= 2; j++) {
       const v = g.grid.h(x + (s * i) / 2, y + (s * j) / 2);
       h = flat ? Math.min(h, v) : Math.max(h, v);
     }
     return h + 0.02;
+  }
+
+  /** A farm field follows the hillside: the plane that best fits its footprint, raised just enough that no
+   *  ground pokes through. y is the height at its centre, ax/az the rise per tile along x/z. */
+  farmPlane(x: number, y: number, s: number) {
+    const g = this.game, step = s / 2;
+    const v: number[] = [];
+    let c = 0, ax = 0, az = 0;
+    for (let j = 0; j <= 2; j++) for (let i = 0; i <= 2; i++) {
+      const h = g.grid.h(x + step * i, y + step * j);
+      v.push(h); c += h / 9; ax += ((i - 1) * h) / (6 * step); az += ((j - 1) * h) / (6 * step);
+    }
+    let lift = 0;
+    for (let j = 0; j <= 2; j++) for (let i = 0; i <= 2; i++) lift = Math.max(lift, v[j * 3 + i] - (c + ax * (i - 1) * step + az * (j - 1) * step));
+    return { y: c + lift + 0.02, ax, az, pitch: -Math.atan(az), roll: Math.atan(ax) };
   }
 
   /** Town centre advancing an age: scaffolding, a working crane hoisting stone, dust and a gold progress bar. */
