@@ -107,6 +107,26 @@ ok(fishOf('coastal') >= 50, `Coastal has plenty of fish (${fishOf('coastal')})`)
   ok(g2.regrow.length === 1, 'The regrow queue survives save and load');
 }
 
+// 4b. Shoals in a small pond come back too (in the same pond)
+{
+  const g = fresh(base('arabia', 42));
+  const fish = [...g.nodes.values()].filter((n) => n.t === 'fish');
+  const size = (n: (typeof fish)[number]) => { const wr = g.grid.waterRegionAt(n.x, n.y); let c = 0; for (let i = 0; i < g.grid.size ** 2; i++) if (g.grid.wregion[i] === wr) c++; return c; };
+  const small = fish.filter((n) => size(n) < 120);
+  ok(small.length > 0, 'Found a small pond with fish');
+  let back = 0;
+  for (const n of small) {
+    const wr = g.grid.waterRegionAt(n.x, n.y);
+    const before = fish.filter((f) => g.grid.waterRegionAt(f.x, f.y) === wr).length;
+    g.removeNode(n);
+    g.regrow.push({ t: 'fish', x: n.x, y: n.y, at: g.time, tries: 0 });
+    run(g, 2);
+    const after = [...g.nodes.values()].filter((f) => f.t === 'fish' && g.grid.waterRegionAt(f.x, f.y) === wr).length;
+    if (after === before) back++;
+  }
+  ok(back === small.length, `Every fished-out pond shoal came back (${back}/${small.length})`);
+}
+
 // 5. Archers stand on stone walls, one per segment, and shoot from there
 {
   const g = fresh(base('arabia'));
@@ -153,6 +173,22 @@ ok(fishOf('coastal') >= 50, `Coastal has plenty of fish (${fishOf('coastal')})`)
   ok(seg, 'Archer back on the wall');
   g.destroyBuilding(seg, foe);
   ok(!archers[0].inside && archers[0].dead === undefined, 'A destroyed segment drops its archer alive');
+  // they come down on the home side (towards the town centre)
+  g.cmdGarrison(me, [archers[1].id], segs[4].id);
+  run(g, 15);
+  ok(segs.some((w) => w.id === archers[1].inside), 'Archer back on the wall');
+  const from = g.buildings.get(archers[1].inside!)!;
+  g.cmdUngarrison(me, from.id);
+  const [mx, my] = g.bcenter(from);
+  ok((archers[1].x - mx) * (cx - mx) + (archers[1].y - my) * (cy - my) > 0, 'Archers step down on the town side of the wall');
+  // turning a manned segment into a gate drops its archer instead of trapping it
+  g.cmdGarrison(me, [archers[2].id], segs[5].id);
+  run(g, 15);
+  const manned = g.buildings.get(archers[2].inside!)!;
+  ok(manned && manned.t === 'stone_wall', 'Archer on a segment');
+  g.players[me].res.stone += 100;
+  ok(g.cmdBuild(me, [], 'gate', manned.x, manned.y), 'A gate replaces the manned segment');
+  ok(!archers[2].inside && archers[2].dead === undefined, 'Its archer stepped down');
 }
 
 // 6. Islands: every player on their own island; transports carry troops across

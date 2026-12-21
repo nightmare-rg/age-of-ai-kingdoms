@@ -53,6 +53,7 @@ export class Game {
   /** Recent building collapses (for rubble visuals). */
   rubble: { x: number; y: number; size: number; t: number; type: BuildingKey }[] = [];
   regrow: Regrow[] = [];
+  private shoreDist: Int16Array | null = null;
   rnd: () => number;
   tickCount = 0;
   /** Players with the 'aegis' cheat (instant build / train / research, fast gathering). */
@@ -216,7 +217,7 @@ export class Game {
     for (const r of this.regrow) {
       if (r.at > this.time) { keep.push(r); continue; }
       const ok = r.t === 'tree' ? this.regrowTree(r) : this.regrowFish(r);
-      if (!ok && ++r.tries < 10) { r.at = this.time + 30; keep.push(r); }
+      if (!ok && (r.t === 'fish' || ++r.tries < 10)) { r.at = this.time + 30; keep.push(r); }
     }
     this.regrow = keep;
   }
@@ -242,21 +243,36 @@ export class Game {
   private regrowFish(r: Regrow): boolean {
     const g = this.grid, S = g.size;
     const wr = g.waterRegionAt(r.x, r.y);
-    for (let k = 0; k < 80; k++) {
-      const x = Math.floor(this.rnd() * S), y = Math.floor(this.rnd() * S);
-      const i = y * S + x;
-      if (g.terrain[i] !== T_WATER || g.occ[i] || g.wblock[i] || g.wregion[i] !== wr) continue;
-      if (Math.hypot(x - r.x, y - r.y) < 6) continue;
-      // near a shore (where docks and fishing ships work), not next to another shoal or a dock
-      let shore = false, crowded = false;
-      for (let dy = -8; dy <= 8 && !crowded; dy++) for (let dx = -8; dx <= 8; dx++) {
-        const nx = x + dx, ny = y + dy;
-        if (!g.inb(nx, ny)) continue;
-        const j = ny * S + nx;
-        if (g.terrain[j] !== T_WATER && g.terrain[j] !== T_SHALLOW) shore = true;
-        if (Math.abs(dx) <= 2 && Math.abs(dy) <= 2 && g.occ[j]) { crowded = true; break; }
+    // candidates: open water of the same lake / sea, near a shore, not next to another shoal or a dock
+    if (!this.shoreDist) {
+      // steps from each tile to the nearest land (terrain never changes, so once is enough)
+      const d = new Int16Array(S * S).fill(9999), q: number[] = [];
+      for (let i = 0; i < S * S; i++) if (g.terrain[i] !== T_WATER && g.terrain[i] !== T_SHALLOW) { d[i] = 0; q.push(i); }
+      for (let h = 0; h < q.length; h++) {
+        const c = q[h], cx = c % S, cy = (c / S) | 0;
+        for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nx = cx + ox, ny = cy + oy;
+          if (!g.inb(nx, ny) || d[ny * S + nx] <= d[c] + 1) continue;
+          d[ny * S + nx] = d[c] + 1; q.push(ny * S + nx);
+        }
       }
-      if (!shore || crowded) continue;
+      this.shoreDist = d;
+    }
+    const cands: number[] = [];
+    for (let i = 0; i < S * S; i++) {
+      if (g.wregion[i] !== wr || g.terrain[i] !== T_WATER || g.occ[i] || g.wblock[i] || this.shoreDist[i] > 8) continue;
+      const x = i % S, y = (i / S) | 0;
+      let crowded = false;
+      for (let dy = -1; dy <= 1 && !crowded; dy++) for (let dx = -1; dx <= 1; dx++) if (g.inb(x + dx, y + dy) && g.wblock[(y + dy) * S + x + dx]) { crowded = true; break; }
+      if (!crowded) cands.push(i);
+    }
+    if (!cands.length) return false;
+    // prefer somewhere else; in a small pond the old spot will do
+    const away = cands.filter((i) => Math.hypot((i % S) - r.x, ((i / S) | 0) - r.y) >= 6);
+    const pool = away.length ? away : cands;
+    for (let k = 0; k < 20; k++) {
+      const i = pool[Math.floor(this.rnd() * pool.length)];
+      const x = i % S, y = (i / S) | 0;
       let ship = false;
       this.unitsNear(x + 0.5, y + 0.5, 1, () => { ship = true; });
       if (ship) continue;
@@ -1601,8 +1617,9 @@ export class Game {
     for (let r = 0; r <= R; r++) {
       let found: ResNode | null = null, fd = Infinity;
       for (let dy = -r; dy <= r; dy++) {
-        for (let dx = -r; dx <= r; dx++) {
-          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+        // only the ring's perimeter: whole rows at the top and bottom, two tiles on the rows between
+        const step = dy === -r || dy === r ? 1 : Math.max(1, 2 * r);
+        for (let dx = -r; dx <= r; dx += step) {
           const nx = tx + dx, ny = ty + dy;
           if (nx < 0 || ny < 0 || nx >= S || ny >= S) continue;
           const id = this.grid.occ[ny * S + nx];
@@ -1652,7 +1669,7 @@ export class Game {
       const k = (u.gk && u.gk !== 'build' ? u.gk : null) as GatherKind | null;
       let next = k ? this.findResource(u.o, k === 'sheep' ? 'sheep' : k, u.x, u.y, k === 'farm' ? 12 : 9, t.id) : null;
       // nothing close: walk / sail on to the nearest patch of the same kind further away
-      if (!next && k && FAR_SEARCH[k]) next = this.findResource(u.o, k, u.x, u.y, FAR_SEARCH[k]!, t.id);
+      if (!next && k && FAR_SEARCH[k] && (k !== 'fish' || d.naval)) next = this.findResource(u.o, k, u.x, u.y, FAR_SEARCH[k]!, t.id);
       const alt = !next && (k === 'sheep' || k === 'hunt') ? this.findResource(u.o, k === 'sheep' ? 'hunt' : 'sheep', u.x, u.y, 9, t.id) : null;
       const n2 = next ?? alt;
       if (n2) { t.id = n2.id; u.path = null; return; }
@@ -1967,17 +1984,12 @@ export class Game {
     if (u.anim === 'attack' && this.time - (u.swing ?? 0) > 1) u.anim = 'idle';
     if (st.atk <= 0 || u.stance === 3 || u.cd > 0) return;
     const range = st.range + 1;
-    let tgt = u.wtgt ? this.units.get(u.wtgt) : undefined;
-    if (!tgt || tgt.dead !== undefined || tgt.inside || !this.enemy(u.o, tgt.o) || Math.hypot(tgt.x - u.x, tgt.y - u.y) > range) {
-      u.wtgt = undefined;
-      tgt = undefined;
-      let bd = Infinity;
-      this.unitsNear(u.x, u.y, range, (e) => {
-        if (!this.enemy(u.o, e.o) || this.isAnimal(e)) return;
-        const dd = (e.x - u.x) ** 2 + (e.y - u.y) ** 2;
-        if (dd < bd) { bd = dd; tgt = e; }
-      });
-    }
+    let tgt: Unit | undefined, bd = Infinity;
+    this.unitsNear(u.x, u.y, range, (e) => {
+      if (!this.enemy(u.o, e.o) || this.isAnimal(e)) return;
+      const dd = (e.x - u.x) ** 2 + (e.y - u.y) ** 2;
+      if (dd < bd) { bd = dd; tgt = e; }
+    });
     if (!tgt) return;
     const t = tgt as Unit;
     u.a = Math.atan2(t.y - u.y, t.x - u.x);
@@ -2011,7 +2023,14 @@ export class Game {
       b.gar = b.gar.filter((g) => g !== id);
       if (!u) continue;
       u.inside = undefined;
-      const ex = b.rally ? b.rally.x : cx, ey = b.rally ? b.rally.y + 0 : cy + s;
+      let ex = b.rally ? b.rally.x : cx, ey = b.rally ? b.rally.y + 0 : cy + s;
+      if (buildingDef(b.t).wall) {
+        // archers come down on the home side of the wall (towards the owner's town centre)
+        const tc = [...this.buildings.values()].find((t) => t.o === b.o && t.t === 'town_center');
+        const [hx, hy] = tc ? this.bcenter(tc) : [cx, cy + s];
+        const L = Math.hypot(hx - cx, hy - cy) || 1;
+        ex = cx + ((hx - cx) / L) * 4; ey = cy + ((hy - cy) / L) * 4;
+      }
       const f = nearestFree(this.grid, cx + (ex - cx) * 0.3, cy + (ey - cy) * 0.3, false, 10, this.alliedFn(u.o)) ?? [cx, cy + s / 2 + 0.5];
       u.x = f[0] + (this.rnd() - 0.5) * 0.3; u.y = f[1] + (this.rnd() - 0.5) * 0.3;
       u.px = u.x; u.py = u.y;
@@ -2680,7 +2699,10 @@ export class Game {
     if (d.gate) {
       const occ = this.grid.occ[y * this.grid.size + x];
       const ob = occ ? this.buildings.get(occ) : undefined;
-      if (ob) { this.buildings.delete(ob.id); this.occupy(ob, false); }
+      if (ob) {
+        if (ob.gar.length) this.ungarrison(ob); // archers on that wall segment step down first
+        this.buildings.delete(ob.id); this.occupy(ob, false);
+      }
     }
     pay(p, cost);
     const b = this.addBuilding(t, o, x, y, false);

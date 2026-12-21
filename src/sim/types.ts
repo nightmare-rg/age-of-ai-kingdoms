@@ -77,8 +77,6 @@ export interface Unit {
   py: number;
   /** Game time of the last attack swing (render). */
   swing?: number;
-  /** Enemy an archer on a wall was told to shoot (otherwise it picks the nearest). */
-  wtgt?: number;
   /** Task to resume after the town bell. */
   bell?: Task | null;
   /** Formation slot offset for group moves. */
