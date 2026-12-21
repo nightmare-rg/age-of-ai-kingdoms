@@ -93,6 +93,12 @@ export function runGallery(which: string) {
     const s = BUILDINGS[t].size;
     for (let age = 1; age <= 5; age++) put(`b:${t}:${age}`, 0, (5 - age) * (s + 1.6), 0);
   }
+  if (which.startsWith('styles:')) {
+    // one building type in the four regional styles (western, Nordic, Oriental, East Asian) for one age
+    const [, t, a] = which.split(':') as [string, keyof typeof BUILDINGS, string];
+    const s = BUILDINGS[t].size;
+    (['w', 'n', 'o', 'e'] as const).forEach((r, i) => put(`b:${t}:${a}:0:${r}`, 0, (3 - i) * (s + 1.6), 0));
+  }
   if (which === 'renaissance') {
     // showcase of the fifth age: buildings in a row, then the new war machines
     let bx = 0;

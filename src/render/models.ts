@@ -7,7 +7,7 @@ import { buildRigged } from './people';
 import { setHDLod } from './people-hd';
 import type { Rig } from './rig';
 import { realisticTree, realisticDeco, realisticDeposit, detailBuilding, detailShip, detailSiege } from './realism-models';
-import { hdBuilding, renovation } from './buildings-hd';
+import { hdBuilding, renovation, type Region } from './buildings-hd';
 
 export interface ModelGeo {
   base: THREE.BufferGeometry;
@@ -263,6 +263,58 @@ const STYLES: Style[] = [
   { wall: '#f2dfb4', wall2: '#d8c39a', roof: '#b5532e', roof2: '#8f3f22', trim: '#c9a13b', base: '#b9ad98', win: '#26344a' },
 ];
 
+/** Regional style of the civilisation being drawn (see CIV_STYLE): w western, n Nordic, o Oriental, e East Asian. */
+let R: Region = 'w';
+function regionStyle(tier: number): Style {
+  const st = STYLES[tier];
+  if (R === 'n') return tier <= 2 ? { ...st, wall: '#6a4e36', wall2: '#4a3626', roof: '#7a8a46', roof2: '#5f6e36', trim: '#8a2f22' }
+    : { ...st, wall: '#5b4532', wall2: '#8c8478', roof: '#3c4650', roof2: '#6fae94', trim: '#8a2f22' };
+  if (R === 'o') return { ...st, wall: '#e6d0a8', wall2: tier <= 2 ? '#c9a87a' : '#d8c296', roof: '#3a8fb0', roof2: '#2f7896', trim: '#2f8fa0' };
+  if (R === 'e') return { ...st, wall: '#efe7d6', wall2: tier <= 2 ? '#7a5a3c' : '#8a8a86', roof: tier <= 1 ? st.roof : '#4a5056', roof2: '#3a3f44', trim: '#9c2e22' };
+  return st;
+}
+
+/** Tower cap in the regional style: cone, tall Nordic spire, onion dome or stacked pagoda eaves. Bottom at y. */
+function cap(mb: MB, r: number, h: number, st: Style, x: number, y: number, z: number, seg = 8) {
+  if (R === 'o') {
+    mb.cylB(r * 0.75, r * 0.8, r * 0.25, 10, st.wall, x, y, z);
+    mb.ball(r * 0.62, st.roof, x, y + r * 0.75, z, { surface: 'skin' }, 1.15);
+    mb.coneB(r * 0.25, r * 0.45, 8, st.roof, x, y + r * 1.35, z, { surface: 'skin' });
+    mb.ball(0.035, C.gold, x, y + r * 1.85, z);
+    return;
+  }
+  if (R === 'e') {
+    for (let i = 0; i < 3; i++) {
+      const k = 1 - i * 0.25, yy = y + i * h * 0.32;
+      mb.pyramid(r * 1.9 * k, r * 1.9 * k, h * 0.2, st.roof, x, yy, z);
+      if (i < 2) mb.cylB(r * 0.6 * k, r * 0.6 * k, h * 0.12, 8, st.trim, x, yy + h * 0.2, z, { surface: 'wood' });
+    }
+    mb.cylB(0.012, 0.02, h * 0.35, 5, C.gold, x, y + h * 0.84, z);
+    return;
+  }
+  if (R === 'n') { mb.coneB(r, h * 1.6, seg, st.roof2, x, y, z, { surface: 'skin' }); mb.ball(0.035, C.gold, x, y + h * 1.6, z); return; }
+  mb.coneB(r, h, seg, st.roof, x, y, z);
+}
+
+/** Gable roof in the regional style: steep Nordic gable, flat Oriental terrace, low East Asian hip with wide eaves. */
+function groof(mb: MB, w: number, d: number, h: number, st: Style, x: number, y: number, z: number) {
+  if (R === 'o') {
+    mb.boxB(w - 0.1, 0.06, d - 0.1, st.wall, x, y, z);
+    crenels(mb, w - 0.1, d - 0.1, y + 0.06, st.wall, 0.07);
+    if (w * d > 1.2) { mb.cylB(Math.min(w, d) * 0.22, Math.min(w, d) * 0.22, 0.08, 12, st.wall, x, y + 0.06, z); mb.ball(Math.min(w, d) * 0.22, st.roof, x, y + 0.14, z, { surface: 'skin' }, 1.1); }
+    return;
+  }
+  if (R === 'e') {
+    mb.box(w - 0.12, 0.05, d - 0.12, st.trim, x, y + 0.02, z, { surface: 'wood' });
+    mb.boxB(w + 0.2, 0.04, d + 0.2, st.roof, x, y + 0.04, z);
+    mb.pyramid(w * 0.95, d * 0.95, h * 0.8, st.roof, x, y + 0.08, z);
+    const ridge = Math.abs(w - d) * 0.45;
+    if (w > d && ridge > 0.05) mb.gable(ridge * 2, d * 0.6, h * 0.8, st.roof, x, y + 0.08, z);
+    return;
+  }
+  mb.gable(w, d, R === 'n' ? h * 1.45 : h, st.roof, x, y, z);
+}
+
 function plinth(mb: MB, w: number, d: number, st: Style, h = 0.12) {
   // deep footing so buildings on slopes show a stone foundation downhill instead of floating
   mb.box(w, h + 1.7, d, st.base, 0, h / 2 - 0.85, 0);
@@ -306,8 +358,8 @@ function house(mb: MB, w: number, d: number, h: number, st: Style, tier: number,
   if (tier === 2) timber(mb, w, h, d, 0, st);
   if (tier >= 3) mb.boxB(w + 0.04, h * 0.35, d + 0.04, st.wall2, 0, 0, 0);
   if (tier === 1) for (let i = 0; i < 4; i++) mb.box(w + 0.01, 0.02, d + 0.01, st.wall2, 0, h * (0.2 + i * 0.22), 0);
-  mb.gable(w + 0.18, d + 0.18, roofH, st.roof, 0, h, 0);
-  mb.box(w + 0.2, 0.04, 0.06, st.roof2, 0, h + roofH - 0.01, 0);
+  groof(mb, w + 0.18, d + 0.18, roofH, st, 0, h, 0);
+  if (R === 'w' || R === 'n') mb.box(w + 0.2, 0.04, 0.06, st.roof2, 0, h + roofH * (R === 'n' ? 1.45 : 1) - 0.01, 0);
   mb.box(0.03, 0.26, 0.16, st.win, w / 2 + 0.005, 0.13, 0);
   if (mb.realistic) {
     for (const side of [-1, 1]) mb.boxB(0.05, 0.28, 0.023, st.trim, w / 2 + 0.027, 0, side * 0.09, { surface: 'wood' });
@@ -348,8 +400,8 @@ function tower(mb: MB, r: number, h: number, st: Style, tier: number, x = 0, z =
   const seg = 8;
   mb.cylB(r, r * 1.08, h, seg, tier >= 3 ? st.wall2 : st.wall, x, 0, z);
   if (roof) {
-    mb.coneB(r * 1.35, r * 2.2, seg, st.roof, x, h, z);
-    mb.ball(0.04, C.gold, x, h + r * 2.2, z);
+    cap(mb, r * 1.35, r * 2.2, st, x, h, z, seg);
+    if (R === 'w') mb.ball(0.04, C.gold, x, h + r * 2.2, z);
   } else {
     mb.cylB(r * 1.12, r * 1.12, 0.1, seg, st.wall2, x, h, z);
     for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; mb.boxB(0.1, 0.12, 0.1, st.wall2, x + Math.cos(a) * r, h + 0.1, z + Math.sin(a) * r); }
@@ -357,9 +409,14 @@ function tower(mb: MB, r: number, h: number, st: Style, tier: number, x = 0, z =
   mb.box(0.03, 0.16, 0.08, st.win, x + r + 0.01, h * 0.7, z);
 }
 
-function buildBuilding(mb: MB, t: string, tier: number, variant = 0) {
-  if (mb.realistic && hdBuilding(mb, t, tier, variant)) return;
-  const st = STYLES[tier];
+function buildBuilding(mb: MB, t: string, tier: number, variant = 0, reg: Region = 'w') {
+  if (mb.realistic && hdBuilding(mb, t, tier, variant, reg)) return;
+  R = reg;
+  try { buildBuildingIn(mb, t, tier); } finally { R = 'w'; }
+}
+
+function buildBuildingIn(mb: MB, t: string, tier: number) {
+  const st = regionStyle(tier);
   const stone = tier >= 3;
   if (mb.realistic) {
     mb.surfaces.set(st.wall, tier === 1 ? 'wood' : tier >= 5 ? 'stone' : 'plaster');
@@ -369,6 +426,10 @@ function buildBuilding(mb: MB, t: string, tier: number, variant = 0) {
     mb.surfaces.set(st.base, 'stone');
     mb.surfaces.set(st.trim, tier <= 2 ? 'wood' : 'stone');
     mb.surfaces.set(st.win, 'cloth');
+    if (R === 'o') { mb.surfaces.set(st.roof, 'skin'); mb.surfaces.set(st.roof2, 'skin'); mb.surfaces.set(st.wall, 'plaster'); }
+    if (R === 'e') mb.surfaces.set(st.wall, 'skin');
+    if (R === 'n' && tier >= 3) mb.surfaces.set(st.roof2, 'skin');
+    if (R === 'n' && tier <= 2) mb.surfaces.set(st.roof, 'thatch');
   }
   switch (t) {
     case 'town_center': {
@@ -379,14 +440,14 @@ function buildBuilding(mb: MB, t: string, tier: number, variant = 0) {
       mb.boxB(2.5, 1.1, 2.5, st.wall, 0, 0, 0);
       if (tier === 2) timber(mb, 2.5, 1.1, 2.5, 0, st);
       if (stone) { mb.boxB(2.56, 0.4, 2.56, st.wall2, 0, 0, 0); crenels(mb, 2.5, 2.5, 1.1, st.wall2, 0.14); }
-      mb.pyramid(stone ? 2.2 : 2.9, stone ? 2.2 : 2.9, 0.9, st.roof, 0, 1.1, 0);
+      if (R === 'w') mb.pyramid(stone ? 2.2 : 2.9, stone ? 2.2 : 2.9, 0.9, st.roof, 0, 1.1, 0); else groof(mb, 2.6, 2.6, 0.9, st, 0, 1.1, 0);
       // central tower
       mb.boxB(1.0, 2.1, 1.0, stone ? st.wall2 : st.wall, 0, 1.0, 0);
       if (tier === 2) timber(mb, 1.0, 1.0, 1.0, 2.1, st);
       mb.box(0.04, 0.3, 0.3, st.win, 0.51, 2.7, 0);
       mb.box(0.3, 0.3, 0.04, st.win, 0, 2.7, 0.51);
       mb.cylB(0.1, 0.12, 0.18, 6, C.gold, 0, 2.6, 0);
-      mb.pyramid(1.4, 1.4, 0.8, st.roof2, 0, 3.1, 0);
+      if (R === 'w') mb.pyramid(1.4, 1.4, 0.8, st.roof2, 0, 3.1, 0); else cap(mb, 0.7, 0.8, st, 0, 3.1, 0);
       banner(mb, 0, 3.85, 0, 0.6, 0.35);
       // door & windows
       mb.boxB(0.04, 0.55, 0.45, st.trim, 1.26, 0, 0);
@@ -396,7 +457,7 @@ function buildBuilding(mb: MB, t: string, tier: number, variant = 0) {
       // corner annexes
       for (const [x, z] of [[1.45, 1.45], [-1.45, 1.45], [1.45, -1.45], [-1.45, -1.45]]) {
         if (stone) tower(mb, 0.36, 1.5, st, tier, x, z, tier >= 4);
-        else { mb.boxB(0.7, 0.7, 0.7, st.wall, x, 0.14, z); mb.pyramid(0.95, 0.95, 0.5, st.roof, x, 0.84, z); }
+        else { mb.boxB(0.7, 0.7, 0.7, st.wall, x, 0.14, z); groof(mb, 0.9, 0.9, 0.5, st, x, 0.84, z); }
       }
       banner(mb, 1.9, 0.14, 1.2, 0.9, 0.3);
       banner(mb, 1.9, 0.14, -1.2, 0.9, 0.3);
@@ -607,7 +668,7 @@ function buildBuilding(mb: MB, t: string, tier: number, variant = 0) {
     case 'siege_workshop': {
       plinth(mb, 2.85, 2.85, st, 0.1);
       for (const [x, z] of [[1.2, 1.2], [-1.2, 1.2], [1.2, -1.2], [-1.2, -1.2], [0, 1.2], [0, -1.2]]) mb.boxB(0.12, 1.1, 0.12, C.dwood, x, 0.1, z);
-      mb.gable(2.7, 2.7, 0.7, st.roof, 0, 1.2, 0);
+      groof(mb, 2.7, 2.7, 0.7, st, 0, 1.2, 0);
       mb.boxB(2.5, 0.6, 0.05, st.wall, 0, 0.1, -1.2);
       wheelsAt(mb, 0.3, 0.3, 0.25);
       mb.box(1.0, 0.06, 0.06, C.wood, 0.0, 0.7, 0.3, { rz: 0.4 });
@@ -623,13 +684,25 @@ function buildBuilding(mb: MB, t: string, tier: number, variant = 0) {
       for (const [x, z] of [[1.5, 1.5], [-1.5, 1.5], [1.5, -1.5], [-1.5, -1.5]]) {
         mb.cylB(0.5, 0.55, 2.0, 8, st.wall2, x, 0.15, z);
         mb.cylB(0.56, 0.56, 0.12, 8, st.base, x, 2.15, z);
-        mb.coneB(0.62, 0.9, 8, st.roof, x, 2.27, z);
+        cap(mb, 0.62, 0.9, st, x, 2.27, z);
         mb.box(0.25, 0.18, 0.02, C.team, x + 0.3, 2.5, z, { team: true, ry: Math.PI / 2 });
       }
       mb.boxB(1.5, 2.6, 1.5, st.wall, 0, 0.15, 0);
       crenels(mb, 1.5, 1.5, 2.75, st.wall, 0.14);
-      mb.pyramid(1.3, 1.3, 0.9, st.roof2, 0, 2.75, 0);
-      banner(mb, 0, 3.6, 0, 0.8, 0.5);
+      if (R === 'e') {
+        // tenshu: stacked keep storeys under wide eaves
+        for (let i = 0; i < 3; i++) { const k = 1 - i * 0.22; mb.pyramid(2.0 * k, 2.0 * k, 0.35, st.roof, 0, 2.75 + i * 0.55, 0); mb.boxB(1.1 * k, 0.3, 1.1 * k, st.wall, 0, 2.95 + i * 0.55, 0); }
+        mb.pyramid(1.0, 1.0, 0.45, st.roof, 0, 4.4, 0);
+        banner(mb, 0, 4.8, 0, 0.6, 0.4);
+      } else if (R === 'o') {
+        mb.cylB(0.55, 0.55, 0.25, 12, st.wall, 0, 2.75, 0);
+        mb.ball(0.6, st.roof, 0, 3.0, 0, { surface: 'skin' }, 1.15);
+        mb.coneB(0.2, 0.4, 8, st.roof, 0, 3.6, 0, { surface: 'skin' });
+        banner(mb, 0, 4.0, 0, 0.6, 0.4);
+      } else {
+        mb.pyramid(1.3, 1.3, R === 'n' ? 1.6 : 0.9, R === 'n' ? st.roof2 : st.roof2, 0, 2.75, 0, R === 'n' ? { surface: 'skin' } : {});
+        banner(mb, 0, R === 'n' ? 4.3 : 3.6, 0, 0.8, 0.5);
+      }
       mb.boxB(0.06, 0.8, 0.7, '#3a2a1c', 1.51, 0.15, 0);
       mb.box(0.08, 0.8, 0.9, st.base, 1.52, 1.0, 0);
       mb.box(0.05, 0.9, 0.5, C.team, 1.53, 1.0, 0.9, { team: true });
@@ -642,11 +715,52 @@ function buildBuilding(mb: MB, t: string, tier: number, variant = 0) {
       mb.boxB(3.6, 1.2, 3.6, '#ece4d0', 0, 0.7, 0);
       for (let i = 0; i < 6; i++) { mb.cylB(0.09, 0.09, 1.2, 6, C.white, 1.85, 0.7, -1.5 + i * 0.6); mb.cylB(0.09, 0.09, 1.2, 6, C.white, -1.5 + i * 0.6, 0.7, 1.85); }
       mb.boxB(2.6, 0.9, 2.6, '#e0d6bf', 0, 1.9, 0);
-      mb.ball(1.15, C.gold, 0, 2.8, 0, {}, 0.95, 1);
-      mb.cylB(0.05, 0.05, 0.6, 5, C.gold, 0, 3.8, 0);
-      for (const [x, z] of [[2.0, 2.0], [-2.0, 2.0], [2.0, -2.0], [-2.0, -2.0]]) {
-        mb.cylB(0.22, 0.26, 3.2, 8, '#ece4d0', x, 0.2, z);
-        mb.coneB(0.3, 0.8, 8, C.gold, x, 3.4, z);
+      if (R === 'o') {
+        // great mosque: blue tiled dome and four slender minarets
+        mb.cylB(1.1, 1.1, 0.35, 16, '#e0d6bf', 0, 2.8, 0);
+        mb.ball(1.02, st.roof, 0, 3.15, 0, { surface: 'skin' }, 1.15, 1);
+        mb.coneB(0.22, 0.45, 8, st.roof, 0, 4.2, 0, { surface: 'skin' });
+        mb.cylB(0.03, 0.03, 0.4, 5, C.gold, 0, 4.8, 0);
+        for (const [x, z] of [[2.0, 2.0], [-2.0, 2.0], [2.0, -2.0], [-2.0, -2.0]]) {
+          mb.cylB(0.16, 0.2, 4.0, 12, '#ece4d0', x, 0.2, z);
+          for (const y of [2.6, 3.6]) mb.cylB(0.28, 0.24, 0.08, 12, st.trim, x, y, z);
+          cap(mb, 0.2, 0.4, st, x, 4.2, z);
+        }
+      } else if (R === 'e') {
+        // five-storey pagoda over the hall
+        for (let i = 0; i < 5; i++) {
+          const k = 1 - i * 0.14, y = 2.8 + i * 0.55;
+          mb.boxB(1.6 * k, 0.32, 1.6 * k, '#efe7d6', 0, y, 0);
+          for (const [x, z] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) mb.boxB(0.06, 0.32, 0.06, st.trim, x * 0.8 * k, y, z * 0.8 * k, { surface: 'wood' });
+          mb.pyramid(2.6 * k, 2.6 * k, 0.26, st.roof, 0, y + 0.32, 0);
+        }
+        mb.cylB(0.04, 0.06, 1.0, 6, C.gold, 0, 5.5, 0);
+        for (const [x, z] of [[2.0, 2.0], [-2.0, 2.0], [2.0, -2.0], [-2.0, -2.0]]) {
+          mb.boxB(0.5, 1.6, 0.5, st.trim, x, 0.2, z, { surface: 'wood' });
+          cap(mb, 0.3, 1.2, st, x, 1.8, z);
+        }
+      } else if (R === 'n') {
+        // stave church: stacked steep roofs, dragon-headed gables, tall spire
+        for (let i = 0; i < 3; i++) {
+          const k = 1 - i * 0.28, y = 2.8 + i * 0.75;
+          mb.boxB(2.2 * k, 0.45, 2.2 * k, '#4a3626', 0, y, 0, { surface: 'wood' });
+          mb.gable(2.5 * k, 2.5 * k, 0.6, st.roof2, 0, y + 0.45, 0, { surface: 'skin' });
+          mb.gable(2.5 * k, 2.5 * k, 0.6, st.roof2, 0, y + 0.45, 0, { ry: Math.PI / 2, surface: 'skin' });
+          for (const s of [-1, 1]) mb.box(0.05, 0.3, 0.05, '#2e2620', s * 1.25 * k, y + 1.05, 0, { rz: -s * 0.5, surface: 'wood' });
+        }
+        mb.coneB(0.35, 1.6, 8, st.roof2, 0, 4.9, 0, { surface: 'skin' });
+        mb.ball(0.06, C.gold, 0, 6.5, 0);
+        for (const [x, z] of [[2.0, 2.0], [-2.0, 2.0], [2.0, -2.0], [-2.0, -2.0]]) {
+          mb.cylB(0.22, 0.26, 2.6, 8, '#8c8478', x, 0.2, z, { surface: 'stone' });
+          cap(mb, 0.3, 0.8, st, x, 2.8, z);
+        }
+      } else {
+        mb.ball(1.15, C.gold, 0, 2.8, 0, {}, 0.95, 1);
+        mb.cylB(0.05, 0.05, 0.6, 5, C.gold, 0, 3.8, 0);
+        for (const [x, z] of [[2.0, 2.0], [-2.0, 2.0], [2.0, -2.0], [-2.0, -2.0]]) {
+          mb.cylB(0.22, 0.26, 3.2, 8, '#ece4d0', x, 0.2, z);
+          mb.coneB(0.3, 0.8, 8, C.gold, x, 3.4, z);
+        }
       }
       mb.box(0.06, 1.0, 1.2, C.team, 1.82, 1.3, 0, { team: true });
       mb.box(1.2, 1.0, 0.06, C.team, 0, 1.3, 1.82, { team: true });
@@ -661,14 +775,14 @@ function buildBuilding(mb: MB, t: string, tier: number, variant = 0) {
         mb.boxB(0.85, 0.3, 0.04, C.plank, 0, 2.08, 0.41);
         mb.boxB(0.85, 0.3, 0.04, C.plank, 0, 2.08, -0.41);
         mb.boxB(0.04, 0.3, 0.85, C.plank, 0.41, 2.08, 0);
-        mb.pyramid(0.95, 0.95, 0.45, st.roof, 0, 2.4, 0);
+        if (R === 'w') mb.pyramid(0.95, 0.95, 0.45, st.roof, 0, 2.4, 0); else cap(mb, 0.5, 0.45, st, 0, 2.4, 0, 4);
         banner(mb, 0, 2.85, 0, 0.4, 0.22);
       } else {
         const h = tier >= 4 ? 2.9 : 2.5;
         mb.cylB(0.38, 0.44, h, 8, st.wall2, 0, 0.06, 0);
         mb.cylB(0.46, 0.46, 0.1, 8, st.base, 0, h, 0);
         for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; mb.boxB(0.1, 0.14, 0.1, st.wall2, Math.cos(a) * 0.4, h + 0.1, Math.sin(a) * 0.4); }
-        mb.coneB(0.45, 0.7, 8, st.roof, 0, h + 0.24, 0);
+        cap(mb, 0.45, 0.7, st, 0, h + 0.24, 0);
         mb.box(0.03, 0.2, 0.08, st.win, 0.43, h * 0.65, 0);
         banner(mb, 0, h + 0.9, 0, 0.35, 0.22);
       }
@@ -696,7 +810,11 @@ function buildBuilding(mb: MB, t: string, tier: number, variant = 0) {
       const sc = tier <= 2 ? '#9d968a' : st.wall2;
       mb.boxB(1.0, 1.0, 1.0, sc, 0, -0.2, 0, { surface: 'stone' });
       mb.boxB(1.04, 0.15, 1.04, st.base, 0, -0.2, 0);
-      for (const [x, z] of [[-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3], [0.3, 0.3]]) mb.boxB(0.22, 0.2, 0.22, sc, x, 0.8, z, { surface: 'stone' });
+      if (R === 'e') { mb.gable(1.1, 1.1, 0.22, st.roof, 0, 0.8, 0); mb.gable(1.1, 1.1, 0.22, st.roof, 0, 0.8, 0, { ry: Math.PI / 2 }); }
+      else for (const [x, z] of [[-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3], [0.3, 0.3]]) {
+        mb.boxB(0.22, 0.2, 0.22, sc, x, 0.8, z, { surface: 'stone' });
+        if (R === 'o') mb.coneB(0.12, 0.14, 4, sc, x, 1.0, z, { surface: 'stone', ry: Math.PI / 4 });
+      }
       break;
     }
     case 'gate': {
@@ -706,6 +824,9 @@ function buildBuilding(mb: MB, t: string, tier: number, variant = 0) {
         crenels(mb, 1.0, 0.32, 1.2, sc, 0.12);
       }
       mb.boxB(1.0, 0.35, 1.0, sc, 0, 0.85, 0, { surface: 'stone' });
+      if (R === 'e') { mb.box(1.02, 0.06, 1.02, st.trim, 0, 1.22, 0, { surface: 'wood' }); mb.pyramid(1.2, 1.2, 0.3, st.roof, 0, 1.25, 0); }
+      if (R === 'o') mb.ball(0.32, st.roof, 0, 1.2, 0, { surface: 'skin' }, 1.2);
+      if (R === 'n') cap(mb, 0.36, 0.45, st, 0, 1.2, 0, 4);
       mb.box(1.02, 0.25, 0.4, C.team, 0, 0.75, 0, { team: true });
       mb.boxB(0.06, 0.8, 0.36, '#3a2a1c', 0.3, -0.05, 0);
       break;
@@ -925,7 +1046,7 @@ function buildModel(mb: MB, key: string) {
   const parts = key.split(':');
   switch (parts[0]) {
     case 'u': buildUnit(mb, parts[1], parts[2] ?? 'idle', parts[3] ?? ''); break;
-    case 'b': buildBuilding(mb, parts[1], +(parts[2] ?? 1), +(parts[3] ?? 0)); break;
+    case 'b': buildBuilding(mb, parts[1], +(parts[2] ?? 1), +(parts[3] ?? 0), (parts[4] ?? 'w') as Region); break;
     case 'found': foundation(mb, +parts[1]); break;
     case 'scaffold': scaffold(mb, +parts[1], +parts[2]); break;
     case 'renov': renovation(mb, parts[1] ?? 'main'); break;

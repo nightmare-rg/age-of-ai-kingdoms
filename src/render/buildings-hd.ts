@@ -14,7 +14,26 @@ const K = {
 };
 
 interface Tier { wall: Col; wallS: Surface; roof: Col; roofS: Surface; frame: boolean; stone: boolean; logs: boolean; trim: Col }
+/** Regional building style of the civilisation being drawn: w western Europe, n Nordic, o Oriental, e East Asian. */
+export type Region = 'w' | 'n' | 'o' | 'e';
+let REG: Region = 'w';
+
 function tierStyle(t: number): Tier {
+  if (REG === 'n') {
+    if (t <= 1) return { wall: K.log, wallS: 'wood', roof: '#7a8a46', roofS: 'thatch', frame: false, stone: false, logs: true, trim: '#8a2f22' };
+    if (t <= 2) return { wall: '#5b4532', wallS: 'wood', roof: '#7a8a46', roofS: 'thatch', frame: false, stone: false, logs: false, trim: '#8a2f22' };
+    if (t <= 3) return { wall: '#4f3b2a', wallS: 'wood', roof: '#5a4636', roofS: 'slate', frame: false, stone: true, logs: false, trim: '#8a2f22' };
+    return { wall: '#5b4532', wallS: 'wood', roof: '#3c4650', roofS: 'slate', frame: false, stone: true, logs: false, trim: K.gold };
+  }
+  if (REG === 'o') {
+    if (t <= 1) return { wall: '#c9a87a', wallS: 'plaster', roof: '#c9a87a', roofS: 'plaster', frame: false, stone: false, logs: false, trim: '#8a6a46' };
+    return { wall: '#e6d0a8', wallS: 'plaster', roof: '#e6d0a8', roofS: 'plaster', frame: false, stone: t >= 3, logs: false, trim: t >= 3 ? '#2f8fa0' : '#8a6a46' };
+  }
+  if (REG === 'e') {
+    if (t <= 1) return { wall: '#d9cdb4', wallS: 'plaster', roof: K.thatch, roofS: 'thatch', frame: false, stone: false, logs: false, trim: '#5a3a24' };
+    if (t === 2) return { wall: '#ece4d4', wallS: 'plaster', roof: '#5a4a3c', roofS: 'tile', frame: false, stone: false, logs: false, trim: '#8e2a1e' };
+    return { wall: '#ece4d4', wallS: 'plaster', roof: '#50565c', roofS: 'tile', frame: false, stone: true, logs: false, trim: t >= 4 ? K.gold : '#8e2a1e' };
+  }
   if (t <= 1) return { wall: K.log, wallS: 'wood', roof: K.thatch, roofS: 'thatch', frame: false, stone: false, logs: true, trim: K.timber };
   if (t === 2) return { wall: K.plaster, wallS: 'plaster', roof: K.shingle, roofS: 'tile', frame: true, stone: false, logs: false, trim: K.timber };
   if (t === 3) return { wall: K.plaster, wallS: 'plaster', roof: K.tile, roofS: 'tile', frame: true, stone: true, logs: false, trim: K.timber };
@@ -81,6 +100,24 @@ function walls(mb: MB, st: Tier, w: number, d: number, h: number, x = 0, z = 0, 
     if (h > sb + 0.05) frame(mb, w, d, h - sb, x, z, y0 + sb);
   } else if (st.frame) {
     frame(mb, w, d, h, x, z, y0);
+  } else if (REG === 'e') {
+    // lacquered posts and a dark tie beam
+    if (stoneBase) boxB(mb, w + 0.04, Math.min(h, 0.16), d + 0.04, K.dstone, x, y0, z, { surface: 'stone' });
+    for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) cylB(mb, 0.03, 0.03, h, 8, '#8e2a1e', x + sx * w / 2, y0, z + sz * d / 2, { surface: 'wood' });
+    for (const s of [-1, 1]) {
+      for (let i = 1; i < Math.round(w / 0.45); i++) cylB(mb, 0.024, 0.024, h, 8, '#8e2a1e', x - w / 2 + i * w / Math.round(w / 0.45), y0, z + s * (d / 2 + 0.01), { surface: 'wood' });
+      for (let i = 1; i < Math.round(d / 0.45); i++) cylB(mb, 0.024, 0.024, h, 8, '#8e2a1e', x + s * (w / 2 + 0.01), y0, z - d / 2 + i * d / Math.round(d / 0.45), { surface: 'wood' });
+    }
+    box(mb, w + 0.05, 0.05, d + 0.05, '#2e2420', x, y0 + h - 0.03, z, { surface: 'wood' });
+  } else if (REG === 'o') {
+    // smooth mud plaster with a tiled frieze and a parapet line
+    if (stoneBase) boxB(mb, w + 0.03, Math.min(h, 0.2), d + 0.03, '#cbb08a', x, y0, z, { surface: 'stone' });
+    box(mb, w + 0.02, 0.05, d + 0.02, st.trim, x, y0 + h - 0.06, z, { surface: st.trim === '#2f8fa0' ? 'skin' : 'wood' });
+  } else if (REG === 'n') {
+    // tarred boards with dark corner posts and red-painted trim
+    for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) boxB(mb, 0.06, h, 0.06, '#2e2620', x + sx * w / 2, y0, z + sz * d / 2, { surface: 'wood' });
+    box(mb, w + 0.04, 0.04, d + 0.04, st.trim, x, y0 + h - 0.02, z, { surface: 'wood' });
+    if (stoneBase) boxB(mb, w + 0.03, Math.min(h, 0.3), d + 0.03, K.dstone, x, y0, z, { surface: 'stone' });
   } else {
     quoins(mb, w, d, h, x, z, y0);
     box(mb, w + 0.05, 0.04, d + 0.05, K.quoin, x, y0 + h * 0.55, z, { surface: 'stone' });
@@ -125,6 +162,78 @@ function quoins(mb: MB, w: number, d: number, h: number, x: number, z: number, y
 
 /** Gable roof with thickness, overhangs, gable-end infill and a ridge cap. axis = ridge direction. */
 function roof(mb: MB, st: Tier, w: number, d: number, h: number, x: number, z: number, y0: number, axis: 'x' | 'z' = 'x', ov = 0.09, endWall: Col | null = null) {
+  if (REG === 'o') { flatRoof(mb, st, w, d, x, z, y0); return; }
+  if (REG === 'e' && !st.logs) { asianRoof(mb, st, w, d, h * 0.85, x, z, y0, axis, ov + 0.08); return; }
+  if (REG === 'n') { nordicRoof(mb, st, w, d, h * 1.3, x, z, y0, axis, ov, endWall); return; }
+  gableRoof(mb, st, w, d, h, x, z, y0, axis, ov, endWall);
+}
+
+/** Flat terrace roof with a crenellated parapet; bigger roofs carry a small tiled dome. */
+function flatRoof(mb: MB, st: Tier, w: number, d: number, x: number, z: number, y0: number) {
+  boxB(mb, w + 0.04, 0.06, d + 0.04, st.wall, x, y0, z, { surface: 'plaster' });
+  for (const [L, D, ax] of [[w, d, 'x'], [d, w, 'z']] as const) {
+    const n = Math.max(2, Math.round(L / 0.16));
+    for (const s of [-1, 1]) for (let i = 0; i < n; i++) {
+      const u = -L / 2 + (i + 0.5) * L / n;
+      if (ax === 'x') boxB(mb, L / n * 0.6, 0.08, 0.05, st.wall, x + u, y0 + 0.06, z + s * (D / 2), { surface: 'plaster' });
+      else boxB(mb, 0.05, 0.08, L / n * 0.6, st.wall, x + s * (D / 2), y0 + 0.06, z + u, { surface: 'plaster' });
+    }
+  }
+  if (w * d > 1.4) {
+    const r = Math.min(w, d) * 0.28;
+    cylB(mb, r, r, 0.12, 16, st.wall, x, y0 + 0.06, z, { surface: 'plaster' });
+    mb.add(HEMI, '#3a8fb0', x, y0 + 0.18, z, { surface: 'skin' }, r, r * 1.15, r);
+    cylB(mb, 0.01, 0.02, r * 0.5, 6, K.gold, x, y0 + 0.18 + r * 1.1, z, { surface: 'gold' });
+  }
+}
+
+/** Hipped tile roof with upswept eaves, red bracket beam and ridge ornaments. */
+function asianRoof(mb: MB, st: Tier, w: number, d: number, h: number, x: number, z: number, y0: number, axis: 'x' | 'z' = 'x', ov = 0.16) {
+  const W = w + ov * 2, D = d + ov * 2;
+  box(mb, w + 0.06, 0.06, d + 0.06, '#8e2a1e', x, y0 + 0.02, z, { surface: 'wood' });
+  hipShape(mb, W * 0.92, D * 0.92, h, x, z, y0 + 0.05, st.roof, st.roofS, axis);
+  // upswept eave skirt
+  for (const s of [-1, 1]) {
+    box(mb, W, 0.03, 0.2, st.roof, x, y0 + 0.07, z + s * (D / 2 - 0.08), { rx: s * -0.35, surface: st.roofS });
+    box(mb, 0.2, 0.03, D, st.roof, x + s * (W / 2 - 0.08), y0 + 0.07, z, { rz: s * 0.35, surface: st.roofS });
+  }
+  for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) box(mb, 0.18, 0.03, 0.05, st.roof, x + sx * (W / 2 + 0.02), y0 + 0.13, z + sz * (D / 2 + 0.02), { ry: -Math.atan2(sz, sx), rz: 0.55, surface: st.roofS });
+  const ridge = Math.abs(W - D) * 0.46;
+  const ry = y0 + 0.05 + h;
+  if (ridge > 0.05) {
+    if ((axis === 'x') === (W > D)) box(mb, axis === 'x' ? ridge * 2 : 0.06, 0.06, axis === 'x' ? 0.06 : ridge * 2, '#2e3236', x, ry, z, { surface: 'tile' });
+    for (const e of [-1, 1]) {
+      const ex = W > D ? x + e * ridge : x, ez = W > D ? z : z + e * ridge;
+      box(mb, 0.05, 0.1, 0.05, st.trim === K.gold ? K.gold : '#2e3236', ex, ry + 0.07, ez, { rz: e * 0.3, surface: st.trim === K.gold ? 'gold' : 'tile' });
+    }
+  } else mb.bead(0.05, st.trim === K.gold ? K.gold : '#2e3236', x, ry + 0.03, z, { surface: 'gold' });
+}
+
+function hipShape(mb: MB, w: number, d: number, h: number, x: number, z: number, y0: number, col: Col, surf: Surface, axis: 'x' | 'z') {
+  void axis;
+  mb.pyramid(w, d, h, col, x, y0, z, { surface: surf });
+  const ridge = Math.abs(w - d) * 0.5;
+  if (ridge > 0.05) {
+    if (w > d) mb.add(TRI, col, x, y0, z, { ry: Math.PI / 2, surface: surf }, ridge * 2, h, d * 0.98);
+    else mb.add(TRI, col, x, y0, z, { surface: surf }, w * 0.98, h, ridge * 2);
+  }
+}
+
+/** Steep Nordic gable with crossed barge boards ending in carved dragon heads. */
+function nordicRoof(mb: MB, st: Tier, w: number, d: number, h: number, x: number, z: number, y0: number, axis: 'x' | 'z', ov: number, endWall: Col | null) {
+  gableRoof(mb, st, w, d, h, x, z, y0, axis, ov, endWall ?? (st.logs ? K.log : '#4a3a2a'));
+  const L = axis === 'x' ? w : d;
+  for (const e of [-1, 1]) {
+    const ex = axis === 'x' ? x + e * (L / 2 + ov) : x, ez = axis === 'x' ? z : z + e * (L / 2 + ov);
+    for (const s of [-1, 1]) {
+      if (axis === 'x') box(mb, 0.03, 0.26, 0.04, '#2e2620', ex, y0 + h + 0.07, ez + s * 0.05, { rx: s * 0.6, surface: 'wood' });
+      else box(mb, 0.04, 0.26, 0.03, '#2e2620', ex + s * 0.05, y0 + h + 0.07, ez, { rz: -s * 0.6, surface: 'wood' });
+    }
+    mb.bead(0.03, st.trim, ex + (axis === 'x' ? e * 0.04 : 0), y0 + h + 0.19, ez + (axis === 'z' ? e * 0.04 : 0), { surface: 'wood' }, 0.8);
+  }
+}
+
+function gableRoof(mb: MB, st: Tier, w: number, d: number, h: number, x: number, z: number, y0: number, axis: 'x' | 'z' = 'x', ov = 0.09, endWall: Col | null = null) {
   const L = axis === 'x' ? w : d, D = axis === 'x' ? d : w;
   const pitch = Math.atan2(h, D / 2);
   const slope = Math.hypot(h, D / 2) + ov;
@@ -169,6 +278,7 @@ function roof(mb: MB, st: Tier, w: number, d: number, h: number, x: number, z: n
 
 /** Single-pitch lean-to roof sloping down towards +dir. */
 function shed(mb: MB, st: Tier, w: number, d: number, hHigh: number, hLow: number, x: number, z: number, y0: number, dir: 'x' | 'z') {
+  if (REG === 'o') { boxB(mb, w + 0.1, 0.04, d + 0.1, st.wall, x, y0 + hLow, z, { surface: 'plaster' }); return; }
   const D = dir === 'x' ? w : d, L = dir === 'x' ? d : w;
   const ang = Math.atan2(hHigh - hLow, D);
   const len = Math.hypot(D, hHigh - hLow) + 0.12;
@@ -191,6 +301,21 @@ function door(mb: MB, x: number, z: number, y0: number, nx: number, nz: number, 
 
 function windowW(mb: MB, x: number, y: number, z: number, nx: number, nz: number, w = 0.13, h = 0.17) {
   const o: O = { ry: nx !== 0 ? 0 : Math.PI / 2, surface: 'wood' };
+  if (REG === 'o') {
+    // pointed arch with a turquoise surround
+    box(mb, 0.03, h + 0.04, w + 0.05, '#2f8fa0', x + nx * 0.006, y, z + nz * 0.006, { ...o, surface: 'skin' });
+    box(mb, 0.03, h * 0.8, w, '#1e1a16', x + nx * 0.012, y - h * 0.1, z + nz * 0.012, { ...o, surface: 'cloth' });
+    if (nx !== 0) mb.add(TRI, '#1e1a16', x + nx * 0.012, y + h * 0.3, z, { surface: 'cloth' }, 0.03, h * 0.35, w);
+    else mb.add(TRI, '#1e1a16', x, y + h * 0.3, z + nz * 0.012, { ry: Math.PI / 2, surface: 'cloth' }, 0.03, h * 0.35, w);
+    return;
+  }
+  if (REG === 'e') {
+    // paper screen in a dark lattice
+    box(mb, 0.025, h, w * 1.3, '#efe6cf', x + nx * 0.008, y, z + nz * 0.008, { ...o, surface: 'cloth' });
+    for (const k of [-1, 0, 1]) box(mb, 0.03, h, 0.01, '#2e2420', x + nx * 0.014 + (nz ? k * w * 0.4 : 0), y, z + nz * 0.014 + (nx ? k * w * 0.4 : 0), o);
+    for (const k of [-1, 0, 1]) box(mb, 0.03, 0.01, w * 1.3, '#2e2420', x + nx * 0.014, y + k * h * 0.33, z + nz * 0.014, o);
+    return;
+  }
   box(mb, 0.025, h, w, K.glass, x + nx * 0.008, y, z + nz * 0.008, { ...o, surface: 'cloth' });
   box(mb, 0.04, 0.025, w + 0.06, K.timber, x + nx * 0.018, y + h / 2 + 0.012, z + nz * 0.018, o);
   box(mb, 0.06, 0.022, w + 0.08, K.timber, x + nx * 0.025, y - h / 2 - 0.011, z + nz * 0.025, o);
@@ -262,6 +387,30 @@ function well(mb: MB, x: number, z: number, y0 = 0.1) {
   cylB(mb, 0.13, 0.13, 0.01, 14, K.water, x, y0 + 0.15, z, { surface: 'skin' });
   for (const s of [-1, 1]) boxB(mb, 0.03, 0.34, 0.03, K.timber, x, y0 + 0.16, z + s * 0.15, { surface: 'wood' });
   mb.add(TRI, K.shingle, x, y0 + 0.48, z, { ry: Math.PI / 2, surface: 'tile' }, 0.42, 0.14, 0.34);
+}
+
+/** Tower cap in the regional style: cone, steep Nordic spire, onion dome or a stacked pagoda roof. */
+function spire(mb: MB, st: Tier, r: number, h: number, seg: number, x: number, y: number, z: number, ry = 0) {
+  if (REG === 'o') {
+    const q = r * 0.72;
+    cylB(mb, r * 0.9, r, 0.05, 12, st.trim, x, y, z, { surface: 'stone' });
+    mb.add(new THREE.SphereGeometry(1, 16, 10), '#3a8fb0', x, y + q * 0.9, z, { surface: 'skin' }, q, q * 1.1, q);
+    mb.add(new THREE.ConeGeometry(q * 0.45, 1, 12), '#3a8fb0', x, y + q * 2.05, z, { surface: 'skin' }, 1, q * 0.8, 1);
+    cylB(mb, 0.008, 0.012, q * 0.6, 6, K.gold, x, y + q * 2.4, z, { surface: 'gold' });
+    return;
+  }
+  if (REG === 'e') {
+    for (let i = 0; i < 3; i++) {
+      const k = 1 - i * 0.25, yy = y + i * h * 0.38;
+      hipShape(mb, r * 2.6 * k, r * 2.6 * k, h * 0.2, x, z, yy, st.roof, st.roofS, 'x');
+      for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) box(mb, 0.12, 0.025, 0.04, st.roof, x + sx * r * 1.3 * k, yy + 0.04, z + sz * r * 1.3 * k, { ry: -Math.atan2(sz, sx), rz: 0.55, surface: st.roofS });
+      if (i < 2) cylB(mb, r * 0.7 * k, r * 0.7 * k, h * 0.18, 8, '#8e2a1e', x, yy + h * 0.18, z, { surface: 'wood' });
+    }
+    cylB(mb, 0.012, 0.02, h * 0.4, 6, K.gold, x, y + h * 0.9, z, { surface: 'gold' });
+    return;
+  }
+  const hh = REG === 'n' ? h * 1.5 : h;
+  mb.add(new THREE.ConeGeometry(r, 1, seg), REG === 'n' && st.roofS === 'slate' ? '#6fae94' : st.roof, x, y + hh / 2, z, { ry, surface: REG === 'n' && st.roofS === 'slate' ? 'skin' : st.roofS }, 1, hh, 1);
 }
 
 // ---------------------------------------------------------------- buildings
@@ -347,9 +496,9 @@ function townCenter(mb: MB, tier: number) {
         const a = i * Math.PI / 4;
         boxB(mb, 0.13, 0.12, 0.13, K.stone, tx + Math.cos(a) * 0.33, y0 + 0.5 + th, tz + Math.sin(a) * 0.33, { surface: 'stone' });
       }
-      mb.add(new THREE.ConeGeometry(0.42, 1, 4), st.roof, tx, y0 + 0.5 + th + 0.32, tz, { ry: Math.PI / 4, surface: st.roofS }, 1, 0.6, 1);
+      spire(mb, st, 0.42, 0.6, 4, tx, y0 + 0.5 + th + 0.02, tz, Math.PI / 4);
     } else {
-      mb.add(new THREE.ConeGeometry(0.55, 1, 4), st.roof, tx, y0 + 0.5 + th + 0.28, tz, { ry: Math.PI / 4, surface: st.roofS }, 1, 0.55, 1);
+      spire(mb, st, 0.55, 0.55, 4, tx, y0 + 0.5 + th + 0.005, tz, Math.PI / 4);
     }
     banner(mb, tx, y0 + 0.5 + th + (stoneT ? 0.62 : 0.55), tz, 0.55, 0.3);
     // entrance porch on the wing
@@ -363,7 +512,7 @@ function townCenter(mb: MB, tier: number) {
     if (stoneT) {
       // corner turret on the hall
       cylB(mb, 0.24, 0.26, 1.55, 14, K.stone, -1.55, y0, -1.1, { surface: 'stone' });
-      mb.add(new THREE.ConeGeometry(0.32, 1, 14), st.roof, -1.55, y0 + 1.55 + 0.3, -1.1, { surface: st.roofS }, 1, 0.6, 1);
+      spire(mb, st, 0.32, 0.6, 14, -1.55, y0 + 1.55, -1.1);
       if (tier >= 4) cylB(mb, 0.012, 0.012, 0.2, 6, K.gold, -1.55, y0 + 2.15, -1.1, { surface: 'gold' });
     }
     chimney(mb, -1.35, -0.75, y0 + 1.2, 0.75);
@@ -388,7 +537,7 @@ function barracks(mb: MB, tier: number) {
   windowW(mb, 1.09, y0 + 0.5, -0.62, 1, 0);
   wallBanner(mb, 1.085, y0 + 0.8, -0.95, 0.5, 0.2);
   wallBanner(mb, 1.085, y0 + 0.8, -0.3, 0.5, 0.2);
-  if (tier >= 3) { cylB(mb, 0.2, 0.22, 1.3, 14, K.stone, 1.1, y0, -1.2, { surface: 'stone' }); mb.add(new THREE.ConeGeometry(0.27, 1, 14), st.roof, 1.1, y0 + 1.3 + 0.25, -1.2, { surface: st.roofS }, 1, 0.5, 1); }
+  if (tier >= 3) { cylB(mb, 0.2, 0.22, 1.3, 14, K.stone, 1.1, y0, -1.2, { surface: 'stone' }); spire(mb, st, 0.27, 0.5, 14, 1.1, y0 + 1.3, -1.2); }
   // training yard: dirt, dummies, weapon rack
   boxB(mb, 2.5, 0.015, 1.15, '#a48a62', 0, y0, 0.75, { surface: 'soil' });
   for (const [x, z] of [[0.7, 0.75], [1.05, 0.95]]) {
@@ -596,7 +745,7 @@ function monastery(mb: MB, tier: number) {
   door(mb, 0.86, 0, y0, 1, 0, 0.3, 0.5);
   walls(mb, { ...st, frame: false, wall: K.stone, wallS: 'stone' }, 0.6, 0.6, 1.9, -1.05, 0.95, y0, false);
   box(mb, 0.03, 0.3, 0.14, '#1e1a16', -0.74, y0 + 1.65, 0.95, { surface: 'stone' });
-  mb.add(new THREE.ConeGeometry(0.43, 1, 4), st.roof, -1.05, y0 + 1.9 + 0.5, 0.95, { ry: Math.PI / 4, surface: st.roofS }, 1, 1.0, 1);
+  spire(mb, st, 0.43, 1.0, 4, -1.05, y0 + 1.9, 0.95, Math.PI / 4);
   cylB(mb, 0.015, 0.015, 0.3, 6, K.gold, -1.05, y0 + 2.9, 0.95, { surface: 'gold' });
   box(mb, 0.015, 0.015, 0.16, K.gold, -1.05, y0 + 3.12, 0.95, { surface: 'gold' });
   // cloister garden
@@ -632,18 +781,31 @@ function university(mb: MB, tier: number) {
 // Italianate palazzi: rusticated ground floors, warm stucco upper floors with string courses and
 // cornices, arched and pedimented windows with shutters, low hip roofs, loggias, domes and campanili.
 
-const RN = { stuccoS: 'skin' as Surface, stucco: '#f4c890', rust: '#ebe2cf', trim: '#f6f0e2', roof: '#c4603e', dome: '#c4603e', copper: '#7fb59b', shutter: '#4f6b45', dark: '#2e2822' };
+const RN_W = { stuccoS: 'skin' as Surface, stucco: '#f4c890', rust: '#ebe2cf', trim: '#f6f0e2', roof: '#c4603e', roofS: 'tile' as Surface, dome: '#c4603e', copper: '#7fb59b', shutter: '#4f6b45', dark: '#2e2822' };
+const RN = { ...RN_W };
+/** Regional palettes for tier 5: Nordic brick baroque, Oriental sandstone with blue tile, East Asian lacquer and grey tile. */
+const RN_REG: Record<Region, Partial<typeof RN_W>> = {
+  w: {},
+  n: { stuccoS: 'tile', stucco: '#b45a42', rust: '#8c8478', trim: '#ece6da', roof: '#3c4650', roofS: 'slate', dome: '#6fae94', shutter: '#2e3d4a' },
+  o: { stucco: '#ecd8b0', rust: '#d8c296', trim: '#f3ecdc', roof: '#3a8fb0', dome: '#3a8fb0', shutter: '#2f8fa0' },
+  e: { stucco: '#efe7d6', rust: '#7d7f80', trim: '#9c2e22', roof: '#4a5056', dome: '#4a5056', shutter: '#3a2a20' },
+};
+/** Tier record for the tier-5 kit, so regional roof helpers can be reused. */
+const rst = (): Tier => ({ wall: RN.stucco, wallS: RN.stuccoS, roof: RN.roof, roofS: RN.roofS, frame: false, stone: true, logs: false, trim: K.gold });
 const CORNERS = [[1, 1], [1, -1], [-1, 1], [-1, -1]] as const;
 const HEMI = new THREE.SphereGeometry(1, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2);
 const RIBS = Array.from({ length: 8 }, (_, i) => new THREE.SphereGeometry(1, 2, 10, i * Math.PI / 4 - 0.035, 0.07, 0.04, Math.PI / 2 - 0.04));
 
 /** Low hip roof: a short ridge along the longer side, all four slopes. */
 function hipRoof(mb: MB, w: number, d: number, h: number, x: number, z: number, y0: number, col: Col = RN.roof) {
-  mb.pyramid(w, d, h, col, x, y0, z, { surface: 'tile' });
+  if (REG === 'e') { asianRoof(mb, rst(), w - 0.2, d - 0.2, h * 1.5, x, z, y0, w > d ? 'x' : 'z', 0.2); return; }
+  if (REG === 'o') { flatRoof(mb, { ...rst(), wall: RN.trim }, w - 0.1, d - 0.1, x, z, y0); return; }
+  if (REG === 'n') { h *= 2.2; col = RN.roof; }
+  mb.pyramid(w, d, h, col, x, y0, z, { surface: RN.roofS });
   const ridge = Math.abs(w - d) * 0.5;
   if (ridge > 0.05) {
-    if (w > d) mb.add(TRI, col, x, y0, z, { ry: Math.PI / 2, surface: 'tile' }, ridge * 2, h, d * 0.98);
-    else mb.add(TRI, col, x, y0, z, { surface: 'tile' }, w * 0.98, h, ridge * 2);
+    if (w > d) mb.add(TRI, col, x, y0, z, { ry: Math.PI / 2, surface: RN.roofS }, ridge * 2, h, d * 0.98);
+    else mb.add(TRI, col, x, y0, z, { surface: RN.roofS }, w * 0.98, h, ridge * 2);
   }
 }
 
@@ -661,6 +823,14 @@ function balustrade(mb: MB, w: number, d: number, x: number, z: number, y0: numb
 function archWin(mb: MB, x: number, y: number, z: number, nx: number, nz: number, w = 0.12, h = 0.2, ped = false) {
   const o: O = { ry: nx !== 0 ? 0 : Math.PI / 2 };
   const ax = nx !== 0 ? { rz: Math.PI / 2 } : { rx: Math.PI / 2 };
+  if (REG === 'e') {
+    // square paper-lattice window in a lacquered frame
+    box(mb, 0.03, h + 0.04, w + 0.05, RN.trim, x + nx * 0.008, y, z + nz * 0.008, { ...o, surface: 'wood' });
+    box(mb, 0.03, h - 0.02, w - 0.01, '#eadfc4', x + nx * 0.014, y, z + nz * 0.014, { ...o, surface: 'cloth' });
+    for (const u of [-1, 0, 1]) box(mb, 0.012, h - 0.02, 0.008, RN.dark, x + nx * 0.03 + (nz ? u * w * 0.25 : 0), y, z + nz * 0.03 + (nx ? u * w * 0.25 : 0), { ...o, surface: 'wood' });
+    for (const v of [-1, 0, 1]) box(mb, 0.012, 0.008, w - 0.01, RN.dark, x + nx * 0.03, y + v * h * 0.25, z + nz * 0.03, { ...o, surface: 'wood' });
+    return;
+  }
   const top = y + h / 2 - w / 2;
   box(mb, 0.03, h + 0.05, w + 0.06, RN.trim, x + nx * 0.008, y + 0.01, z + nz * 0.008, { ...o, surface: 'stone' });
   cyl(mb, w / 2 + 0.03, w / 2 + 0.03, 0.03, 14, RN.trim, x + nx * 0.008, top + 0.02, z + nz * 0.008, { ...ax, surface: 'stone' });
@@ -740,6 +910,15 @@ function arcade(mb: MB, x: number, z: number, y0: number, len: number, h: number
 /** Drum with pilasters and oculi, ribbed dome and lantern. */
 function dome(mb: MB, x: number, z: number, y0: number, r: number, col: Col = RN.dome, copper = false) {
   const dh = r * 0.55;
+  if (REG === 'e') {
+    // pagoda pavilion instead of a dome
+    cylB(mb, r * 0.8, r * 0.85, dh, 8, RN.stucco, x, y0, z, { surface: RN.stuccoS });
+    for (let i = 0; i < 8; i++) cylB(mb, 0.03, 0.03, dh, 6, RN.trim, x + Math.cos(i * Math.PI / 4) * r * 0.82, y0, z + Math.sin(i * Math.PI / 4) * r * 0.82, { surface: 'wood' });
+    spire(mb, rst(), r * 0.75, r * 2.4, 8, x, y0 + dh, z);
+    return;
+  }
+  if (REG === 'n') { col = RN.dome; copper = true; }
+  const cuS: Surface = REG === 'n' ? 'skin' : 'metal';
   cylB(mb, r, r * 1.02, dh, 20, RN.stucco, x, y0, z, { surface: RN.stuccoS });
   for (let i = 0; i < 8; i++) {
     const a = i * Math.PI / 4;
@@ -748,7 +927,15 @@ function dome(mb: MB, x: number, z: number, y0: number, r: number, col: Col = RN
     cyl(mb, 0.045, 0.045, 0.03, 10, RN.dark, x + Math.cos(b) * (r + 0.005), y0 + dh * 0.55, z + Math.sin(b) * (r + 0.005), { ry: -b, rz: Math.PI / 2, surface: 'cloth' });
   }
   cylB(mb, r * 1.06, r * 1.06, 0.04, 20, RN.trim, x, y0 + dh, z, { surface: 'stone' });
-  mb.add(HEMI, col, x, y0 + dh + 0.04, z, { surface: copper ? 'metal' : 'tile' }, r, r * 1.05, r);
+  if (REG === 'o') {
+    // tall pointed dome in glazed blue tile with a gilded finial
+    mb.add(new THREE.SphereGeometry(1, 24, 14), RN.dome, x, y0 + dh + 0.04, z, { surface: 'skin' }, r, r * 1.25, r);
+    mb.add(new THREE.ConeGeometry(r * 0.35, 1, 16), RN.dome, x, y0 + dh + 0.04 + r * 1.3, z, { surface: 'skin' }, 1, r * 0.5, 1);
+    cylB(mb, 0.012, 0.02, r * 0.45, 6, K.gold, x, y0 + dh + r * 1.5, z, { surface: 'gold' });
+    mb.bead(0.04, K.gold, x, y0 + dh + r * 1.95, z, { surface: 'gold' });
+    return;
+  }
+  mb.add(HEMI, col, x, y0 + dh + 0.04, z, { surface: copper ? cuS : 'tile' }, r, r * 1.05, r);
   for (const rib of RIBS) mb.add(rib, RN.trim, x, y0 + dh + 0.04, z, { surface: 'stone' }, r * 1.02, r * 1.07, r * 1.02);
   const ly = y0 + dh + 0.04 + r * 1.05;
   cylB(mb, r * 0.16, r * 0.18, r * 0.32, 8, RN.trim, x, ly - 0.02, z, { surface: 'stone' });
@@ -758,6 +945,33 @@ function dome(mb: MB, x: number, z: number, y0: number, r: number, col: Col = RN
 
 /** Square campanile: rusticated shaft, belfry with arched openings, pyramid roof. */
 function campanile(mb: MB, x: number, z: number, y0: number, s: number, h: number) {
+  if (REG === 'o') {
+    // minaret: slender round shaft, two balconies, onion cap
+    cylB(mb, s * 0.42, s * 0.5, h * 0.7, 16, RN.stucco, x, y0, z, { surface: RN.stuccoS });
+    for (const [yy, rr] of [[h * 0.7, s * 0.6], [h * 1.1, s * 0.5]] as const) {
+      cylB(mb, rr, rr * 0.8, 0.06, 16, RN.trim, x, y0 + yy, z, { surface: 'stone' });
+      for (let i = 0; i < 12; i++) cylB(mb, 0.01, 0.01, 0.08, 4, RN.trim, x + Math.cos(i * Math.PI / 6) * rr * 0.95, y0 + yy + 0.06, z + Math.sin(i * Math.PI / 6) * rr * 0.95, { surface: 'stone' });
+    }
+    cylB(mb, s * 0.36, s * 0.42, h * 0.4, 16, RN.stucco, x, y0 + h * 0.7, z, { surface: RN.stuccoS });
+    cylB(mb, s * 0.3, s * 0.36, h * 0.25, 16, '#3a8fb0', x, y0 + h * 1.1, z, { surface: 'skin' });
+    spire(mb, rst(), s * 0.36, s, 12, x, y0 + h * 1.35, z);
+    return;
+  }
+  if (REG === 'e') {
+    // five-storey pagoda tower
+    const n = 5, th = (h + s * 1.2) / n;
+    for (let i = 0; i < n; i++) {
+      const k = 1 - i * 0.12, yy = y0 + i * th, ss = s * 1.1 * k;
+      boxB(mb, ss, th * 0.62, ss, RN.stucco, x, yy, z, { surface: RN.stuccoS });
+      for (const [sx, sz] of CORNERS) boxB(mb, 0.04, th * 0.62, 0.04, RN.trim, x + sx * ss / 2, yy, z + sz * ss / 2, { surface: 'wood' });
+      box(mb, ss + 0.06, 0.05, ss + 0.06, RN.trim, x, yy + th * 0.62, z, { surface: 'wood' });
+      hipShape(mb, ss * 1.9, ss * 1.9, th * 0.32, x, z, yy + th * 0.64, RN.roof, 'tile', 'x');
+      for (const [sx, sz] of CORNERS) box(mb, 0.14, 0.025, 0.045, RN.roof, x + sx * ss * 0.95, yy + th * 0.66, z + sz * ss * 0.95, { ry: -Math.atan2(sz, sx), rz: 0.55, surface: 'tile' });
+    }
+    cylB(mb, 0.015, 0.025, s * 0.9, 6, K.gold, x, y0 + n * th - th * 0.1, z, { surface: 'gold' });
+    for (let i = 0; i < 5; i++) cylB(mb, 0.04, 0.04, 0.015, 10, K.gold, x, y0 + n * th + i * s * 0.12, z, { surface: 'gold' });
+    return;
+  }
   boxB(mb, s, h, s, RN.rust, x, y0, z, { surface: 'stone' });
   for (let i = 1; i < 4; i++) box(mb, s + 0.03, 0.03, s + 0.03, RN.trim, x, y0 + h * i / 4, z, { surface: 'stone' });
   const by = y0 + h;
@@ -769,6 +983,13 @@ function campanile(mb: MB, x: number, z: number, y0: number, s: number, h: numbe
   }
   cylB(mb, s * 0.14, s * 0.2, s * 0.22, 12, K.gold, x, by + s * 0.25, z, { surface: 'gold' });
   boxB(mb, s + 0.08, 0.05, s + 0.08, RN.trim, x, by + s * 0.9, z, { surface: 'stone' });
+  if (REG === 'n') {
+    // tall copper spire
+    mb.pyramid(s + 0.1, s + 0.1, s * 0.45, RN.dome, x, by + s * 0.95, z, { surface: 'skin' });
+    mb.add(new THREE.ConeGeometry(s * 0.3, 1, 8), RN.dome, x, by + s * 1.4 + s * 1.1, z, { surface: 'skin' }, 1, s * 2.2, 1);
+    mb.bead(0.04, K.gold, x, by + s * 3.55, z, { surface: 'gold' });
+    return;
+  }
   mb.pyramid(s + 0.1, s + 0.1, s * 0.6, RN.roof, x, by + s * 0.95, z, { surface: 'tile' });
   mb.bead(0.04, K.gold, x, by + s * 1.58, z, { surface: 'gold' });
 }
@@ -1024,7 +1245,13 @@ function renBank(mb: MB) {
 }
 
 /** Returns true when an HD model was built for this building type. */
-export function hdBuilding(mb: MB, t: string, tier: number, variant: number): boolean {
+export function hdBuilding(mb: MB, t: string, tier: number, variant: number, reg: Region = 'w'): boolean {
+  REG = reg;
+  Object.assign(RN, RN_W, RN_REG[reg]);
+  try { return hdBuild(mb, t, tier, variant); } finally { REG = 'w'; Object.assign(RN, RN_W); }
+}
+
+function hdBuild(mb: MB, t: string, tier: number, variant: number): boolean {
   if (tier >= 5) switch (t) {
     case 'house': renHouse(mb, variant % 3); return true;
     case 'town_center': renTownCenter(mb); return true;

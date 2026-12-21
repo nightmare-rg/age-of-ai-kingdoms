@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { NODE_DEFS, TECH_BY_ID, WALL_TOP, buildingDef, unitDef, type BuildingKey } from '../data/defs';
+import { CIV_STYLE, NODE_DEFS, TECH_BY_ID, WALL_TOP, buildingDef, unitDef, type BuildingKey } from '../data/defs';
 import type { Entity, Game } from '../sim/game';
 import { unitStats, buildingStats } from '../sim/stats';
 import type { Building, GameEvent, Unit } from '../sim/types';
@@ -498,7 +498,11 @@ export class Renderer {
   buildingKey(b: Building) {
     const age = this.game.players[b.o]?.age ?? 1;
     const tier = Math.max(1, Math.min(5, age));
-    return b.t === 'house' ? `b:house:${tier}:${b.id % 3}` : `b:${b.t}:${tier}`;
+    const civ = this.game.players[b.o]?.civ;
+    const reg = civ ? CIV_STYLE[civ] : 'w';
+    const v = b.t === 'house' ? b.id % 3 : 0;
+    if (reg !== 'w') return `b:${b.t}:${tier}:${v}:${reg}`;
+    return b.t === 'house' ? `b:house:${tier}:${v}` : `b:${b.t}:${tier}`;
   }
 
   unitKey(u: Unit, alpha: number): string {
@@ -934,7 +938,7 @@ export class Renderer {
         const h = def.water ? WATER_Y : this.buildingBaseY(gh.type, tx, ty, def.size);
         const tilt = gh.type === 'farm' ? this.farmPlane(tx, ty, def.size) : null;
         const yaw = gh.type === 'gate' || gh.type === 'palisade_gate' ? this.gateYaw(tx, ty) : 0;
-        B.add(`b:${gh.type}:${g.players[g.human].age}`, cx, h, cy, yaw, 1, 1, 1, null, ok ? C_GHOST_OK : C_GHOST_BAD, 'ghost', false, tilt?.pitch ?? 0, tilt?.roll ?? 0);
+        B.add(`b:${gh.type}:${g.players[g.human].age}:0:${CIV_STYLE[g.players[g.human].civ] ?? 'w'}`, cx, h, cy, yaw, 1, 1, 1, null, ok ? C_GHOST_OK : C_GHOST_BAD, 'ghost', false, tilt?.pitch ?? 0, tilt?.roll ?? 0);
         B.add('fx:tile', cx, h + 0.04, cy, 0, def.size, 1, def.size, null, ok ? C_GHOST_OK : C_GHOST_BAD, 'ghost', false);
       }
     }

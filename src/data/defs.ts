@@ -563,6 +563,13 @@ export const CIVS: Record<CivId, CivDef> = {
     mods: [{ stat: 'techCost', mul: 0.9 }, { stat: 'popCap', add: 10 }, { stat: 'armorM', add: 1, c: ['siege'] }, { stat: 'armorP', add: 1, c: ['siege'] }],
     favour: ['archer', 'chu_ko_nu', 'skirmisher', 'spearman'] },
 };
+
+/** Regional building style per civilisation: w western Europe, n Nordic, o Oriental, e East Asian. */
+export const CIV_STYLE: Record<CivId, 'w' | 'n' | 'o' | 'e'> = {
+  britons: 'w', franks: 'w', teutons: 'w', vikings: 'n',
+  byzantines: 'o', saracens: 'o', persians: 'o',
+  mongols: 'e', japanese: 'e', chinese: 'e',
+};
 export const CIV_LIST = Object.values(CIVS);
 
 // ---------------------------------------------------------------------------

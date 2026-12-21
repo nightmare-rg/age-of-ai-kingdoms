@@ -10,6 +10,8 @@ let realisticTriangles = 0;
 const keys: string[] = [];
 for (const type of Object.keys(BUILDINGS)) for (const age of [1, 2, 3, 4]) keys.push(`b:${type}:${age}`);
 for (const age of [1, 2, 3, 4]) for (const v of [1, 2]) keys.push(`b:house:${age}:${v}`);
+for (const type of Object.keys(BUILDINGS)) for (const age of [1, 2, 3, 4, 5]) for (const r of ['w', 'n', 'o', 'e']) keys.push(`b:${type}:${age}:${type === 'house' ? age % 3 : 0}:${r}`);
+for (const type of Object.keys(BUILDINGS)) keys.push(`b:${type}:5`);
 keys.push('renov:main', 'renov:jib', 'renov:load', 'renov:rope');
 for (const type of Object.keys(UNITS)) {
   if (RIGGED.has(type)) keys.push(`r:${type}:${type === 'villager' ? 'm' : ''}`);
