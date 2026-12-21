@@ -1,6 +1,9 @@
 // LAN multiplayer end-to-end check without a browser: node --import tsx scripts/mptest.ts
 // Starts the host, connects two WebSocket clients that mirror the game exactly like the browser does,
 // and checks lobby, teams, commands, ownership, state equality, chat, pause and reconnect.
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { startHost } from '../server/server';
 import { Game } from '../src/sim/game';
 import { applyDelta, applyTerrain, NET_VERSION, stateHash, type ClientMsg, type LobbyState, type ServerMsg } from '../src/net/protocol';
@@ -56,7 +59,8 @@ class TestClient {
   slotIndex() { return this.slot!; }
 }
 
-const host = await startHost({ port: 0, log: () => {}, dist: new URL('../public', import.meta.url).pathname, heartbeatMs: 300, seatGraceMs: 2500 });
+const saveDir = mkdtempSync(join(tmpdir(), 'kingdoms-saves-'));
+const host = await startHost({ port: 0, log: () => {}, dist: new URL('../public', import.meta.url).pathname, heartbeatMs: 300, seatGraceMs: 2500, saveDir });
 const url = `ws://127.0.0.1:${host.port}/mp`;
 try {
   const a = new TestClient(url, 'tok-a', 'Mac');
@@ -231,6 +235,29 @@ try {
   await until(() => !!b3.game, 15000, 'claim init');
   ok(b3.you === b.you, 'a new device can claim the disconnected seat');
 
+  // save on the host, abort, load: everyone gets the same seat and the same state back
+  a.send({ t: 'pause', on: true });
+  await until(() => !!a.lobby?.paused, 3000, 'paused for save');
+  const savedHash = stateHash(g);
+  a.send({ t: 'save', name: 'Test Save' });
+  await until(() => !!a.lobby?.saves?.some((x) => x.name === 'Test Save'), 3000, 'save listed');
+  ok(true, 'a saved game shows up in the list');
+  a.send({ t: 'abort' });
+  await until(() => a.lobby?.phase === 'lobby', 3000, 'lobby before load');
+  const aYou = a.you, bYou = b3.you;
+  a.game = null; b3.game = null;
+  a.send({ t: 'load', file: a.lobby!.saves!.find((x) => x.name === 'Test Save')!.file });
+  await until(() => !!a.game && !!b3.game && a.lobby?.phase !== 'lobby', 8000, 'load init');
+  ok(a.you === aYou && b3.you === bYou, 'loading puts every player back on their own seat');
+  const g2 = host.game()!;
+  await sleep(400);
+  ok(stateHash(g2) === savedHash && stateHash(a.game!) === savedHash && stateHash(b3.game!) === savedHash, 'the loaded game is the saved game, paused, on every device');
+  a.send({ t: 'pause', on: false });
+  await until(() => g2.tickCount > 10, 3000, 'resume after load');
+  a.send({ t: 'load', file: 'nope.json' });
+  await sleep(300);
+  ok(host.game() === g2, 'load is refused while a game runs');
+
   // resign ends the game for the team only when every human is out
   a.send({ t: 'abort' });
   await until(() => a.lobby?.phase === 'lobby', 3000, 'back to lobby');
@@ -246,6 +273,7 @@ try {
   console.log('FAIL  ' + (e as Error).message);
 } finally {
   await host.close();
+  rmSync(saveDir, { recursive: true, force: true });
 }
 console.log(failed ? `\n${failed} check(s) failed` : '\nall multiplayer checks passed');
 process.exit(failed ? 1 : 0);

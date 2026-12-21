@@ -8,12 +8,14 @@ RUN npm run build && npm prune --omit=dev && npm install --no-save --ignore-scri
 
 FROM node:22-alpine
 WORKDIR /app
-ENV NODE_ENV=production PORT=5300 DIST=/app/dist
+ENV NODE_ENV=production PORT=5300 DIST=/app/dist SAVE_DIR=/app/saves
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/src ./src
 COPY --from=build /app/server ./server
 COPY --from=build /app/package.json ./
+# multiplayer saves live in a volume so an update keeps them
+RUN mkdir -p /app/saves && chown node:node /app/saves
 USER node
 EXPOSE 5300
 HEALTHCHECK --interval=30s --timeout=3s CMD wget -qO- http://127.0.0.1:5300/healthz || exit 1

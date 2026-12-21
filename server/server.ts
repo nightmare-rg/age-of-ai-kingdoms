@@ -2,16 +2,17 @@
 // Start: node --import tsx server/server.ts   (PORT, DIST env vars; default 5300, ./dist)
 
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { readFile, stat } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises';
+import { writeFileSync, renameSync, mkdirSync } from 'node:fs';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { networkInterfaces } from 'node:os';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { Game, TICK } from '../src/sim/game';
+import { Game, TICK, type SaveData } from '../src/sim/game';
 import type { Settings } from '../src/sim/types';
 import { BUILDINGS, CIV_LIST, POP_CAPS, TECH_BY_ID, UNITS } from '../src/data/defs';
 import {
   DeltaEncoder, NET_COMMANDS, NET_VERSION, snapshot,
-  type ClientMsg, type LobbyRules, type LobbySlot, type LobbyState, type NetCommand, type ServerMsg,
+  type ClientMsg, type LobbyRules, type LobbySlot, type LobbyState, type NetCommand, type SaveInfo, type ServerMsg,
 } from '../src/net/protocol';
 
 const AI_NAMES = ['Charlemagne', 'Joan of Arc', 'Saladin', 'Genghis Khan', 'Barbarossa', 'Richard', 'Tamerlane', 'Ragnar', 'Justinian', 'Oda Nobunaga', 'Cyrus', 'Wu Zetian'];
@@ -66,7 +67,10 @@ export function checkArgs(c: NetCommand, a: unknown[], mapSize: number): unknown
 }
 interface SlotState extends LobbySlot { token?: string; offlineSince?: number }
 
-export interface HostOptions { port: number; dist?: string; log?: (s: string) => void; heartbeatMs?: number; seatGraceMs?: number }
+export interface HostOptions { port: number; dist?: string; log?: (s: string) => void; heartbeatMs?: number; seatGraceMs?: number; saveDir?: string; autosaveMs?: number }
+
+/** A multiplayer save file: the game plus the lobby seats, so players get their own nations back. */
+interface SaveFile { v: 1; name: string; t: number; rules: LobbyRules; slots: SlotState[]; slotPlayer: number[]; data: SaveData }
 
 export function startHost(opts: HostOptions) {
   const log = opts.log ?? ((s: string) => console.log(s));
@@ -81,6 +85,8 @@ export function startHost(opts: HostOptions) {
   let userPaused = false;
   let errorPause = '';
   let timer: ReturnType<typeof setInterval> | null = null;
+  const saveDir = opts.saveDir ? resolve(opts.saveDir) : null;
+  let saves: SaveInfo[] = [];
 
   // ---------------------------------------------------------------- lobby helpers
 
@@ -91,6 +97,7 @@ export function startHost(opts: HostOptions) {
       slots: slots.map(({ token, ...s }) => ({ ...s, connected: s.kind === 'human' ? [...clients].some((c) => c.token === token) : undefined })),
     };
     if (game) { st.paused = isPaused(); st.pauseReason = pauseReason(); st.over = game.over; }
+    if (saves.length) st.saves = saves;
     return st;
   };
   const send = (c: Client, m: ServerMsg) => { if (c.ws.readyState === c.ws.OPEN) c.ws.send(JSON.stringify(m)); };
@@ -209,6 +216,79 @@ export function startHost(opts: HostOptions) {
     }
   };
 
+  // ---------------------------------------------------------------- save / load
+
+  const saveData = (name: string): string => {
+    const f: SaveFile = { v: 1, name, t: Date.now(), rules, slots, slotPlayer, data: game!.save() };
+    return JSON.stringify(f);
+  };
+  const fileFor = (name: string) => name === 'Autosave' ? 'autosave.json' : `${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}-${name.replace(/[^\w-]+/g, '_').slice(0, 40)}.json`;
+  const refreshSaves = async () => {
+    if (!saveDir) return;
+    const list: SaveInfo[] = [];
+    for (const file of await readdir(saveDir).catch(() => [] as string[])) {
+      if (!/^[\w-]+\.json$/.test(file)) continue;
+      try {
+        const f = JSON.parse(await readFile(join(saveDir, file), 'utf8')) as SaveFile;
+        list.push({ file, name: f.name, t: f.t, time: f.data.time, players: f.slots.map((x) => x.name).join(', ') });
+      } catch { /* not a save */ }
+    }
+    saves = list.sort((a, b) => b.t - a.t).slice(0, 20);
+  };
+  /** Write the running game to disk (atomically: temp file, then rename). */
+  const saveGame = async (name: string) => {
+    if (!saveDir || !game) return false;
+    const file = fileFor(name);
+    await mkdir(saveDir, { recursive: true });
+    await writeFile(join(saveDir, file + '.tmp'), saveData(name));
+    await rename(join(saveDir, file + '.tmp'), join(saveDir, file));
+    await refreshSaves();
+    return true;
+  };
+  const saveGameSync = (name: string) => {
+    if (!saveDir || !game || game.over) return;
+    const file = fileFor(name);
+    mkdirSync(saveDir, { recursive: true });
+    writeFileSync(join(saveDir, file + '.tmp'), saveData(name));
+    renameSync(join(saveDir, file + '.tmp'), join(saveDir, file));
+  };
+  const loadGame = async (file: string): Promise<string | null> => {
+    if (game) return 'A game is already running.';
+    if (!saveDir || !saves.some((x) => x.file === file)) return 'That save no longer exists.';
+    let f: SaveFile;
+    try { f = JSON.parse(await readFile(join(saveDir, file), 'utf8')) as SaveFile; } catch { return 'That save could not be read.'; }
+    try {
+      game = new Game(f.data.settings, f.data);
+    } catch (e) {
+      log(`load failed: ${(e as Error).message}`);
+      game = null;
+      return 'That save could not be loaded.';
+    }
+    rules = { ...f.rules };
+    slots = f.slots.map((x) => ({ ...x }));
+    slotPlayer = f.slotPlayer;
+    // players get their seats back by device, otherwise by name; the rest can take a free seat or are waited for
+    const taken = new Set(slots.filter((x) => x.kind === 'human' && [...clients].some((c) => c.token === x.token)).map((x) => x.token));
+    for (const x of slots) {
+      if (x.kind !== 'human' || taken.has(x.token)) continue;
+      const c = [...clients].find((k) => k.token && !taken.has(k.token) && k.name.toLowerCase() === x.name.toLowerCase());
+      if (c) { x.token = c.token; taken.add(c.token); }
+    }
+    for (const x of slots) if (x.kind === 'human' && !taken.has(x.token)) x.offlineSince = Date.now();
+    reindex();
+    wasOver = false;
+    game.viewers = game.players.filter((pl) => pl.human).map((pl) => pl.id);
+    game.updateVisibility(true);
+    game.events = [];
+    enc = new DeltaEncoder(game);
+    userPaused = true; errorPause = ''; // starts paused: everyone looks around, then someone resumes
+    log(`game loaded: ${f.name} (${slots.map((x) => x.name).join(', ')})`);
+    for (const c of clients) sendInit(c);
+    broadcastLobby();
+    restartTimer();
+    return null;
+  };
+
   // ---------------------------------------------------------------- messages
 
   const onMessage = (c: Client, m: ClientMsg) => {
@@ -303,6 +383,22 @@ export function startHost(opts: HostOptions) {
         if (!game || c.slot === null) return;
         const p = game.players[slotPlayer[c.slot]];
         if (p) p.resigned = true;
+        return;
+      }
+      case 'save': {
+        if (!game || c.slot === null) return;
+        const name = cleanName(m.name) || 'Game';
+        saveGame(name).then((ok) => {
+          if (!game) return;
+          game.events.push({ k: 'msg', text: ok ? `${c.name} saved the game as "${name}".` : 'Saving failed on the host.' });
+          if (ok) log(`${c.name} saved the game as ${name}`);
+          broadcastLobby();
+        }).catch((e) => { log(`save failed: ${(e as Error).message}`); send(c, { t: 'err', text: 'Saving failed on the host.' }); });
+        return;
+      }
+      case 'load': {
+        if (game || c.slot === null || typeof m.file !== 'string') return;
+        loadGame(m.file).then((err) => { if (err) send(c, { t: 'err', text: err }); }).catch((e) => log(`load failed: ${(e as Error).message}`));
         return;
       }
       case 'leave': {
@@ -409,14 +505,21 @@ export function startHost(opts: HostOptions) {
     }
   }, beat);
 
-  return new Promise<{ port: number; close: () => Promise<void>; game: () => Game | null }>((res) => {
+  // autosave: an update or a crash of the host costs at most a minute of play
+  const autosave = setInterval(() => {
+    if (game && !game.over) saveGame('Autosave').catch((e) => log(`autosave failed: ${(e as Error).message}`));
+  }, opts.autosaveMs ?? 60_000);
+  void refreshSaves();
+
+  return new Promise<{ port: number; close: () => Promise<void>; game: () => Game | null; saveNow: () => void }>((res) => {
     http.listen(opts.port, () => {
       const addr = http.address();
       const port = typeof addr === 'object' && addr ? addr.port : opts.port;
       res({
         port,
         game: () => game,
-        close: () => new Promise((r) => { if (timer) clearInterval(timer); clearInterval(heartbeat); for (const c of clients) c.ws.terminate(); wss.close(); http.close(() => r()); }),
+        saveNow: () => { try { saveGameSync('Autosave'); } catch (e) { log(`final save failed: ${(e as Error).message}`); } },
+        close: () => new Promise((r) => { if (timer) clearInterval(timer); clearInterval(heartbeat); clearInterval(autosave); for (const c of clients) c.ws.terminate(); wss.close(); http.close(() => r()); }),
       });
     });
   });
@@ -426,7 +529,10 @@ export function startHost(opts: HostOptions) {
 if (process.argv[1] && /server\.ts$/.test(process.argv[1])) {
   const port = +(process.env.PORT ?? 5300);
   const dist = process.env.DIST ?? join(process.cwd(), 'dist');
-  void startHost({ port, dist }).then(({ port: p }) => {
+  const saveDir = process.env.SAVE_DIR ?? join(process.cwd(), 'saves');
+  void startHost({ port, dist, saveDir }).then(({ port: p, saveNow }) => {
+    // docker stop / Ctrl+C: keep the running game
+    for (const sig of ['SIGTERM', 'SIGINT'] as const) process.on(sig, () => { saveNow(); process.exit(0); });
     const ips = Object.values(networkInterfaces()).flat().filter((i) => i && i.family === 'IPv4' && !i.internal).map((i) => i!.address);
     console.log(`Age of AI: Kingdoms LAN host on port ${p}`);
     for (const ip of ips) console.log(`  http://${ip}:${p}`);

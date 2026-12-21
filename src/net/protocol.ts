@@ -5,7 +5,7 @@ import type { Game, SaveData } from '../sim/game';
 import type { BuildingKey, CivId } from '../data/defs';
 import type { Building, GameEvent, Player, Projectile, ResNode, Settings } from '../sim/types';
 
-export const NET_VERSION = 1;
+export const NET_VERSION = 2;
 
 // ------------------------------------------------------------------ lobby
 
@@ -40,7 +40,12 @@ export interface LobbyState {
   paused?: boolean;
   pauseReason?: string;
   over?: boolean;
+  /** saved games on the host, newest first */
+  saves?: SaveInfo[];
 }
+
+/** A multiplayer game saved on the host. */
+export interface SaveInfo { file: string; name: string; t: number; time: number; players: string }
 
 // ------------------------------------------------------------------ messages
 
@@ -64,6 +69,8 @@ export type ClientMsg =
   | { t: 'pause'; on: boolean }
   | { t: 'resign' }
   | { t: 'chat'; text: string }
+  | { t: 'save'; name: string }
+  | { t: 'load'; file: string }
   | { t: 'leave' };
 
 export type ServerMsg =

@@ -218,7 +218,7 @@ export class Menus {
       <h2 style="text-align:center">Paused</h2>
       <div class="menu-btns">
         <button class="btn primary" id="p-resume">${net ? 'Back to the Game' : 'Resume'}</button>
-        ${net ? `<button class="btn" id="p-netpause">${app.paused ? 'Resume for Everyone' : 'Pause for Everyone'}</button>` : `<button class="btn" id="p-save">Save Game</button>
+        ${net ? `<button class="btn" id="p-netpause">${app.paused ? 'Resume for Everyone' : 'Pause for Everyone'}</button><button class="btn" id="p-netsave">Save Game (on the host)</button>` : `<button class="btn" id="p-save">Save Game</button>
         <button class="btn" id="p-load">Load Game</button>`}
         <button class="btn" id="p-obj">Objectives &amp; Scores</button>
         <button class="btn" id="p-settings">Settings</button>
@@ -244,6 +244,12 @@ export class Menus {
     this.on('#p-settings', () => this.showSettings(() => this.showPause()));
     this.on('#p-help', () => this.showHelp(() => this.showPause()));
     this.on('#p-netpause', () => { app.togglePause(); this.resume(); });
+    this.on('#p-netsave', () => {
+      const name = prompt('Name for this save:', `Game ${new Date().toLocaleDateString()}`);
+      if (name === null) return;
+      app.net?.send({ t: 'save', name: name.trim() || 'Game' });
+      this.resume();
+    });
     this.on('#p-lobby', () => { if (confirm('End this game for all players and return to the lobby?')) app.net?.send({ t: 'abort' }); });
     this.on('#p-resign', () => {
       if (!confirm('Resign this game?')) return;
@@ -481,6 +487,7 @@ export class Menus {
       <h3>Players</h3>
       ${rows}
       ${inGame ? '' : `<div class="row"><button class="btn small" id="n-add" ${l.slots.length >= 6 ? 'disabled' : ''}>+ Add AI player</button></div>`}
+      ${!inGame && l.saves?.length ? `<h3>Saved Games</h3><div class="menu-btns">${l.saves.map((sv) => `<button class="btn" data-load="${esc(sv.file)}" ${mine === null ? 'disabled' : ''}>${esc(sv.name)} · ${fmtTime(sv.time)} · ${new Date(sv.t).toLocaleString()}<br><small style="opacity:.7">${esc(sv.players)}</small></button>`).join('')}</div>` : ''}
       <h3>Map &amp; Rules</h3>
       <div class="grid2">
         <label class="f">Map type${sel('n-map', MAPS.map(([k, n]) => [k, n]), r.mapType)}</label>
@@ -530,6 +537,7 @@ export class Menus {
       if (teams.size < 2) { alert('Everyone is on the same team: add an AI on another team.'); return; }
       send({ t: 'start' });
     });
+    this.on('[data-load]', (el) => { if (confirm('Load this saved game for everyone? Players get their nations back by device or by name.')) send({ t: 'load', file: el.dataset.load! }); });
     this.on('#n-abort', () => { if (confirm('End the running game for everyone?')) send({ t: 'abort' }); });
     this.on('[data-claim]', (el) => { net.close(); app.net = null; app.openNetClaim(+el.dataset.claim!); });
     this.on('#n-back', () => app.leaveNet());
