@@ -14,6 +14,7 @@ const MAPS: [Settings['mapType'], string, string][] = [
   ['coastal', 'Coastal', 'Land ringed by the sea. Fishing and warships matter.'],
   ['highland', 'Highland', 'Steep hills and small lakes. Hold the high ground!'],
   ['oasis', 'Oasis', 'Desert with a palm-ringed oasis in the centre.'],
+  ['islands', 'Islands', 'Every player on a big island of their own. Attack by sea: build a Dock and ferry troops over with Transport Ships.'],
 ];
 const SIZES: [number, string][] = [[96, 'Tiny (96)'], [120, 'Small (120)'], [144, 'Medium (144)'], [168, 'Large (168)'], [216, 'Huge (216)'], [256, 'Giant (256)']];
 const DIFFS = ['Easy', 'Moderate', 'Hard', 'Hardest', 'Extreme'];

@@ -23,6 +23,9 @@ export class Grid {
   /** Land connectivity region labels (recomputed lazily). */
   region: Int32Array;
   regionDirty = true;
+  /** Water connectivity region labels (deep water and shallows; terrain never changes after map generation). */
+  wregion: Int32Array;
+  wregionDirty = true;
 
   constructor(size: number) {
     this.size = size;
@@ -34,6 +37,7 @@ export class Grid {
     this.wblock = new Uint8Array(n);
     this.gateOwner = new Int8Array(n);
     this.region = new Int32Array(n);
+    this.wregion = new Int32Array(n);
   }
 
   inb(x: number, y: number) {
@@ -101,6 +105,48 @@ export class Grid {
       label++;
     }
     this.regionDirty = false;
+  }
+
+  /** Water bodies (deep water + shallows) for "is this fish in my lake?" checks. */
+  computeWaterRegions() {
+    const s = this.size, n = s * s;
+    const wet = (i: number) => this.terrain[i] === T_WATER || this.terrain[i] === T_SHALLOW;
+    this.wregion.fill(-1);
+    let label = 0;
+    const stack: number[] = [];
+    for (let i = 0; i < n; i++) {
+      if (this.wregion[i] !== -1 || !wet(i)) continue;
+      this.wregion[i] = label;
+      stack.push(i);
+      while (stack.length) {
+        const c = stack.pop()!;
+        const cx = c % s, cy = (c / s) | 0;
+        for (let d = 0; d < 4; d++) {
+          const nx = cx + DX4[d], ny = cy + DY4[d];
+          if (nx < 0 || ny < 0 || nx >= s || ny >= s) continue;
+          const ni = ny * s + nx;
+          if (this.wregion[ni] !== -1 || !wet(ni)) continue;
+          this.wregion[ni] = label;
+          stack.push(ni);
+        }
+      }
+      label++;
+    }
+    this.wregionDirty = false;
+  }
+
+  /** Land region label of a world position (-1 for water). */
+  landRegionAt(x: number, y: number) {
+    if (this.regionDirty) this.computeRegions();
+    const tx = Math.floor(x), ty = Math.floor(y);
+    return this.inb(tx, ty) ? this.region[ty * this.size + tx] : -1;
+  }
+
+  /** Water region label of a world position (-1 for land). */
+  waterRegionAt(x: number, y: number) {
+    if (this.wregionDirty) this.computeWaterRegions();
+    const tx = Math.floor(x), ty = Math.floor(y);
+    return this.inb(tx, ty) ? this.wregion[ty * this.size + tx] : -1;
   }
 }
 

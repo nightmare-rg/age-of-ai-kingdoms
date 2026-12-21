@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { NODE_DEFS, TECH_BY_ID, buildingDef, unitDef, type BuildingKey } from '../data/defs';
+import { NODE_DEFS, TECH_BY_ID, WALL_TOP, buildingDef, unitDef, type BuildingKey } from '../data/defs';
 import type { Entity, Game } from '../sim/game';
 import { unitStats, buildingStats } from '../sim/stats';
 import type { Building, GameEvent, Unit } from '../sim/types';
@@ -820,12 +820,14 @@ export class Renderer {
 
     // units
     for (const u of g.units.values()) {
-      if (u.inside) continue;
+      // archers garrisoned on a wall stand on its walkway; everything else inside is hidden
+      const wall = u.inside ? g.buildings.get(u.inside) : undefined;
+      if (u.inside && !(wall && buildingDef(wall.t).wall)) continue;
       const [x, y] = this.unitRenderPos(u, alpha);
       if (!inView(x, y)) continue;
       if (!g.canSee(u)) continue;
       const d = unitDef(u.t);
-      let h = this.unitY(u, x, y);
+      let h = wall ? this.buildingBaseY(wall.t, wall.x, wall.y, 1) + WALL_TOP : this.unitY(u, x, y);
       if (u.dead !== undefined && u.food === undefined) h -= Math.max(0, u.dead - 10) * 0.06;
       const team = u.o > 0 ? this.teamColors[u.o] : null;
       const tint = u.flash && u.flash > 0 ? C_FLASH : null;

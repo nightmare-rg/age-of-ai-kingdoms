@@ -77,6 +77,8 @@ export interface Unit {
   py: number;
   /** Game time of the last attack swing (render). */
   swing?: number;
+  /** Enemy an archer on a wall was told to shoot (otherwise it picks the nearest). */
+  wtgt?: number;
   /** Task to resume after the town bell. */
   bell?: Task | null;
   /** Formation slot offset for group moves. */
@@ -192,7 +194,7 @@ export interface Player {
 }
 
 export interface Settings {
-  mapType: 'arabia' | 'black_forest' | 'lakes' | 'coastal' | 'highland' | 'oasis';
+  mapType: 'arabia' | 'black_forest' | 'lakes' | 'coastal' | 'highland' | 'oasis' | 'islands';
   mapSize: number;
   players: { civ: CivId | 'random'; human: boolean; team: number; diff: number; color: number; name: string }[];
   startRes: 'standard' | 'medium' | 'high';

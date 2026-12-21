@@ -1,7 +1,7 @@
 // The authoritative single-player simulation.
 
 import {
-  BUILDINGS, CIVS, CIV_LIST, GATHER_RATE, GATHER_RES, LINES, NODE_DEFS, PLAYER_COLORS, RELIC_GOLD_PER_S, TECH_BY_ID, TRAIN_QUEUE_MAX, FISH_SHIP_CARRY,
+  BUILDINGS, CIVS, CIV_LIST, GATHER_RATE, GATHER_RES, LINES, NODE_DEFS, PLAYER_COLORS, RELIC_GOLD_PER_S, TECH_BY_ID, TRAIN_QUEUE_MAX, FISH_SHIP_CARRY, WALL_TOP,
   buildingDef, unitDef,
   type BuildingKey, type CivId, type Cost, type GatherKind, type NodeKind, type Res, type UnitClass, type UnitKey,
 } from '../data/defs';
@@ -16,6 +16,12 @@ const MAX_PATHS_PER_TICK = 14;
 const CELL = 3;
 const WONDER_TIME = 400;
 const RELIC_TIME = 400;
+/** Seconds until a felled tree grows back on its tile, and until a fished-out shoal reappears elsewhere. */
+const TREE_REGROW = 300;
+const FISH_REGROW = 90;
+
+/** A tree or shoal waiting to grow back. */
+export interface Regrow { t: 'tree' | 'fish'; x: number; y: number; at: number; tries: number }
 
 export type Entity = Unit | Building | ResNode | Relic;
 
@@ -46,6 +52,7 @@ export class Game {
   ais: AIController[] = [];
   /** Recent building collapses (for rubble visuals). */
   rubble: { x: number; y: number; size: number; t: number; type: BuildingKey }[] = [];
+  regrow: Regrow[] = [];
   rnd: () => number;
   tickCount = 0;
   /** Players with the 'aegis' cheat (instant build / train / research, fast gathering). */
@@ -203,6 +210,62 @@ export class Game {
     return n;
   }
 
+  /** Grow back due trees (same tile, once it is clear) and shoals (somewhere else in the same water). */
+  private updateRegrow() {
+    const keep: Regrow[] = [];
+    for (const r of this.regrow) {
+      if (r.at > this.time) { keep.push(r); continue; }
+      const ok = r.t === 'tree' ? this.regrowTree(r) : this.regrowFish(r);
+      if (!ok && ++r.tries < 10) { r.at = this.time + 30; keep.push(r); }
+    }
+    this.regrow = keep;
+  }
+
+  private regrowTree(r: Regrow): boolean {
+    const g = this.grid, S = g.size;
+    const i = r.y * S + r.x;
+    if (g.occ[i] || g.block[i] || g.terrain[i] === T_WATER || g.terrain[i] === T_SHALLOW) return false;
+    // never box in a building (drop sites may keep trees next to them) and never grow on a unit
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const nx = r.x + dx, ny = r.y + dy;
+      if (!g.inb(nx, ny)) continue;
+      const b = this.buildings.get(g.occ[ny * S + nx]);
+      if (b && b.t !== 'lumber_camp' && b.t !== 'mining_camp' && b.t !== 'mill') return false;
+    }
+    let blocked = false;
+    this.unitsNear(r.x + 0.5, r.y + 0.5, 1, () => { blocked = true; });
+    if (blocked) return false;
+    this.addNode('tree', r.x, r.y);
+    return true;
+  }
+
+  private regrowFish(r: Regrow): boolean {
+    const g = this.grid, S = g.size;
+    const wr = g.waterRegionAt(r.x, r.y);
+    for (let k = 0; k < 80; k++) {
+      const x = Math.floor(this.rnd() * S), y = Math.floor(this.rnd() * S);
+      const i = y * S + x;
+      if (g.terrain[i] !== T_WATER || g.occ[i] || g.wblock[i] || g.wregion[i] !== wr) continue;
+      if (Math.hypot(x - r.x, y - r.y) < 6) continue;
+      // near a shore (where docks and fishing ships work), not next to another shoal or a dock
+      let shore = false, crowded = false;
+      for (let dy = -8; dy <= 8 && !crowded; dy++) for (let dx = -8; dx <= 8; dx++) {
+        const nx = x + dx, ny = y + dy;
+        if (!g.inb(nx, ny)) continue;
+        const j = ny * S + nx;
+        if (g.terrain[j] !== T_WATER && g.terrain[j] !== T_SHALLOW) shore = true;
+        if (Math.abs(dx) <= 2 && Math.abs(dy) <= 2 && g.occ[j]) { crowded = true; break; }
+      }
+      if (!shore || crowded) continue;
+      let ship = false;
+      this.unitsNear(x + 0.5, y + 0.5, 1, () => { ship = true; });
+      if (ship) continue;
+      this.addNode('fish', x, y);
+      return true;
+    }
+    return false;
+  }
+
   removeNode(n: ResNode) {
     this.nodes.delete(n.id);
     const i = n.y * this.grid.size + n.x;
@@ -330,6 +393,7 @@ export class Game {
         this.players[b.o].stats.gathered.gold += g;
       }
     }
+    if (this.tickCount % 10 === 0 && this.regrow.length) this.updateRegrow();
     if (this.tickCount % 5 === 0) {
       this.recountPop();
       this.checkVictory();
@@ -492,9 +556,11 @@ export class Game {
       }
     };
     for (const u of this.units.values()) {
-      if (u.dead !== undefined || u.inside || !this.allied(u.o, me)) continue;
+      if (u.dead !== undefined || !this.allied(u.o, me)) continue;
+      // archers on a wall keep looking out (and shooting); other garrisons see nothing
+      if (u.inside && !(this.buildings.get(u.inside) && buildingDef(this.buildings.get(u.inside)!.t).wall)) continue;
       const p = this.players[u.o];
-      stamp(u.x, u.y, unitStats(p, u.t).los);
+      stamp(u.x, u.y, unitStats(p, u.t).los + (u.inside ? 1 : 0));
     }
     for (const b of this.buildings.values()) {
       if (!this.allied(b.o, me)) continue;
@@ -734,7 +800,9 @@ export class Game {
     const p = this.players[u.o];
     const st = u.o > 0 ? unitStats(p, u.t) : null;
     if (u.inside) {
-      if (st && u.hp < st.hp && this.buildings.has(u.inside)) u.hp = Math.min(st.hp, u.hp + dt * 0.5);
+      const home = this.buildings.get(u.inside);
+      if (st && u.hp < st.hp && home) u.hp = Math.min(st.hp, u.hp + dt * 0.5);
+      if (st && home && buildingDef(home.t).wall) this.wallShoot(u, home, st, dt);
       return;
     }
     if (u.cd > 0) u.cd -= dt;
@@ -838,7 +906,7 @@ export class Game {
   }
 
   /** Someone of ours (unit or building) was hit: idle soldiers close by come to help, whatever their kind. */
-  private callForHelp(victim: Unit | Building, src: Unit) {
+  private callForHelp(victim: Unit | Building, src: Unit | Building) {
     if (victim.k === 'u') {
       if (this.time - (victim.helpT ?? -9) < 1.5) return;
       victim.helpT = this.time;
@@ -1139,7 +1207,7 @@ export class Game {
     if (d.cls.includes('villager') && tgt.k === 'u' && this.isAnimal(tgt)) { atk = tgt.t === 'boar' ? 4 : 5; bonus = {}; }
     if (d.proj || (range > 0 && d.cls.includes('villager'))) {
       const kind = d.proj ?? 'axe';
-      const sh = this.grid.h(u.x, u.y) + (d.naval ? 0.5 : 0.5);
+      const sh = this.grid.h(u.x, u.y) + (u.inside ? WALL_TOP + 0.5 : 0.5);
       const th = this.grid.h(tx, ty) + (tgt.k === 'b' ? 0.6 : 0.35);
       const dist = Math.hypot(tx - u.x, ty - u.y);
       const speedP = kind === 'stone' ? 7 : kind === 'cannon' || kind === 'bullet' ? 18 : kind === 'bolt' ? 14 : 10;
@@ -1252,11 +1320,13 @@ export class Game {
       return;
     }
     // nearby idle soldiers come to the defence of units and buildings under attack
-    if (src && src.dead === undefined && tgt.o !== 0 && src.o !== 0 && this.enemy(tgt.o, src.o)) this.callForHelp(tgt, src);
+    // an archer on a wall can't be reached: fight the wall instead
+    const foe: Unit | Building | undefined = src?.inside ? this.buildings.get(src.inside) : src;
+    if (src && foe && src.dead === undefined && tgt.o !== 0 && src.o !== 0 && this.enemy(tgt.o, src.o)) this.callForHelp(tgt, foe);
     // a scout under fire veers away from its attacker and picks somewhere else to explore
     if (tgt.k === 'u' && src && tgt.task?.k === 'scout') { tgt.task.x2 = src.x; tgt.task.y2 = src.y; tgt.task.x = undefined; }
     // retaliation
-    if (tgt.k === 'u' && src && src.dead === undefined && !tgt.inside) {
+    if (tgt.k === 'u' && src && foe && src.dead === undefined && !tgt.inside) {
       const td = unitDef(tgt.t);
       if (tgt.o === 0) {
         if (tgt.t === 'boar' || tgt.t === 'wolf') { if (!tgt.task || tgt.task.k !== 'attack') tgt.task = { k: 'attack', id: src.id }; }
@@ -1270,10 +1340,10 @@ export class Game {
         return;
       }
       if (ts.atk > 0 && tgt.stance !== 3 && (!tgt.task || (tgt.task.k === 'move' && tgt.task.am))) {
-        if (tgt.stance === 2 && this.distTo(tgt.x, tgt.y, src) > ts.range + 0.5) return;
+        if (tgt.stance === 2 && this.distTo(tgt.x, tgt.y, foe) > ts.range + 0.5) return;
         if (tgt.hx === undefined) { tgt.hx = tgt.x; tgt.hy = tgt.y; }
         if (tgt.task) tgt.q.unshift(tgt.task);
-        tgt.task = { k: 'attack', id: src.id };
+        tgt.task = { k: 'attack', id: foe.id };
       }
     }
   }
@@ -1506,10 +1576,14 @@ export class Game {
       }
       return best;
     }
+    // only resources the gatherer can actually reach: same island / same body of water
+    const g = this.grid;
+    const reg = kind === 'fish' ? g.waterRegionAt(x, y) : g.landRegionAt(x, y);
     if (kind === 'hunt' || kind === 'sheep') {
       this.unitsNear(x, y, maxD, () => {});
       for (const u of this.units.values()) {
         if (u.id === exclude || !this.isAnimal(u)) continue;
+        if (reg >= 0 && g.landRegionAt(u.x, u.y) !== reg) continue;
         if (kind === 'sheep' && u.t !== 'sheep') continue;
         if (kind === 'hunt' && u.t === 'sheep') continue;
         if (u.t === 'wolf') continue;
@@ -1535,6 +1609,7 @@ export class Game {
           if (!id || id === exclude) continue;
           const n = this.nodes.get(id);
           if (!n || NODE_DEFS[n.t].gather !== kind || n.amt <= 0) continue;
+          if (reg >= 0 && (kind === 'fish' ? g.wregion : g.region)[ny * S + nx] !== reg) continue;
           const dd = (nx + 0.5 - x) ** 2 + (ny + 0.5 - y) ** 2;
           if (dd < fd) { fd = dd; found = n; }
         }
@@ -1575,7 +1650,9 @@ export class Game {
       (tgt.k === 'u' && tgt.dead !== undefined && !(tgt.food && tgt.food > 0));
     if (depleted) {
       const k = (u.gk && u.gk !== 'build' ? u.gk : null) as GatherKind | null;
-      const next = k ? this.findResource(u.o, k === 'sheep' ? 'sheep' : k, u.x, u.y, k === 'farm' ? 12 : 9, t.id) : null;
+      let next = k ? this.findResource(u.o, k === 'sheep' ? 'sheep' : k, u.x, u.y, k === 'farm' ? 12 : 9, t.id) : null;
+      // nothing close: walk / sail on to the nearest patch of the same kind further away
+      if (!next && k && FAR_SEARCH[k]) next = this.findResource(u.o, k, u.x, u.y, FAR_SEARCH[k]!, t.id);
       const alt = !next && (k === 'sheep' || k === 'hunt') ? this.findResource(u.o, k === 'sheep' ? 'hunt' : 'sheep', u.x, u.y, 9, t.id) : null;
       const n2 = next ?? alt;
       if (n2) { t.id = n2.id; u.path = null; return; }
@@ -1643,7 +1720,13 @@ export class Game {
     if (tgt.k === 'r') {
       amt = Math.min(amt, tgt.amt);
       tgt.amt -= amt;
-      if (tgt.amt <= 0) this.removeNode(tgt);
+      if (tgt.amt <= 0) {
+        this.removeNode(tgt);
+        if (tgt.t === 'tree' || tgt.t === 'fish') {
+          const wait = tgt.t === 'tree' ? TREE_REGROW : FISH_REGROW;
+          this.regrow.push({ t: tgt.t, x: tgt.x, y: tgt.y, at: this.time + wait * (0.8 + this.rnd() * 0.4), tries: 0 });
+        }
+      }
     } else if (tgt.k === 'b') {
       amt = Math.min(amt, tgt.food ?? 0);
       tgt.food = (tgt.food ?? 0) - amt;
@@ -1784,6 +1867,11 @@ export class Game {
     const d = unitDef(u.t);
     if (!tgt || (tgt.k !== 'b' && tgt.k !== 'u')) { this.endTask(u); return; }
     if (tgt.k === 'b') {
+      if (tgt.done && buildingDef(tgt.t).wall && !this.canGarrison(u, tgt) && this.allied(tgt.o, u.o)) {
+        // this wall segment filled up meanwhile: take the nearest free one along the same wall
+        const alt = this.freeWallSegment(tgt, u);
+        if (alt) { t.id = alt.id; u.path = null; return; }
+      }
       if (!tgt.done || !this.canGarrison(u, tgt)) { this.endTask(u); return; }
       const s = this.bsize(tgt);
       const r = this.goTo(u, { x0: tgt.x, y0: tgt.y, x1: tgt.x + s, y1: tgt.y + s, range: 0.6 + d.radius }, dt, speed);
@@ -1836,12 +1924,78 @@ export class Game {
     if (!bs.garrison || b.gar.length >= bs.garrison) return false;
     if (b.t === 'town_center' || b.t === 'watch_tower') return d.cls.includes('villager') || d.cls.includes('infantry') || d.cls.includes('archer') && !d.cls.includes('cavalry') || d.cls.includes('monk');
     if (b.t === 'castle') return !d.cls.includes('siege');
+    if (buildingDef(b.t).wall) return d.cls.includes('archer') && !d.cls.includes('cavalry');
     return false;
+  }
+
+  /** All wall segments and gates of the same owner connected to `wall` (8-neighbourhood). */
+  wallLineOf(wall: Building): Building[] {
+    const g = this.grid, S = g.size;
+    const seen = new Set<number>([wall.id]);
+    const out: Building[] = [wall];
+    for (let qi = 0; qi < out.length && qi < 2000; qi++) {
+      const b = out[qi];
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const nx = b.x + dx, ny = b.y + dy;
+        if (!g.inb(nx, ny)) continue;
+        const nb = this.buildings.get(g.occ[ny * S + nx]);
+        if (!nb || seen.has(nb.id) || nb.o !== wall.o || !(buildingDef(nb.t).wall || buildingDef(nb.t).gate)) continue;
+        seen.add(nb.id);
+        out.push(nb);
+      }
+    }
+    return out;
+  }
+
+  /** Nearest wall segment connected to `wall` (same owner) that `u` could still stand on, counting
+   *  segments other units are already heading for as taken. */
+  freeWallSegment(wall: Building, u: Unit, taken?: Set<number>): Building | null {
+    const heading = new Set<number>(taken);
+    for (const v of this.units.values()) if (v !== u && v.task?.k === 'garrison' && v.dead === undefined && !v.inside) heading.add(v.task.id!);
+    let best: Building | null = null, bd = Infinity;
+    for (const b of this.wallLineOf(wall)) {
+      if (!b.done || heading.has(b.id) || !this.canGarrison(u, b)) continue;
+      const dd = Math.hypot(b.x + 0.5 - u.x, b.y + 0.5 - u.y);
+      if (dd < bd) { bd = dd; best = b; }
+    }
+    return best;
+  }
+
+  /** An archer standing on a wall: shoots the nearest enemy in range (slightly further thanks to the height). */
+  private wallShoot(u: Unit, wall: Building, st: ReturnType<typeof unitStats>, dt: number) {
+    if (u.cd > 0) u.cd -= dt;
+    if (u.anim === 'attack' && this.time - (u.swing ?? 0) > 1) u.anim = 'idle';
+    if (st.atk <= 0 || u.stance === 3 || u.cd > 0) return;
+    const range = st.range + 1;
+    let tgt = u.wtgt ? this.units.get(u.wtgt) : undefined;
+    if (!tgt || tgt.dead !== undefined || tgt.inside || !this.enemy(u.o, tgt.o) || Math.hypot(tgt.x - u.x, tgt.y - u.y) > range) {
+      u.wtgt = undefined;
+      tgt = undefined;
+      let bd = Infinity;
+      this.unitsNear(u.x, u.y, range, (e) => {
+        if (!this.enemy(u.o, e.o) || this.isAnimal(e)) return;
+        const dd = (e.x - u.x) ** 2 + (e.y - u.y) ** 2;
+        if (dd < bd) { bd = dd; tgt = e; }
+      });
+    }
+    if (!tgt) return;
+    const t = tgt as Unit;
+    u.a = Math.atan2(t.y - u.y, t.x - u.x);
+    u.anim = 'attack';
+    u.swing = this.time;
+    u.cd = st.reload;
+    this.fire(u, t, st, range);
+    void wall;
   }
 
   enter(u: Unit, b: Building) {
     b.gar.push(u.id);
     u.inside = b.id;
+    if (buildingDef(b.t).wall) {
+      // archers stand on top of the wall segment
+      const [cx, cy] = this.bcenter(b);
+      u.x = cx; u.y = cy; u.px = cx; u.py = cy;
+    }
     u.task = null;
     u.q = [];
     u.path = null;
@@ -2354,6 +2508,7 @@ export class Game {
     if (!tgt || !us.length) return null;
     let did: string | null = null;
     const moveTo = (u: Unit) => { const [x, y] = this.epos(tgt); this.assign(u, { k: 'move', x, y }, queue); };
+    const wallTaken = new Set<number>();
     for (const u of us) {
       const d = unitDef(u.t);
       const st = unitStats(this.players[o], u.t);
@@ -2383,6 +2538,10 @@ export class Game {
             u.sub = 1;
             did = 'drop';
             continue;
+          }
+          if (tgt.done && buildingDef(tgt.t).wall && unitDef(u.t).cls.includes('archer') && !unitDef(u.t).cls.includes('cavalry')) {
+            const seg = this.freeWallSegment(tgt, u, wallTaken);
+            if (seg) { wallTaken.add(seg.id); this.assign(u, { k: 'garrison', id: seg.id }, queue); did = 'garrison'; continue; }
           }
           if (this.canGarrison(u, tgt)) { this.assign(u, { k: 'garrison', id: tgt.id }, queue); did = 'garrison'; continue; }
           moveTo(u);
@@ -2457,7 +2616,14 @@ export class Game {
   cmdGarrison(o: number, ids: number[], bid: number) {
     const b = this.buildings.get(bid);
     const ship = this.units.get(bid);
+    const taken = new Set<number>();
     for (const u of this.ownUnits(o, ids)) {
+      if (b && b.done && buildingDef(b.t).wall && this.allied(b.o, o)) {
+        // one archer per wall segment: spread the group along the wall
+        const seg = this.freeWallSegment(b, u, taken);
+        if (seg) { taken.add(seg.id); this.assign(u, { k: 'garrison', id: seg.id }, false); }
+        continue;
+      }
       if (b && this.canGarrison(u, b)) this.assign(u, { k: 'garrison', id: bid }, false);
       else if (ship && ship.cargo && !unitDef(u.t).naval) this.assign(u, { k: 'garrison', id: bid }, false);
     }
@@ -2465,6 +2631,11 @@ export class Game {
 
   cmdUngarrison(o: number, id: number) {
     const b = this.buildings.get(id);
+    if (b && b.o === o && buildingDef(b.t).wall) {
+      // archers on a wall come down along the whole connected wall line
+      for (const w of this.wallLineOf(b)) if (w.gar.length) this.ungarrison(w);
+      return;
+    }
     if (b && b.o === o) { this.ungarrison(b); return; }
     const s = this.units.get(id);
     if (s && s.o === o && s.cargo?.length) this.assign(s, { k: 'unload', x: s.x, y: s.y }, false);
@@ -2654,6 +2825,7 @@ export class Game {
       wonderT: [...this.wonderT.entries()],
       relicT: this.relicT, relicHolder: this.relicHolder,
       ai: this.ais.map((a) => a.save()),
+      regrow: this.regrow,
     };
   }
 
@@ -2680,6 +2852,7 @@ export class Game {
     else this.exploredBy.set(this.human, rleDecode(s.explored, N));
     this.wonderT = new Map(s.wonderT);
     this.relicT = s.relicT; this.relicHolder = s.relicHolder;
+    this.regrow = s.regrow ?? [];
   }
 }
 
@@ -2703,6 +2876,8 @@ export interface SaveData {
   relicT: number;
   relicHolder: number;
   ai?: unknown[];
+  /** Trees and shoals waiting to grow back (older saves have none). */
+  regrow?: Regrow[];
 }
 
 function rleEncode(a: Uint8Array): number[] {
@@ -2725,6 +2900,9 @@ function rleDecode(r: number[], n: number): Uint8Array {
   return a;
 }
 
+
+/** How far gatherers look for the next patch once theirs is used up (kinds not listed stop nearby). */
+const FAR_SEARCH: Partial<Record<GatherKind, number>> = { wood: 40, gold: 40, stone: 40, forage: 30, fish: 60 };
 
 export { BUILDINGS, lineClear };
 export type { Cost };

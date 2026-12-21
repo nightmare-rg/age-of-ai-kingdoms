@@ -292,7 +292,7 @@ export const BUILDINGS: Record<BuildingKey, BuildingDef> = {
   palisade_wall: B({ name: 'Palisade Wall', desc: 'Cheap wooden wall. Drag to build a line.', size: 1, hp: 250, armor: [2, 5], cost: { wood: 3 }, time: 5, age: 1, wall: true, los: 2, menu: 'mil' }),
   palisade_gate: B({ name: 'Palisade Gate', desc: 'Lets your units through.', size: 1, hp: 400, armor: [2, 5], cost: { wood: 30 }, time: 20, age: 1, gate: true, los: 2, menu: 'mil' }),
   outpost: B({ name: 'Outpost', desc: 'Cheap lookout with a long line of sight.', size: 1, hp: 500, armor: [0, 0], cost: { wood: 25, stone: 10 }, time: 15, age: 1, los: 10, menu: 'mil' }),
-  stone_wall: B({ name: 'Stone Wall', desc: 'Strong wall. Drag to build a line.', size: 1, hp: 1800, armor: [8, 10], cost: { stone: 5 }, time: 8, age: 2, wall: true, stoneDef: true, los: 2, menu: 'mil' }),
+  stone_wall: B({ name: 'Stone Wall', desc: 'Strong wall. Drag to build a line. Archers can stand on it.', size: 1, hp: 1800, armor: [8, 10], cost: { stone: 5 }, time: 8, age: 2, wall: true, stoneDef: true, garrison: 1, los: 2, menu: 'mil' }),
   gate: B({ name: 'Gate', desc: 'Stone gate. Lets your units through.', size: 1, hp: 2750, armor: [6, 6], cost: { stone: 30 }, time: 70, age: 2, gate: true, stoneDef: true, los: 3, menu: 'mil' }),
   watch_tower: B({ name: 'Watch Tower', desc: 'Fires arrows at enemies.', size: 1, hp: 1020, armor: [1, 7], cost: { wood: 25, stone: 125 }, time: 80, age: 2, atk: 5, range: 8, reload: 2, garrison: 5, stoneDef: true, los: 10, menu: 'mil' }),
   archery_range: B({ name: 'Archery Range', desc: 'Trains archers.', size: 3, hp: 1500, cost: { wood: 175 }, time: 50, age: 2, req: 'barracks', trains: ['archer', 'skirmisher', 'cavalry_archer', 'hand_cannoneer'], ageUp: true, menu: 'mil' }),
@@ -545,6 +545,8 @@ export const GATHER_RES: Record<GatherKind, Res> = {
 };
 export const CARRY_BASE = 10;
 export const FISH_SHIP_CARRY = 15;
+/** Height of the walkway on a stone wall, where garrisoned archers stand and shoot from. */
+export const WALL_TOP = 0.8;
 export const FARM_FOOD = 175;
 export const BUILD_REPAIR_RATE = 0.5;
 export const RELIC_GOLD_PER_S = 0.5;

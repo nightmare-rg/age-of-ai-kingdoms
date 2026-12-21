@@ -16,7 +16,7 @@ import {
 
 const AI_NAMES = ['Charlemagne', 'Joan of Arc', 'Saladin', 'Genghis Khan', 'Barbarossa', 'Richard', 'Tamerlane', 'Ragnar', 'Justinian', 'Oda Nobunaga', 'Cyrus', 'Wu Zetian'];
 const MAX_SLOTS = 6;
-const MAP_TYPES: Settings['mapType'][] = ['arabia', 'black_forest', 'lakes', 'coastal', 'highland', 'oasis'];
+const MAP_TYPES: Settings['mapType'][] = ['arabia', 'black_forest', 'lakes', 'coastal', 'highland', 'oasis', 'islands'];
 
 interface Client { ws: WebSocket; token: string; name: string; slot: number | null; lastPong: number }
 

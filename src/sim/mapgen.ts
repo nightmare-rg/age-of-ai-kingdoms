@@ -73,11 +73,11 @@ export function generateMap(settings: Settings, nPlayers: number): MapGenResult 
   const c = S / 2;
 
   // ---------------------------------------------------------------- players
-  const startR = S * (type === 'coastal' ? 0.32 : type === 'oasis' ? 0.37 : 0.36);
+  const startR = S * (type === 'coastal' ? 0.32 : type === 'oasis' ? 0.37 : type === 'islands' ? 0.38 : 0.36);
   const a0 = rnd() * Math.PI * 2;
   const starts: GenStart[] = [];
   for (let i = 0; i < nPlayers; i++) {
-    const ang = a0 + (i / nPlayers) * Math.PI * 2 + R(-0.12, 0.12);
+    const ang = a0 + (i / nPlayers) * Math.PI * 2 + R(-0.12, 0.12) * (type === 'islands' ? 0.25 : 1); // islands: fair sizes
     const cx = Math.round(c + Math.cos(ang) * startR);
     const cy = Math.round(c + Math.sin(ang) * startR);
     starts.push({ x: cx - 2, y: cy - 2, cx, cy, angle: ang });
@@ -124,6 +124,22 @@ export function generateMap(settings: Settings, nPlayers: number): MapGenResult 
       if (nearStart(px, py, 18)) continue;
       blob(px, py, R(3, 5.5), 0.4);
     }
+  } else if (type === 'islands') {
+    // every player on a big island of their own, open sea in between: attacks only by ship
+    const gap = 8 + S * 0.03;
+    for (let y = 0; y < S; y++) {
+      for (let x = 0; x < S; x++) {
+        let d1 = Infinity, d2 = Infinity;
+        for (const s of starts) {
+          const d = Math.hypot(x + 0.5 - s.cx, y + 0.5 - s.cy);
+          if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
+        }
+        const n = (noise2.fbm(x * 0.09 + 3, y * 0.09 + 9, 3) - 0.5) * 2;
+        const edge = Math.min(x, y, S - 1 - x, S - 1 - y);
+        const land = d1 < S * 0.3 + n * 5 && d2 - d1 > gap + n * 3 && edge > 3 + n * 2;
+        if (!land) water[y * S + x] = 1.5;
+      }
+    }
   } else if (type === 'arabia') {
     for (let i = 0; i < 2; i++) {
       const px = R(12, S - 12), py = R(12, S - 12);
@@ -131,9 +147,21 @@ export function generateMap(settings: Settings, nPlayers: number): MapGenResult 
       blob(px, py, R(2.5, 4), 0.4);
     }
   }
-  // keep start areas dry
+  // keep start areas dry (on islands only the town itself, so the sea between close neighbours stays open)
+  const dryR = type === 'islands' ? 9 : 13;
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-    if (distStart(x, y) < 13) water[y * S + x] = 0;
+    if (distStart(x, y) < dryR) water[y * S + x] = 0;
+  }
+  if (type === 'islands') {
+    // the channel between two islands always stays open water, even next to a town
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      let d1 = Infinity, d2 = Infinity;
+      for (const s of starts) {
+        const d = Math.hypot(x + 0.5 - s.cx, y + 0.5 - s.cy);
+        if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
+      }
+      if (d2 - d1 < 3) water[y * S + x] = 1.5;
+    }
   }
   for (let i = 0; i < S * S; i++) if (water[i] > 0.5) g.terrain[i] = T_WATER;
 
@@ -142,7 +170,7 @@ export function generateMap(settings: Settings, nPlayers: number): MapGenResult 
   const distW = bfsDist(g, (i) => g.terrain[i] === T_WATER);
   const distL = bfsDist(g, (i) => g.terrain[i] !== T_WATER);
   for (let i = 0; i < S * S; i++) {
-    if (g.terrain[i] === T_WATER && distL[i] <= 1 && type !== 'coastal' && rnd() < 0.08) g.terrain[i] = T_SHALLOW;
+    if (g.terrain[i] === T_WATER && distL[i] <= 1 && type !== 'coastal' && type !== 'islands' && rnd() < 0.08) g.terrain[i] = T_SHALLOW;
   }
 
   // ---------------------------------------------------------------- terrain paint
@@ -361,8 +389,8 @@ export function generateMap(settings: Settings, nPlayers: number): MapGenResult 
       const i = y * S + x;
       if (g.terrain[i] !== T_WATER) continue;
       const dl = distL[i];
-      if (dl === 1 && rnd() < 0.025) nodes.push({ t: 'fish', x, y });
-      else if (dl >= 3 && dl <= 7 && rnd() < 0.012) nodes.push({ t: 'fish', x, y });
+      if (dl === 1 && rnd() < 0.07) nodes.push({ t: 'fish', x, y });
+      else if (dl >= 3 && dl <= 9 && rnd() < 0.035) nodes.push({ t: 'fish', x, y });
     }
   }
   // remove overlapping fish
@@ -374,7 +402,7 @@ export function generateMap(settings: Settings, nPlayers: number): MapGenResult 
       let close = false;
       for (const s2 of seen) {
         const sx = s2 % S, sy = (s2 / S) | 0;
-        if (Math.abs(sx - n.x) < 3 && Math.abs(sy - n.y) < 3) { close = true; break; }
+        if (Math.abs(sx - n.x) < 2 && Math.abs(sy - n.y) < 2) { close = true; break; }
       }
       if (close) nodes.splice(k, 1);
       else seen.add(n.y * S + n.x);
@@ -395,10 +423,11 @@ export function generateMap(settings: Settings, nPlayers: number): MapGenResult 
     }
   }
 
-  // connectivity: make sure all starts share a land region (carve shallows if needed)
+  // connectivity: make sure all starts share a land region (carve shallows if needed); islands stay apart
   g.computeRegions();
   const r0 = g.region[starts[0].cy * S + starts[0].cx];
   for (const s of starts) {
+    if (type === 'islands') break;
     if (g.region[s.cy * S + s.cx] === r0) continue;
     const a = starts[0];
     const len = Math.hypot(s.cx - a.cx, s.cy - a.cy);

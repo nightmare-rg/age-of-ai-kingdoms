@@ -891,7 +891,7 @@ export class App {
         out.push({ key: 'unload', icon: ICON.unload, name: 'Unload', desc: 'Tap the shore to unload.', act: () => this.setMode({ k: 'target', action: 'unload', label: 'Tap the shore to unload' }) });
       }
       if (units.some((u) => !unitDef(u.t).naval)) {
-        out.push({ key: 'gar', icon: ICON.garrison, name: 'Garrison', desc: 'Enter a Town Center, tower, castle or transport.', act: () => this.setMode({ k: 'target', action: 'garrison', label: 'Tap a building or ship to garrison' }) });
+        out.push({ key: 'gar', icon: ICON.garrison, name: 'Garrison', desc: 'Enter a Town Center, tower, castle or transport. Archers can also man stone walls.', act: () => this.setMode({ k: 'target', action: 'garrison', label: 'Tap a building or ship to garrison' }) });
       }
       out.push({ key: 'stop', icon: ICON.stop, name: 'Stop', act: () => { g.cmdStop(me, units.map((u) => u.id)); play('click'); } });
       if (canFight && mil.length) {
