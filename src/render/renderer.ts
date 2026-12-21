@@ -786,6 +786,7 @@ export class Renderer {
       const h = def.water ? WATER_Y : this.buildingBaseY(bl.t, bl.x, bl.y, s);
       const tilt = bl.t === 'farm' ? this.farmPlane(bl.x, bl.y, s) : null;
       const pitch = tilt?.pitch ?? 0, roll = tilt?.roll ?? 0;
+      const yaw = bl.t === 'gate' || bl.t === 'palisade_gate' ? this.gateYaw(bl.x, bl.y) : 0;
       const flash = this.view.flashIds.get(bl.id);
       const tint = flash && flash > this.time ? C_FLASH : null;
       const key = this.buildingKey(bl);
@@ -793,11 +794,11 @@ export class Renderer {
         B.add(`found:${s}`, cx, h, cy, 0, 1, 1, 1, team, null, 'lit', false, pitch, roll);
         if (bl.prog > 0) {
           const m = getModel(key, this.realism);
-          B.add(key, cx, h, cy, 0, 1, Math.max(0.04, bl.prog), 1, team, tint, 'lit', true, pitch, roll);
+          B.add(key, cx, h, cy, yaw, 1, Math.max(0.04, bl.prog), 1, team, tint, 'lit', true, pitch, roll);
           if (bl.t !== 'farm' && !def.wall) B.add(`scaffold:${s}:${Math.max(0.6, Math.round(m.height * Math.min(1, bl.prog + 0.2) * 2) / 2)}`, cx, h, cy, 0, 1, 1, 1, null, null, 'lit', false);
         }
       } else {
-        B.add(key, cx, h, cy, 0, 1, 1, 1, team, tint, 'lit', true, pitch, roll);
+        B.add(key, cx, h, cy, yaw, 1, 1, 1, team, tint, 'lit', true, pitch, roll);
         if (bl.t === 'farm') {
           const maxF = 175 + 425;
           const f = Math.max(0.15, Math.min(1, (bl.food ?? 0) / Math.min(maxF, Math.max(175, bl.food ?? 0) + 1) + 0.25));
@@ -932,7 +933,8 @@ export class Renderer {
         const ok = gh.tiles ? g.canPlace(g.human, gh.type, tx, ty) : gh.ok;
         const h = def.water ? WATER_Y : this.buildingBaseY(gh.type, tx, ty, def.size);
         const tilt = gh.type === 'farm' ? this.farmPlane(tx, ty, def.size) : null;
-        B.add(`b:${gh.type}:${g.players[g.human].age}`, cx, h, cy, 0, 1, 1, 1, null, ok ? C_GHOST_OK : C_GHOST_BAD, 'ghost', false, tilt?.pitch ?? 0, tilt?.roll ?? 0);
+        const yaw = gh.type === 'gate' || gh.type === 'palisade_gate' ? this.gateYaw(tx, ty) : 0;
+        B.add(`b:${gh.type}:${g.players[g.human].age}`, cx, h, cy, yaw, 1, 1, 1, null, ok ? C_GHOST_OK : C_GHOST_BAD, 'ghost', false, tilt?.pitch ?? 0, tilt?.roll ?? 0);
         B.add('fx:tile', cx, h + 0.04, cy, 0, def.size, 1, def.size, null, ok ? C_GHOST_OK : C_GHOST_BAD, 'ghost', false);
       }
     }
@@ -962,6 +964,19 @@ export class Renderer {
       h = flat ? Math.min(h, v) : Math.max(h, v);
     }
     return h + 0.02;
+  }
+
+  /** Gates are modelled for a wall running north–south (passage east–west). Turn them a quarter when the
+   *  wall they sit in runs east–west, i.e. there is wall to the left or right but none above or below. */
+  gateYaw(x: number, y: number) {
+    const g = this.game.grid, S = g.size;
+    const wallAt = (tx: number, ty: number) => {
+      if (!g.inb(tx, ty)) return false;
+      const b = this.game.buildings.get(g.occ[ty * S + tx]);
+      return !!b && (!!buildingDef(b.t).wall || !!buildingDef(b.t).gate);
+    };
+    const ew = +wallAt(x - 1, y) + +wallAt(x + 1, y), ns = +wallAt(x, y - 1) + +wallAt(x, y + 1);
+    return ew > ns ? Math.PI / 2 : 0;
   }
 
   /** A farm field follows the hillside: the plane that best fits its footprint, raised just enough that no
