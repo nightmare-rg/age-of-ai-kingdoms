@@ -42,6 +42,8 @@ export interface LobbyState {
   over?: boolean;
   /** saved games on the host, newest first */
   saves?: SaveInfo[];
+  /** slot of the lobby owner, who alone sets up the game (rules, AI seats, start, load) */
+  host?: number;
 }
 
 /** A multiplayer game saved on the host. */

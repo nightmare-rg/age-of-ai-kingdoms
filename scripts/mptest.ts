@@ -92,6 +92,32 @@ try {
   a.send({ t: 'rules', patch: { mapSize: 96, speed: 3, popCap: 500 } });
   a.send({ t: 'rules', patch: { popCap: 600 } }); // not offered: must be ignored
   await until(() => b.lobby?.slots.length === 3 && b.lobby.rules.speed === 3, 3000, 'AI slot + rules');
+
+  // only the lobby owner (first human) sets up the game; the others pick their own nation and team
+  ok(a.lobby!.host === a.slotIndex(), 'the device that opened the lobby owns it');
+  const aiSlot = b.lobby!.slots.findIndex((x) => x.kind === 'ai');
+  const lobbiesBefore = a.lobbies;
+  b.send({ t: 'rules', patch: { mapSize: 512, mapType: 'islands' } });
+  b.send({ t: 'addAi' });
+  b.send({ t: 'slot', slot: aiSlot, patch: { diff: 4, team: 1 } });
+  b.send({ t: 'removeSlot', slot: aiSlot });
+  b.send({ t: 'start' });
+  await until(() => b.errors.length > 0, 3000, 'start refused');
+  ok(b.errors.at(-1)!.includes('owner'), `a guest cannot start the game ("${b.errors.at(-1)}")`);
+  b.errors.length = 0;
+  await sleep(200);
+  ok(a.lobbies === lobbiesBefore && a.lobby!.slots.length === 3 && a.lobby!.rules.mapSize === 96 && a.lobby!.slots[aiSlot].diff === 1,
+    'a guest cannot change map or rules, add, edit or remove AI players');
+  b.send({ t: 'slot', slot: b.slotIndex(), patch: { team: 2 } });
+  await until(() => a.lobby!.slots[b.slotIndex()].team === 2, 3000, 'guest team');
+  b.send({ t: 'slot', slot: b.slotIndex(), patch: { team: 1 } });
+  await until(() => a.lobby!.slots[b.slotIndex()].team === 1, 3000, 'guest team back');
+  ok(true, 'a guest can still change their own team and nation');
+  a.send({ t: 'rules', patch: { mapSize: 512 } });
+  await until(() => b.lobby!.rules.mapSize === 512, 3000, 'owner sets the biggest map');
+  ok(true, 'the owner can pick the 512 map');
+  a.send({ t: 'rules', patch: { mapSize: 96 } });
+  await until(() => b.lobby!.rules.mapSize === 96, 3000, 'back to 96');
   a.send({ t: 'slot', slot: 2, patch: { team: 2, diff: 0 } });
   await until(() => b.lobby?.slots[2].team === 2, 3000, 'AI team');
   ok(b.lobby!.slots[0].name === 'Mac', 'lobby: a player cannot rename another human');

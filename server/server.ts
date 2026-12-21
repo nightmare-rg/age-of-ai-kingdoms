@@ -90,6 +90,10 @@ export function startHost(opts: HostOptions) {
 
   // ---------------------------------------------------------------- lobby helpers
 
+  /** The lobby owner: the first human seat (whoever opened the lobby; the next one if they leave). Only they set up the game. */
+  const hostSlot = () => slots.findIndex((s) => s.kind === 'human');
+  const isHost = (c: Client) => c.slot !== null && c.slot === hostSlot();
+
   const lobby = (): LobbyState => {
     const st: LobbyState = {
       phase: game ? 'game' : 'lobby',
@@ -98,6 +102,8 @@ export function startHost(opts: HostOptions) {
     };
     if (game) { st.paused = isPaused(); st.pauseReason = pauseReason(); st.over = game.over; }
     if (saves.length) st.saves = saves;
+    const h = hostSlot();
+    if (h >= 0) st.host = h;
     return st;
   };
   const send = (c: Client, m: ServerMsg) => { if (c.ws.readyState === c.ws.OPEN) c.ws.send(JSON.stringify(m)); };
@@ -329,6 +335,7 @@ export function startHost(opts: HostOptions) {
         const s = slots[m.slot];
         if (!s || typeof m.patch !== 'object' || m.patch === null) return;
         if (s.kind === 'human' && s.token !== c.token) return; // only your own human slot
+        if (s.kind === 'ai' && !isHost(c)) return; // AI seats belong to the lobby owner
         const p = m.patch;
         if (cleanName(p.name)) s.name = cleanName(p.name);
         if (p.civ === 'random' || CIV_LIST.some((x) => x.id === p.civ)) s.civ = p.civ!;
@@ -339,7 +346,7 @@ export function startHost(opts: HostOptions) {
         return;
       }
       case 'addAi': {
-        if (game || slots.length >= MAX_SLOTS) return;
+        if (game || slots.length >= MAX_SLOTS || !isHost(c)) return;
         const names = AI_NAMES.filter((n) => !slots.some((s) => s.name === n));
         slots.push({ kind: 'ai', name: names[Math.floor(Math.random() * names.length)] ?? 'AI', civ: 'random', team: 0, diff: 1, color: freeColor() });
         broadcastLobby();
@@ -348,17 +355,17 @@ export function startHost(opts: HostOptions) {
       case 'removeSlot': {
         const s = slots[m.slot];
         // AI seats, and seats of players who went offline in the lobby
-        if (game || !s || (s.kind === 'human' && online(s))) return;
+        if (game || !s || !isHost(c) || (s.kind === 'human' && online(s))) return;
         slots.splice(m.slot, 1);
         reindex();
         broadcastLobby();
         return;
       }
       case 'rules': {
-        if (game || typeof m.patch !== 'object' || m.patch === null) return;
+        if (game || !isHost(c) || typeof m.patch !== 'object' || m.patch === null) return;
         const p = m.patch;
         if (p.mapType && MAP_TYPES.includes(p.mapType)) rules.mapType = p.mapType;
-        if (p.mapSize && [96, 120, 144, 168, 216, 256].includes(p.mapSize)) rules.mapSize = p.mapSize;
+        if (p.mapSize && [96, 120, 144, 168, 216, 256, 320, 400, 512].includes(p.mapSize)) rules.mapSize = p.mapSize;
         if (p.startRes && ['standard', 'medium', 'high'].includes(p.startRes)) rules.startRes = p.startRes;
         if (p.startAge && [1, 2, 3, 4, 5].includes(p.startAge)) rules.startAge = p.startAge;
         if (p.popCap && POP_CAPS.includes(p.popCap)) rules.popCap = p.popCap;
@@ -371,7 +378,7 @@ export function startHost(opts: HostOptions) {
         return;
       }
       case 'start': {
-        if (c.slot === null) return;
+        if (!isHost(c)) { send(c, { t: 'err', text: 'Only the lobby owner can start the game.' }); return; }
         const err = startGame();
         if (err) send(c, { t: 'err', text: err });
         return;
@@ -397,7 +404,7 @@ export function startHost(opts: HostOptions) {
         return;
       }
       case 'load': {
-        if (game || c.slot === null || typeof m.file !== 'string') return;
+        if (game || !isHost(c) || typeof m.file !== 'string') return;
         loadGame(m.file).then((err) => { if (err) send(c, { t: 'err', text: err }); }).catch((e) => log(`load failed: ${(e as Error).message}`));
         return;
       }

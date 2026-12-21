@@ -18,7 +18,7 @@ const MAPS: [Settings['mapType'], string, string][] = [
 ];
 /** Islands need room: smallest map size per number of players (smaller choices are raised to it). */
 export const ISLAND_MIN_SIZE = (n: number) => (n <= 2 ? 96 : n <= 4 ? 120 : n <= 6 ? 144 : 168);
-const SIZES: [number, string][] = [[96, 'Tiny (96)'], [120, 'Small (120)'], [144, 'Medium (144)'], [168, 'Large (168)'], [216, 'Huge (216)'], [256, 'Giant (256)']];
+const SIZES: [number, string][] = [[96, 'Tiny (96)'], [120, 'Small (120)'], [144, 'Medium (144)'], [168, 'Large (168)'], [216, 'Huge (216)'], [256, 'Giant (256)'], [320, 'Enormous (320)'], [400, 'Colossal (400)'], [512, 'Ludicrous (512)']];
 const DIFFS = ['Easy', 'Moderate', 'Hard', 'Hardest', 'Extreme'];
 const DIFF_DESC = [
   'Slow, relaxed opponents that gather 20% slower and attack late. Good for learning.',
@@ -468,8 +468,9 @@ export class Menus {
     const civOpts = (sel: string) => `<option value="random"${sel === 'random' ? ' selected' : ''}>Random</option>` + CIV_LIST.map((c) => `<option value="${c.id}"${c.id === sel ? ' selected' : ''}>${c.name}</option>`).join('');
     const teamOpts = (t: number) => `<option value="0"${t === 0 ? ' selected' : ''}>No team</option>` + [1, 2, 3, 4].map((k) => `<option value="${k}"${t === k ? ' selected' : ''}>Team ${k}</option>`).join('');
     const inGame = l.phase === 'game';
+    const owner = mine !== null && mine === l.host;
     const rows = l.slots.map((s, i) => {
-      const edit = !inGame && (s.kind === 'ai' || i === mine);
+      const edit = !inGame && ((s.kind === 'ai' && owner) || i === mine);
       const dis = edit ? '' : ' disabled';
       const who = s.kind === 'ai'
         ? `<select data-f="diff"${dis}>${DIFFS.map((d, k) => `<option value="${k}"${k === s.diff ? ' selected' : ''}>${d}</option>`).join('')}</select>`
@@ -480,10 +481,10 @@ export class Menus {
         <select data-f="civ"${dis}>${civOpts(s.civ)}</select>
         ${who}
         <select data-f="team"${dis}>${teamOpts(s.team)}</select>
-        ${(s.kind === 'ai' || !s.connected) && !inGame ? `<button class="x" data-act="del" aria-label="${s.kind === 'ai' ? 'Remove AI' : 'Remove offline player'}">✕</button>` : '<span class="xs"></span>'}
+        ${(s.kind === 'ai' || !s.connected) && !inGame && owner ? `<button class="x" data-act="del" aria-label="${s.kind === 'ai' ? 'Remove AI' : 'Remove offline player'}">✕</button>` : '<span class="xs"></span>'}
       </div>`;
     }).join('');
-    const sel = (id: string, opts: [string | number, string][], v: string | number) => `<select id="${id}"${inGame ? ' disabled' : ''}>${opts.map(([k, n]) => `<option value="${k}"${String(k) === String(v) ? ' selected' : ''}>${n}</option>`).join('')}</select>`;
+    const sel = (id: string, opts: [string | number, string][], v: string | number) => `<select id="${id}"${inGame || !owner ? ' disabled' : ''}>${opts.map(([k, n]) => `<option value="${k}"${String(k) === String(v) ? ' selected' : ''}>${n}</option>`).join('')}</select>`;
     const takeover = inGame && mine === null ? l.slots.map((s, i) => (s.kind === 'human' && !s.connected ? `<button class="btn" data-claim="${i}">Play as ${esc(s.name)}</button>` : '')).join('') : '';
     this.open(`
       <h2>LAN Multiplayer <small style="opacity:.6">beta</small></h2>
@@ -491,8 +492,8 @@ export class Menus {
       ${inGame ? `<div class="civinfo">A game is running${l.paused ? ` (${esc(l.pauseReason ?? 'paused')})` : ''}.${mine !== null ? ' Rejoining…' : takeover ? ' Pick your seat:' : ' Every seat is taken.'}</div><div class="menu-btns">${takeover}</div>` : ''}
       <h3>Players</h3>
       ${rows}
-      ${inGame ? '' : `<div class="row"><button class="btn small" id="n-add" ${l.slots.length >= 6 ? 'disabled' : ''}>+ Add AI player</button></div>`}
-      ${!inGame && l.saves?.length ? `<h3>Saved Games</h3><div class="menu-btns">${l.saves.map((sv) => `<button class="btn" data-load="${esc(sv.file)}" ${mine === null ? 'disabled' : ''}>${esc(sv.name)} · ${fmtTime(sv.time)} · ${new Date(sv.t).toLocaleString()}<br><small style="opacity:.7">${esc(sv.players)}</small></button>`).join('')}</div>` : ''}
+      ${inGame ? '' : owner ? `<div class="row"><button class="btn small" id="n-add" ${l.slots.length >= 6 ? 'disabled' : ''}>+ Add AI player</button></div>` : `<div class="help">${esc(l.slots[l.host ?? -1]?.name ?? 'The lobby owner')} sets up the map, the rules and the AI players. You choose your nation and team.</div>`}
+      ${!inGame && l.saves?.length ? `<h3>Saved Games</h3><div class="menu-btns">${l.saves.map((sv) => `<button class="btn" data-load="${esc(sv.file)}" ${owner ? '' : 'disabled'}>${esc(sv.name)} · ${fmtTime(sv.time)} · ${new Date(sv.t).toLocaleString()}<br><small style="opacity:.7">${esc(sv.players)}</small></button>`).join('')}</div>` : ''}
       <h3>Map &amp; Rules</h3>
       <div class="grid2">
         <label class="f">Map type${sel('n-map', MAPS.map(([k, n]) => [k, n]), r.mapType)}</label>
@@ -507,7 +508,7 @@ export class Menus {
       </div>
       <div class="row" style="margin-top:16px;justify-content:space-between">
         <button class="btn" id="n-back">Leave</button>
-        ${inGame ? (mine !== null || takeover ? '' : '<button class="btn danger" id="n-abort">End running game</button>') : `<button class="btn primary" id="n-start" ${mine === null ? 'disabled' : ''}>Start Game ▶</button>`}
+        ${inGame ? (mine !== null || takeover ? '' : '<button class="btn danger" id="n-abort">End running game</button>') : `<button class="btn primary" id="n-start" ${owner ? '' : 'disabled'}>${owner || mine === null ? 'Start Game ▶' : 'Waiting for the owner to start'}</button>`}
       </div>`);
     const send = net.send.bind(net);
     this.root.querySelectorAll<HTMLElement>('.prow').forEach((row) => {
