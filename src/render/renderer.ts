@@ -825,7 +825,7 @@ export class Renderer {
       if (u.inside && !(wall && buildingDef(wall.t).wall)) continue;
       const [x, y] = this.unitRenderPos(u, alpha);
       if (!inView(x, y)) continue;
-      if (!g.canSee(u)) continue;
+      if (wall ? !(g.allied(u.o, g.human) || g.isVisible(x, y)) : !g.canSee(u)) continue;
       const d = unitDef(u.t);
       let h = wall ? this.buildingBaseY(wall.t, wall.x, wall.y, 1) + WALL_TOP : this.unitY(u, x, y);
       if (u.dead !== undefined && u.food === undefined) h -= Math.max(0, u.dead - 10) * 0.06;

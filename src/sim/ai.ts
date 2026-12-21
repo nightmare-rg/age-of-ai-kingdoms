@@ -4,7 +4,7 @@ import {
   CIVS, TECH_BY_ID, buildingDef, unitDef,
   type BuildingKey, type Cost, type GatherKind, type Res, type UnitKey,
 } from '../data/defs';
-import { T_WATER } from './grid';
+import { T_WATER, nearestFree } from './grid';
 import type { Game } from './game';
 import { buildingStats, canAfford, techCost, unitStats } from './stats';
 import type { Building, Player, Unit } from './types';
@@ -21,6 +21,10 @@ interface AIState {
   rebalanceT: number;
   scoutT: number;
   enemy: number;
+  /** Overseas attack: where the transports land the army, and when loading started. */
+  landX: number;
+  landY: number;
+  loadT: number;
 }
 
 const DIFF = [
@@ -51,7 +55,7 @@ export class AIController {
     this.game = game;
     this.id = id;
     this.timer = 1 + id * 0.37;
-    this.s = { wave: 0, attacking: false, launchSize: 0, targetX: 0, targetY: 0, lastAttackT: 0, belled: false, defendT: 0, rebalanceT: 0, scoutT: 0, enemy: 0 };
+    this.s = { wave: 0, attacking: false, launchSize: 0, targetX: 0, targetY: 0, lastAttackT: 0, belled: false, defendT: 0, rebalanceT: 0, scoutT: 0, enemy: 0, landX: -1, landY: -1, loadT: 0 };
   }
 
   save() { return this.s; }
@@ -80,6 +84,8 @@ export class AIController {
   private blds: Building[] = [];
   private tc: Building | null = null;
   private reserve: Cost = {};
+  /** The current enemy lives on another island: armies have to go by ship. */
+  private isle = false;
 
   private snapshot() {
     const g = this.game;
@@ -130,6 +136,7 @@ export class AIController {
       }
     }
     this.pickEnemy();
+    this.isle = this.overseas();
     this.computeReserve();
     this.staffFoundations();
     this.defend();
@@ -266,6 +273,7 @@ export class AIController {
       : a === 3 ? { food: 0.4, wood: 0.3, gold: 0.22, stone: 0.08 }
       : { food: 0.36, wood: 0.3, gold: 0.28, stone: 0.06 };
     if (a === 1 && this.vils.length > this.diff.feudalVils - 3) d = { food: 0.6, wood: 0.35, gold: 0.05, stone: 0 };
+    if (this.isle && a >= 2) d = { ...d, wood: d.wood + 0.12 }; // ships are wood
     // adjust toward what we're short on
     const r = this.p.res;
     if (r.wood > 1500) d.wood *= 0.6;
@@ -507,6 +515,7 @@ export class AIController {
     if (nv >= 7 && !this.count('lumber_camp') && !this.building('lumber_camp')) this.forceCamp('wood');
     if (nv >= 10 && !this.count('mill')) this.tryBuild('mill', 1, undefined, 4, 12);
     if (nv >= 12 && !this.count('barracks')) this.tryBuild('barracks', 2, undefined, 7, 16);
+    if (this.isle && nv >= 10 && p.age === 1) this.dock(); // island maps: fish early, ships later
     if (p.age === 1 && nv >= d.feudalVils - 4 && this.game.ageUpBuildings(this.id, 1) < 2 && !this.building('mining_camp') && !this.count('mining_camp')) this.forceCamp('gold');
     if (p.age >= 2) {
       if (!this.count('mining_camp')) this.forceCamp('gold');
@@ -557,14 +566,14 @@ export class AIController {
 
   private dock() {
     const g = this.game;
-    if (this.count('dock') || this.p.age < 2 || !this.tc) return;
+    if (this.count('dock') || (this.p.age < 2 && !this.isle) || !this.tc) return;
     // is there water near the base?
     const [bx, by] = this.base();
-    const spot = this.findSpot('dock', bx, by, 4, 24, false, true);
+    const spot = this.findSpot('dock', bx, by, 4, this.isle ? 45 : 24, false, true);
     if (!spot) return;
     let fish = 0;
     for (const n of g.nodes.values()) if (n.t === 'fish' && Math.hypot(n.x - spot[0], n.y - spot[1]) < 20) fish++;
-    if (fish < 3) return;
+    if (fish < 3 && !this.isle) return;
     const cost = buildingStats(this.p, 'dock').cost;
     if (!this.afford(cost)) return;
     const v = this.closestVil(spot[0], spot[1]);
@@ -714,6 +723,8 @@ export class AIController {
     const g = this.game;
     const p = this.p;
     if (p.age === 1 && this.vils.length < 14) return;
+    // island maps: keep a little room under the population cap for transports and warships
+    if (this.isle && p.pop >= Math.min(g.settings.popCap, 500) - 8) return;
     const comp = this.enemyComp();
     const fav = new Set(CIVS[p.civ].favour);
     const unique = CIVS[p.civ].unique;
@@ -804,7 +815,11 @@ export class AIController {
       else {
         const comp = this.enemyComp();
         const war = this.units.filter((u) => unitDef(u.t).naval && unitDef(u.t).atk > 0).length;
-        if (comp.ship > war && this.p.age >= 2) {
+        const ferries = this.units.filter((u) => u.t === 'transport_ship').length + this.queued('transport_ship');
+        const military = this.army.filter((u) => !unitDef(u.t).naval).length;
+        if (this.isle && (comp.ship <= war || ferries === 0) && this.p.age >= 2 && military >= 4 && ferries < Math.min(5, Math.ceil(this.armyNeed() / 5))) {
+          if (this.afford(unitStats(this.p, 'transport_ship').cost)) g.cmdTrain(this.id, d.id, 'transport_ship', 1);
+        } else if ((comp.ship > war || (this.isle && war < Math.min(10, 3 + this.s.wave * 2))) && this.p.age >= 2) {
           const t = g.trainable(d).find((x) => unitDef(x).line === 'galley');
           if (t && !g.trainBlock(d, t) && this.afford(unitStats(this.p, t).cost)) g.cmdTrain(this.id, d.id, t, 1);
         }
@@ -826,6 +841,16 @@ export class AIController {
         if (dd < bd) { bd = dd; best = e; }
       }
       if (best) g.cmdTarget(this.id, [u.id], best.id);
+      else if (this.isle) {
+        // nothing to sink: shell the enemy's docks
+        let dock: Building | null = null, dd = Infinity;
+        for (const b of g.buildings.values()) {
+          if (b.t !== 'dock' || !g.enemy(this.id, b.o)) continue;
+          const dist = Math.hypot(b.x - u.x, b.y - u.y);
+          if (dist < dd) { dd = dist; dock = b; }
+        }
+        if (dock) g.cmdTarget(this.id, [u.id], dock.id);
+      }
     }
   }
 
@@ -834,7 +859,8 @@ export class AIController {
     const mon = this.blds.find((b) => b.t === 'monastery' && b.done);
     if (!mon) return;
     const monks = this.units.filter((u) => u.t === 'monk');
-    const free = [...g.relics.values()].filter((r) => !r.carrier && !r.mon);
+    const home = this.region(...this.base());
+    const free = [...g.relics.values()].filter((r) => !r.carrier && !r.mon && (home < 0 || this.region(r.x, r.y) === home));
     const want = Math.min(4, free.length + 2);
     if (monks.length + this.queued('monk') < want && mon.q.length < 1 && this.afford({ gold: 100 })) g.cmdTrain(this.id, mon.id, 'monk', 1);
     for (const m of monks) {
@@ -859,6 +885,7 @@ export class AIController {
       if (u.dead !== undefined || u.inside || !g.enemy(this.id, u.o)) continue;
       const d = unitDef(u.t);
       if (d.cls.includes('animal')) continue;
+      if (this.isle && d.naval) continue; // the land army can't reach ships; warships deal with them
       const near = this.blds.some((b) => Math.abs(b.x - u.x) < 12 && Math.abs(b.y - u.y) < 12);
       if (!near) continue;
       threatN++;
@@ -892,6 +919,7 @@ export class AIController {
     const g = this.game;
     const d = this.diff;
     const military = this.army.filter((u) => !unitDef(u.t).naval);
+    if (this.isle) { this.seaAttack(military); return; }
     if (this.s.attacking) {
       const alive = military.filter((u) => u.task && (u.task.k === 'attack' || (u.task.k === 'move' && u.task.am)) || Math.hypot(u.x - this.s.targetX, u.y - this.s.targetY) < 25);
       if (military.length < Math.max(3, this.s.launchSize * 0.3)) {
@@ -936,6 +964,135 @@ export class AIController {
       if (b) g.cmdTarget(this.id, [u.id], b.id);
     }
     if (g.isHuman(this.s.enemy) && this.s.wave === 1) g.events.push({ k: 'msg', o: this.s.enemy, to: this.s.enemy, text: `${this.p.name} is marching on your town!` });
+  }
+
+  private armyNeed() {
+    return this.diff.armyBase + this.diff.armyGrow * this.s.wave;
+  }
+
+  /** Land region of a position; for a spot on the water (a dock) the region of the nearest shore. */
+  private region(x: number, y: number): number {
+    const gr = this.game.grid;
+    const r = gr.landRegionAt(x, y);
+    if (r >= 0) return r;
+    for (let d = 1; d <= 4; d++) for (let dy = -d; dy <= d; dy++) for (let dx = -d; dx <= d; dx++) {
+      const rr = gr.landRegionAt(x + dx, y + dy);
+      if (rr >= 0) return rr;
+    }
+    return -1;
+  }
+
+  /** Is the enemy we picked on another island? */
+  private overseas(): boolean {
+    const e = this.enemyBase();
+    if (!e || !this.tc) return false;
+    const a = this.region(...this.base()), b = this.region(e[0], e[1]);
+    return a >= 0 && b >= 0 && a !== b;
+  }
+
+  /** A beach on the enemy island, reachable by our ships, close to us and away from their town centre. */
+  private landingSpot(tx: number, ty: number): [number, number] | null {
+    const g = this.game, gr = g.grid, S = gr.size;
+    const dock = this.blds.find((b) => b.t === 'dock' && b.done);
+    if (!dock) return null;
+    const [dx, dy] = g.bcenter(dock);
+    const wr = gr.waterRegionAt(dx, dy);
+    const er = this.region(tx, ty);
+    if (er < 0) return null;
+    const keepOff: [number, number][] = [];
+    for (const b of g.buildings.values()) if (g.enemy(this.id, b.o) && (b.t === 'town_center' || b.t === 'castle' || b.t === 'watch_tower')) keepOff.push(g.bcenter(b));
+    let best: [number, number] | null = null, bs = Infinity;
+    for (let y = 1; y < S - 1; y++) for (let x = 1; x < S - 1; x++) {
+      const i = y * S + x;
+      if (gr.region[i] !== er || !gr.landOk(i)) continue;
+      let beach = false;
+      for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (gr.wregion[i + oy * S + ox] === wr && gr.terrain[i + oy * S + ox] === T_WATER) beach = true;
+      if (!beach) continue;
+      let score = Math.hypot(x - dx, y - dy) + Math.hypot(x - tx, y - ty) * 0.5;
+      for (const [kx, ky] of keepOff) if (Math.hypot(x - kx, y - ky) < 11) score += 40;
+      if (score < bs) { bs = score; best = [x + 0.5, y + 0.5]; }
+    }
+    return best;
+  }
+
+  /** Attack across the sea: load the army into transports, land it on the enemy island, fight there. */
+  private seaAttack(military: Unit[]) {
+    const g = this.game;
+    const home = this.region(...this.base());
+    const ships = this.units.filter((u) => u.t === 'transport_ship' && u.cargo);
+    const ashore = military.filter((u) => !u.inside && this.region(u.x, u.y) !== home);
+    const atHome = military.filter((u) => !u.inside && this.region(u.x, u.y) === home);
+    const aboard = military.filter((u) => u.inside && g.units.has(u.inside));
+    if (!this.s.attacking) {
+      // send transports home and wait for the next wave
+      if (g.time < this.diff.firstAttack || g.time - this.s.lastAttackT < 60) return;
+      if (military.length < this.armyNeed() || !ships.length) return;
+      const tgt = this.enemyBase();
+      if (!tgt) return;
+      const land = this.landingSpot(tgt[0], tgt[1]);
+      if (!land) return;
+      this.s.attacking = true;
+      this.s.wave++;
+      this.s.launchSize = military.length;
+      this.s.targetX = tgt[0]; this.s.targetY = tgt[1];
+      this.s.landX = land[0]; this.s.landY = land[1];
+      this.s.loadT = g.time;
+      if (g.isHuman(this.s.enemy) && this.s.wave === 1) g.events.push({ k: 'msg', o: this.s.enemy, to: this.s.enemy, text: `${this.p.name} is sailing for your island!` });
+    }
+    if (military.length < Math.max(3, this.s.launchSize * 0.3)) {
+      // beaten: whoever is still home stays home, the next wave comes later
+      this.s.attacking = false;
+      this.s.lastAttackT = g.time;
+      const gp = this.gatherPoint();
+      if (atHome.length) g.cmdMove(this.id, atHome.map((u) => u.id), gp[0], gp[1]);
+      return;
+    }
+    // board: soldiers at home walk to a transport with room
+    const room = new Map<number, number>();
+    for (const sh of ships) room.set(sh.id, (unitDef(sh.t).cargo ?? 0) - sh.cargo!.length);
+    for (const u of g.units.values()) if (u.o === this.id && u.task?.k === 'garrison' && room.has(u.task.id!)) room.set(u.task.id!, room.get(u.task.id!)! - 1);
+    const dock = this.blds.find((b) => b.t === 'dock' && b.done);
+    const [dkx, dky] = dock ? g.bcenter(dock) : this.base();
+    const ready = ships.filter((sh) => sh.task?.k !== 'unload' && (this.region(sh.x, sh.y) === home || Math.hypot(sh.x - dkx, sh.y - dky) < 30));
+    const defending = g.time - this.s.defendT < 10;
+    for (const u of defending ? [] : atHome) {
+      if (u.task?.k === 'garrison' || u.task?.k === 'attack') continue;
+      let best: Unit | null = null, bd = Infinity;
+      for (const sh of ready) {
+        if ((room.get(sh.id) ?? 0) <= 0 || sh.task?.k === 'unload') continue;
+        const dd = Math.hypot(sh.x - u.x, sh.y - u.y);
+        if (dd < bd) { bd = dd; best = sh; }
+      }
+      if (!best) break;
+      room.set(best.id, room.get(best.id)! - 1);
+      g.cmdGarrison(this.id, [u.id], best.id);
+    }
+    // sail: a full ship (or one that has waited long enough) takes its troops over
+    const waiting = atHome.some((u) => u.task?.k === 'garrison');
+    for (const sh of ships) {
+      const n = sh.cargo!.length;
+      if (n && sh.task?.k !== 'unload' && ((room.get(sh.id) ?? 0) <= 0 || !waiting || g.time - this.s.loadT > 50)) {
+        g.cmdUnload(this.id, [sh.id], this.s.landX, this.s.landY);
+      } else if (!n && !sh.task && dock && Math.hypot(sh.x - dkx, sh.y - dky) > 8) {
+        // empty and idle away from home: come back for the next load
+        const w = nearestFree(g.grid, dkx, dky, true, 6);
+        if (w) g.cmdMove(this.id, [sh.id], w[0], w[1]);
+      }
+    }
+    if (!waiting && !aboard.length) this.s.loadT = g.time;
+    // landed troops march on the enemy
+    const idle = ashore.filter((u) => !u.task);
+    if (idle.length) {
+      const tgt = this.enemyBase();
+      if (!tgt) { this.s.attacking = false; return; }
+      this.s.targetX = tgt[0]; this.s.targetY = tgt[1];
+      g.cmdMove(this.id, idle.filter((u) => !unitDef(u.t).cls.includes('siege')).map((u) => u.id), tgt[0], tgt[1], { am: true });
+      for (const u of idle) {
+        if (!unitDef(u.t).cls.includes('siege')) continue;
+        const b = this.nearestEnemyBuilding(u.x, u.y);
+        if (b) g.cmdTarget(this.id, [u.id], b.id);
+      }
+    }
   }
 
   private nearestEnemyBuilding(x: number, y: number): Building | null {

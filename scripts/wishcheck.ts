@@ -1,0 +1,238 @@
+/** Simulation checks for: more fish, gatherers moving on to the next patch, trees and fish growing back,
+ *  archers on stone walls, and the Islands map with transports and overseas AI attacks. */
+import assert from 'node:assert/strict';
+import { Game, TICK } from '../src/sim/game';
+import { generateMap } from '../src/sim/mapgen';
+import type { Settings, Unit } from '../src/sim/types';
+
+const base = (mapType: Settings['mapType'], seed = 42, size = 120): Settings => ({
+  mapType, mapSize: size, startRes: 'high', startAge: 3, popCap: 200, victory: 'standard', reveal: 'all', speed: 1, seed,
+  players: [
+    { civ: 'franks', human: true, team: 0, diff: 1, color: 1, name: 'You' },
+    { civ: 'britons', human: false, team: 0, diff: 2, color: 2, name: 'Enemy' },
+  ],
+});
+const run = (g: Game, seconds: number) => { for (let i = 0; i < Math.round(seconds / TICK); i++) g.tick(); };
+const fresh = (s: Settings) => { const g = new Game(s); g.ais = []; return g; };
+const fishOf = (t: Settings['mapType']) => generateMap(base(t), 2).nodes.filter((n) => n.t === 'fish').length;
+let checks = 0;
+const ok = (cond: unknown, msg: string) => { assert(cond, msg); checks++; };
+
+// 1. More fish in the water
+ok(fishOf('lakes') >= 25, `Lakes has plenty of fish (${fishOf('lakes')})`);
+ok(fishOf('coastal') >= 50, `Coastal has plenty of fish (${fishOf('coastal')})`);
+
+// 2. A villager whose stone runs out walks on to the next stone patch, even if it is far away
+{
+  const g = fresh(base('arabia'));
+  const me = g.human;
+  const stones = [...g.nodes.values()].filter((n) => n.t === 'stone');
+  const reg = (x: number, y: number) => g.grid.landRegionAt(x, y);
+  // a stone patch with another one 12-35 tiles away and nothing in between
+  let first = null as (typeof stones)[number] | null;
+  for (const a of stones) {
+    const near = stones.filter((b) => b !== a && Math.hypot(b.x - a.x, b.y - a.y) < 10);
+    const far = stones.filter((b) => Math.hypot(b.x - a.x, b.y - a.y) >= 12 && Math.hypot(b.x - a.x, b.y - a.y) < 35 && reg(b.x, b.y) === reg(a.x, a.y));
+    if (far.length && near.length < 8) { first = a; for (const n of near) g.removeNode(n); break; }
+  }
+  ok(first, 'Found a stone patch for the test');
+  first!.amt = 3;
+  const v = g.spawnUnit('villager', me, first!.x + 1.5, first!.y + 0.5);
+  g.cmdTarget(me, [v.id], first!.id);
+  run(g, 40);
+  const tgt = v.task ? g.get(v.task.id) : undefined;
+  ok(v.task?.k === 'gather', `Villager keeps working after the patch ran out (task ${v.task?.k})`);
+  ok(tgt && tgt.k === 'r' && tgt.t === 'stone' && tgt.id !== first!.id, 'It went on to another stone patch');
+}
+
+// 3. A fishing ship whose shoal is fished out sails on to the next shoal in the same water
+{
+  const g = fresh(base('lakes'));
+  const me = g.human;
+  const fish = [...g.nodes.values()].filter((n) => n.t === 'fish');
+  const f0 = fish.find((a) => fish.some((b) => b !== a && g.grid.waterRegionAt(b.x, b.y) === g.grid.waterRegionAt(a.x, a.y)))!;
+  ok(f0, 'Found a lake with two shoals');
+  // a dock to deliver to
+  let dockOk = false;
+  for (let r = 2; r < 25 && !dockOk; r++) for (let a = 0; a < 16 && !dockOk; a++) {
+    const x = Math.round(f0.x + Math.cos(a) * r), y = Math.round(f0.y + Math.sin(a) * r);
+    if (g.canPlace(me, 'dock', x, y, false)) { g.addBuilding('dock', me, x, y, true); dockOk = true; }
+  }
+  ok(dockOk, 'Placed a dock on the lake');
+  f0.amt = 2;
+  const ship = g.spawnUnit('fishing_ship', me, f0.x + 0.5, f0.y + 1.5);
+  const free = (() => { for (let r = 1; r < 5; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) if (g.grid.passable(f0.x + dx + 0.5, f0.y + dy + 0.5, true)) return [f0.x + dx + 0.5, f0.y + dy + 0.5]; return null; })();
+  if (free) { ship.x = free[0]; ship.y = free[1]; }
+  g.cmdTarget(me, [ship.id], f0.id);
+  run(g, 60);
+  const tgt = ship.task ? g.get(ship.task.id) : undefined;
+  ok(ship.task?.k === 'gather' && tgt?.k === 'r' && tgt.t === 'fish' && tgt.id !== f0.id, `Fishing ship moved on to the next shoal (task ${ship.task?.k})`);
+}
+
+// 4. Trees grow back on their tile; fished-out shoals reappear somewhere else in the same water
+{
+  const g = fresh(base('lakes'));
+  const me = g.human;
+  // an edge tree with open ground next to it
+  const tree = [...g.nodes.values()].find((n) => n.t === 'tree' && g.grid.passable(n.x + 1.5, n.y + 0.5, false) && g.grid.passable(n.x + 2.5, n.y + 0.5, false))!;
+  const v = g.spawnUnit('villager', me, tree.x + 1.6, tree.y + 0.5);
+  // fell it fast
+  tree.amt = 1;
+  g.cmdTarget(me, [v.id], tree.id);
+  run(g, 15);
+  ok(!g.nodes.has(tree.id), 'The tree was felled');
+  g.killUnit(v, 0, true);
+  run(g, 20);
+  const fish0 = [...g.nodes.values()].filter((n) => n.t === 'fish').length;
+  const shoal = [...g.nodes.values()].find((n) => n.t === 'fish')!;
+  const wr = g.grid.waterRegionAt(shoal.x, shoal.y);
+  shoal.amt = 1;
+  const ship = g.spawnUnit('fishing_ship', me, shoal.x + 0.5, shoal.y + 0.5);
+  g.cmdTarget(me, [ship.id], shoal.id);
+  run(g, 10);
+  g.killUnit(ship, 0, true);
+  ok(!g.nodes.has(shoal.id), 'The shoal was fished out');
+  ok(g.regrow.length >= 2, 'Both wait to grow back');
+  run(g, 400);
+  const back = g.grid.occ[tree.y * g.grid.size + tree.x];
+  ok(back && g.nodes.get(back)?.t === 'tree', 'The tree grew back on its tile');
+  const fish1 = [...g.nodes.values()].filter((n) => n.t === 'fish');
+  ok(fish1.length === fish0, `Fish count is back (${fish0} → ${fish1.length})`);
+  ok(!g.grid.occ[shoal.y * g.grid.size + shoal.x] || g.nodes.get(g.grid.occ[shoal.y * g.grid.size + shoal.x])?.t !== 'fish', 'The new shoal is somewhere else');
+  ok(fish1.some((n) => g.grid.waterRegionAt(n.x, n.y) === wr && n.id > shoal.id), 'It is in the same water');
+  // saves keep the queue
+  const save = g.save();
+  save.regrow = [{ t: 'tree', x: 1, y: 1, at: 99, tries: 0 }];
+  const g2 = new Game(save.settings, JSON.parse(JSON.stringify(save)));
+  ok(g2.regrow.length === 1, 'The regrow queue survives save and load');
+}
+
+// 5. Archers stand on stone walls, one per segment, and shoot from there
+{
+  const g = fresh(base('arabia'));
+  const me = g.human, foe = me === 1 ? 2 : 1;
+  const tc = [...g.buildings.values()].find((b) => b.o === me && b.t === 'town_center')!;
+  const [cx, cy] = g.bcenter(tc);
+  // a straight wall of 6 segments on free ground
+  let wall: { x: number; y: number } | null = null;
+  for (let r = 8; r < 30 && !wall; r++) for (let a = 0; a < 24 && !wall; a++) {
+    const x = Math.round(cx + Math.cos(a / 3.8) * r), y = Math.round(cy + Math.sin(a / 3.8) * r);
+    let fine = true;
+    for (let k = 0; k < 6; k++) if (!g.canPlace(me, 'stone_wall', x + k, y, false)) fine = false;
+    for (let k = -1; k < 7; k++) for (const dy of [-3, -2, -1, 1, 2, 3]) if (!g.grid.passable(x + k + 0.5, y + dy + 0.5, false)) fine = false;
+    if (fine) wall = { x, y };
+  }
+  ok(wall, 'Found room for a wall');
+  const segs = Array.from({ length: 6 }, (_, k) => g.addBuilding('stone_wall', me, wall!.x + k, wall!.y, true));
+  const archers = [0, 1, 2].map((k) => g.spawnUnit('crossbowman', me, wall!.x + k + 0.5, wall!.y + 2.5));
+  const militia = g.spawnUnit('man_at_arms', me, wall!.x + 4.5, wall!.y + 2.5);
+  ok(!g.canGarrison(militia, segs[0]), 'Only foot archers can man a wall');
+  ok(!g.canGarrison(g.spawnUnit('cavalry_archer', me, wall!.x + 1, wall!.y + 3), segs[0]), 'Mounted archers cannot');
+  g.cmdGarrison(me, archers.map((u) => u.id), segs[1].id);
+  run(g, 20);
+  const on = archers.filter((u) => u.inside && segs.some((s) => s.id === u.inside));
+  ok(on.length === 3, `All three archers are on the wall (${on.length})`);
+  ok(new Set(on.map((u) => u.inside)).size === 3, 'Each on its own segment');
+  ok(segs.every((s) => s.gar.length <= 1), 'No segment holds more than one');
+  const victim = g.spawnUnit('militia', foe, wall!.x + 2.5, wall!.y - 4);
+  victim.task = null;
+  const hp0 = victim.hp;
+  run(g, 4);
+  ok(victim.hp < hp0 || victim.dead !== undefined, 'They shoot an enemy in range');
+  ok(archers.every((u) => u.inside), 'And stay on the wall while doing so');
+  const view = g.save(); // survives a save
+  ok(view.units.filter((u) => u.inside && segs.some((s) => s.id === u.inside)).length === 3, 'Saved with their wall');
+  // coming down: one press brings the whole line down
+  g.cmdUngarrison(me, segs[0].id);
+  ok(archers.every((u) => !u.inside), 'Ungarrison brings all archers of the wall line down');
+  ok(archers.every((u) => g.grid.passable(u.x, u.y, false, (o) => o === me)), 'They land on walkable ground');
+  // a destroyed segment drops its archer
+  g.cmdGarrison(me, [archers[0].id], segs[3].id);
+  run(g, 15);
+  const seg = g.buildings.get(archers[0].inside!)!;
+  ok(seg, 'Archer back on the wall');
+  g.destroyBuilding(seg, foe);
+  ok(!archers[0].inside && archers[0].dead === undefined, 'A destroyed segment drops its archer alive');
+}
+
+// 6. Islands: every player on their own island; transports carry troops across
+for (const [n, size] of [[2, 120], [3, 120], [4, 144], [6, 144], [8, 168]] as const) {
+  const s = base('islands', 11, size);
+  s.players = Array.from({ length: n }, (_, i) => ({ civ: 'franks', human: i === 0, team: 0, diff: 1, color: i + 1, name: `P${i}` }));
+  const gen = generateMap(s, n);
+  gen.grid.computeRegions();
+  const regs = gen.starts.map((st) => gen.grid.region[st.cy * gen.grid.size + st.cx]);
+  ok(regs.every((r) => r >= 0) && new Set(regs).size === n, `${n} players on ${size}: everyone on their own island`);
+  const area = regs.map((r) => gen.grid.region.reduce((c, v) => c + (v === r ? 1 : 0), 0));
+  ok(Math.min(...area) > 450, `${n} players on ${size}: islands are big (${Math.min(...area)} tiles or more)`);
+}
+{
+  const g = fresh(base('islands'));
+  const me = g.human, foe = me === 1 ? 2 : 1;
+  const myTc = [...g.buildings.values()].find((b) => b.o === me && b.t === 'town_center')!;
+  const foeTc = [...g.buildings.values()].find((b) => b.o === foe && b.t === 'town_center')!;
+  const homeR = g.grid.landRegionAt(...g.bcenter(myTc)), foeR = g.grid.landRegionAt(...g.bcenter(foeTc));
+  ok(homeR !== foeR, 'The two towns are on different islands');
+  // walking over is impossible
+  const S = g.grid.size;
+  let shore: [number, number] | null = null, sea: [number, number] | null = null, beach: [number, number] | null = null, bd = Infinity;
+  const [fx, fy] = g.bcenter(foeTc);
+  for (let y = 1; y < S - 1; y++) for (let x = 1; x < S - 1; x++) {
+    const i = y * S + x;
+    if (g.grid.region[i] === homeR && g.grid.landOk(i)) {
+      const w = [[1, 0], [-1, 0], [0, 1], [0, -1]].find(([dx, dy]) => g.grid.passable(x + dx + 0.5, y + dy + 0.5, true));
+      const d = Math.hypot(x - fx, y - fy);
+      if (w && d < bd) { bd = d; shore = [x + 0.5, y + 0.5]; sea = [x + w[0] * 2 + 0.5, y + w[1] * 2 + 0.5]; }
+    }
+  }
+  let bb = Infinity;
+  for (let y = 1; y < S - 1; y++) for (let x = 1; x < S - 1; x++) {
+    const i = y * S + x;
+    if (g.grid.region[i] !== foeR || !g.grid.landOk(i)) continue;
+    if (![[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => g.grid.passable(x + dx + 0.5, y + dy + 0.5, true))) continue;
+    const d = Math.hypot(x - shore![0], y - shore![1]);
+    if (d < bb) { bb = d; beach = [x + 0.5, y + 0.5]; }
+  }
+  ok(shore && sea && beach, 'Found a shore, the sea and an enemy beach');
+  const troops: Unit[] = [0, 1, 2, 3, 4].map((k) => g.spawnUnit('knight', me, shore![0] + (k % 2) * 0.4, shore![1] + Math.floor(k / 2) * 0.4));
+  g.cmdMove(me, troops.map((u) => u.id), fx, fy);
+  run(g, 60);
+  ok(troops.every((u) => g.grid.landRegionAt(u.x, u.y) === homeR), 'Land units cannot walk to the enemy island');
+  const ferry = g.spawnUnit('transport_ship', me, sea![0], sea![1]);
+  g.cmdGarrison(me, troops.map((u) => u.id), ferry.id);
+  run(g, 40);
+  ok(ferry.cargo!.length === 5, `All five board the transport (${ferry.cargo!.length})`);
+  g.cmdUnload(me, [ferry.id], beach![0], beach![1]);
+  run(g, 120);
+  ok(ferry.cargo!.length === 0, 'The transport unloaded');
+  ok(troops.every((u) => !u.inside && g.grid.landRegionAt(u.x, u.y) === foeR), 'The troops stand on the enemy island');
+}
+// the computer sails over too
+{
+  const s = base('islands', 42, 120);
+  s.startAge = 1; s.startRes = 'standard'; s.popCap = 150; s.reveal = 'normal';
+  s.players = [
+    { civ: 'britons', human: true, team: 0, diff: 1, color: 1, name: 'Idle human' },
+    { civ: 'franks', human: false, team: 0, diff: 2, color: 2, name: 'AI A' },
+    { civ: 'mongols', human: false, team: 0, diff: 2, color: 3, name: 'AI B' },
+  ];
+  const g = new Game(s);
+  for (const u of [...g.units.values()]) if (u.o === 1) g.units.delete(u.id);
+  const homes = new Map<number, number>();
+  for (const b of g.buildings.values()) if (b.t === 'town_center') homes.set(b.o, g.grid.landRegionAt(...g.bcenter(b)));
+  let landed = 0, transports = 0;
+  for (let i = 0; i < 40 * 60 / TICK && !g.over; i++) {
+    g.tick();
+    if (i % 50) continue;
+    for (const u of g.units.values()) {
+      if (u.o < 2 || u.dead !== undefined || u.inside) continue;
+      if (u.t === 'transport_ship') transports = Math.max(transports, 1);
+      const r = g.grid.landRegionAt(u.x, u.y);
+      if (r >= 0 && r !== homes.get(u.o)) landed++;
+    }
+  }
+  ok(transports > 0, 'The computer builds transport ships on Islands');
+  ok(landed > 0, 'The computer lands troops on another island');
+}
+
+console.log(`Wish checks passed (${checks}): more fish, gatherers move on, regrowth, archers on walls, Islands with transports and AI invasions.`);
