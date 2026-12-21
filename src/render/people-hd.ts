@@ -222,6 +222,12 @@ function hdItem(mb: MB, item: HandFn) {
       mb.box(0.045, 0.08, 0.008, P.steel, 0.13, g + 0.02, 0, { rz: -0.2, surface: 'metal' });
       return true;
     }
+    case 'scimitar': {
+      cy(mb, 0.011, 0.011, 0.08, 8, P.dleather, -0.012, g, 0, { rz: Math.PI / 2, surface: 'leather' });
+      mb.box(0.012, 0.012, 0.09, P.brass, 0.032, g, 0, { surface: 'gold' });
+      for (let i = 0; i < 5; i++) mb.box(0.062, 0.032 + i * 0.003, 0.005, P.steel, 0.068 + i * 0.056, g + 0.004 * i * i, 0, { rz: 0.07 * i, surface: 'metal' });
+      return true;
+    }
     case 'katana': {
       cy(mb, 0.011, 0.011, 0.11, 8, '#2a2222', -0.02, g, 0, { rz: Math.PI / 2, surface: 'cloth' });
       cy(mb, 0.026, 0.026, 0.01, 12, P.gold, 0.04, g, 0, { rz: Math.PI / 2, surface: 'gold' });
@@ -393,6 +399,27 @@ function headHD(mb: MB, s: Spec, skin: Col) {
       mb.add(DOM(), P.dsteel, -0.002, y + 0.006, 0, { surface: 'metal' }, 0.058, 0.064, 0.056);
       cy(mb, 0.059, 0.059, 0.012, 20, P.dsteel, -0.002, y + 0.008, 0, { surface: 'metal' });
       mb.box(0.012, 0.025, 0.06, P.dsteel, 0.055, y + 0.005, 0, { surface: 'metal' });
+      break;
+    case 'spiked':
+      // Oriental spiked helmet over a turban wrap, with a mail aventail
+      mb.add(DOM(), P.steel, -0.002, y + 0.01, 0, { surface: 'metal' }, 0.058, 0.075, 0.056);
+      mb.add(TORUS, P.white, -0.002, y + 0.014, 0, { rx: Math.PI / 2, surface: 'cloth' }, 0.06, 0.06, 0.22);
+      cy(mb, 0, 0.016, 0.06, 12, P.brass, -0.002, y + 0.105, 0, { surface: 'gold' });
+      mb.add(DOM(), P.mail, -0.012, y - 0.02, 0, { surface: 'metal', rx: Math.PI }, 0.06, 0.045, 0.06);
+      bead(mb, 0.01, P.team, 0.058, y + 0.02, 0, { team: true, surface: 'gold' });
+      break;
+    case 'kasa':
+      // conical straw hat
+      capHair(0.6);
+      cy(mb, 0.004, 0.125, 0.055, 24, P.straw, -0.004, y + 0.048, 0, { surface: 'thatch' });
+      cy(mb, 0.05, 0.05, 0.008, 16, P.team, -0.004, y + 0.026, 0, { team: true, surface: 'cloth' });
+      break;
+    case 'fur':
+      // Nordic fur cap with a team-coloured band
+      capHair(0.6);
+      cy(mb, 0.058, 0.064, 0.05, 20, '#6b5038', -0.004, y + 0.035, 0, { surface: 'wool' });
+      mb.add(DOM(), '#6b5038', -0.004, y + 0.058, 0, { surface: 'wool' }, 0.058, 0.03, 0.056);
+      mb.add(TORUS, P.team, -0.004, y + 0.016, 0, { team: true, rx: Math.PI / 2, surface: 'cloth' }, 0.064, 0.064, 0.12);
       break;
     case 'turban':
       mb.add(ELL(), P.white, -0.006, y + 0.03, 0, { surface: 'cloth' }, 0.064, 0.045, 0.062);

@@ -27,10 +27,10 @@ export function getModel(key: string, realistic = false, flat = false): ModelGeo
   const mb = new MB(realistic || flat, context, flat);
   let rig: Rig | undefined;
   if (key.startsWith('r:')) {
-    const [, t, raw] = key.split(':');
+    const [, t, raw, reg] = key.split(':');
     const [v, lod] = (raw ?? '').split('@');
     setHDLod(+(lod ?? 0));
-    rig = buildRigged(mb, t, v ?? '');
+    rig = buildRigged(mb, t, v ?? '', reg ?? 'w');
     setHDLod(0);
   } else buildModel(mb, key);
   const g = mb.build();
@@ -187,6 +187,28 @@ function ship(mb: MB, t: string, pose: string) {
   mb.box(0.2, 0.025, 0.025, C.dwood, L * 0.55, 0.3, 0, { rz: 0.35 });
   const sail = (x: number, h: number, w: number) => {
     mb.cyl(0.025, 0.03, h, 5, C.dwood, x, 0.25 + h / 2, 0);
+    if (R === 'o') {
+      // lateen: long slanted yard with a triangular sail
+      const pts: [number, number][] = [[-w * 0.9, h * 1.0], [w * 0.75, h * 0.2], [w * 0.55, h * 0.75]];
+      for (const side of [1, -1]) {
+        const tri = new THREE.Shape();
+        const ps = side > 0 ? pts : [...pts].reverse();
+        tri.moveTo(ps[0][0], ps[0][1]); tri.lineTo(ps[1][0], ps[1][1]); tri.lineTo(ps[2][0], ps[2][1]); tri.lineTo(ps[0][0], ps[0][1]);
+        const g = new THREE.ShapeGeometry(tri);
+        mb.add(g, '#e6dccb', x, 0.25, side * 0.008, { surface: 'cloth' });
+        g.dispose();
+      }
+      mb.box(w * 1.75, 0.025, 0.025, C.dwood, x - w * 0.07, 0.25 + h * 0.6, 0, { rz: -Math.atan2(h * 0.8, w * 1.65) });
+      mb.box(w * 0.3, h * 0.12, 0.02, C.team, x + w * 0.35, 0.25 + h * 0.55, 0, { team: true });
+      return;
+    }
+    if (R === 'e') {
+      // junk: battened lug sail in red-brown matting
+      mb.box(0.02, h * 0.72, w * 1.05, '#a9583a', x + 0.04, 0.25 + h * 0.55, 0, { surface: 'cloth' });
+      for (let i = 0; i < 6; i++) mb.box(0.035, 0.018, w * 1.1, C.dwood, x + 0.05, 0.25 + h * (0.22 + i * 0.13), 0, { surface: 'wood' });
+      mb.box(0.014, h * 0.25, w * 0.3, C.team, x + 0.055, 0.25 + h * 0.6, 0, { team: true });
+      return;
+    }
     if (mb.realistic) {
       const cloth = new THREE.PlaneGeometry(w, h * 0.6, 8, 6);
       cloth.rotateY(Math.PI / 2);
@@ -197,8 +219,11 @@ function ship(mb: MB, t: string, pose: string) {
       cloth.scale(-1, 1, -1);
       mb.add(cloth, '#d8cfb9', x + 0.035, 0.25 + h * 0.55, 0, { surface: 'cloth' });
       cloth.dispose();
-      mb.box(0.012, h * 0.35, w * 0.12, C.team, x + 0.135, 0.25 + h * 0.55, 0, { team: true });
-      mb.box(0.012, h * 0.05, w * 0.36, C.team, x + 0.136, 0.25 + h * 0.58, 0, { team: true });
+      if (R === 'n') for (const dz of [-0.3, 0, 0.3]) mb.box(0.012, h * 0.58, w * 0.12, C.team, x + 0.135, 0.25 + h * 0.55, dz * w, { team: true });
+      else {
+        mb.box(0.012, h * 0.35, w * 0.12, C.team, x + 0.135, 0.25 + h * 0.55, 0, { team: true });
+        mb.box(0.012, h * 0.05, w * 0.36, C.team, x + 0.136, 0.25 + h * 0.58, 0, { team: true });
+      }
     } else mb.box(0.03, h * 0.6, w, C.team, x + 0.03, 0.25 + h * 0.55, 0, { team: true });
     mb.box(0.04, 0.03, w + 0.06, C.dwood, x + 0.03, 0.25 + h * 0.86, 0);
   };
@@ -237,6 +262,18 @@ function ship(mb: MB, t: string, pose: string) {
       mb.box(0.3, 0.2, W * 0.9, '#6b4428', -L * 0.38, 0.42, 0);
       if (t === 'cannon_galleon') for (let i = 0; i < 3; i++) for (const s of [-1, 1]) mb.cyl(0.03, 0.035, 0.14, 6, C.black, -0.2 + i * 0.25, 0.2, (W / 2 + 0.04) * s, { rx: Math.PI / 2 });
       break;
+  }
+  if (R === 'n') {
+    // dragon-head prow and a row of round shields along the rails
+    mb.cyl(0.03, 0.04, 0.3, 6, C.dwood, L * 0.52, 0.42, 0, { rz: -0.5 });
+    mb.box(0.12, 0.06, 0.06, C.dwood, L * 0.6, 0.56, 0, { rz: 0.2 });
+    mb.box(0.03, 0.05, 0.012, '#c4283a', L * 0.66, 0.55, 0);
+    for (let i = 0; i < 5; i++) for (const s of [-1, 1]) mb.cyl(0.07, 0.07, 0.015, 10, i % 2 ? C.team : '#c9b48a', -L * 0.3 + i * L * 0.15, 0.28, (W / 2 + 0.01) * s, { rx: Math.PI / 2, ...(i % 2 ? { team: true } : {}) });
+  }
+  if (R === 'e') {
+    // high square stern with a red lacquer gallery
+    mb.box(0.18, 0.2, W * 0.8, '#7a2b25', -L * 0.42, 0.52, 0, { surface: 'wood' });
+    mb.box(0.2, 0.03, W * 0.86, C.gold, -L * 0.42, 0.63, 0);
   }
   if (mb.realistic) detailShip(mb, L, W);
 }
@@ -1045,7 +1082,7 @@ function effect(mb: MB, t: string) {
 function buildModel(mb: MB, key: string) {
   const parts = key.split(':');
   switch (parts[0]) {
-    case 'u': buildUnit(mb, parts[1], parts[2] ?? 'idle', parts[3] ?? ''); break;
+    case 'u': R = (parts[4] ?? 'w') as Region; try { buildUnit(mb, parts[1], parts[2] ?? 'idle', parts[3] ?? ''); } finally { R = 'w'; } break;
     case 'b': buildBuilding(mb, parts[1], +(parts[2] ?? 1), +(parts[3] ?? 0), (parts[4] ?? 'w') as Region); break;
     case 'found': foundation(mb, +parts[1]); break;
     case 'scaffold': scaffold(mb, +parts[1], +parts[2]); break;

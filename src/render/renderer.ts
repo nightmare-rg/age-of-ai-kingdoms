@@ -535,7 +535,8 @@ export class Renderer {
       }
     } else if (u.t === 'monk') variant = u.relic ? 'relic' : '';
     else if (u.t === 'trebuchet') variant = u.packed ? 'packed' : 'deployed';
-    return `u:${u.t}:${pose}:${variant}`;
+    const reg = unitDef(u.t).cls.includes('ship') ? CIV_STYLE[g.players[u.o]?.civ] : undefined;
+    return reg && reg !== 'w' ? `u:${u.t}:${pose}:${variant}:${reg}` : `u:${u.t}:${pose}:${variant}`;
   }
 
   // ------------------------------------------------------------------ skeletal animation selection
@@ -547,8 +548,10 @@ export class Renderer {
   rigKey(u: Unit) {
     // realistic characters swap to a lighter model beyond close-up zoom (or always on low quality)
     const lod = this.realism && (this.zoom > (this.quality === 'high' ? 13 : 9.5) || this.quality === 'low') ? '@1' : '';
-    if (u.t === 'villager') return `r:villager:${u.fem ? 'f' : 'm'}${lod}`;
-    return `r:${u.t}:${lod}`;
+    const civ = this.game.players[u.o]?.civ;
+    const reg = civ && CIV_STYLE[civ] !== 'w' ? `:${CIV_STYLE[civ]}` : '';
+    if (u.t === 'villager') return `r:villager:${u.fem ? 'f' : 'm'}${lod}${reg}`;
+    return `r:${u.t}:${lod}${reg}`;
   }
 
   private animFor(u: Unit, x: number, y: number) {

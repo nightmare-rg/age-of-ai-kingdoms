@@ -96,8 +96,10 @@ export function runGallery(which: string) {
   if (which.startsWith('styles:')) {
     // one building type in the four regional styles (western, Nordic, Oriental, East Asian) for one age
     const [, t, a] = which.split(':') as [string, keyof typeof BUILDINGS, string];
-    const s = BUILDINGS[t].size;
-    (['w', 'n', 'o', 'e'] as const).forEach((r, i) => put(`b:${t}:${a}:0:${r}`, 0, (3 - i) * (s + 1.6), 0));
+    if (t in BUILDINGS) {
+      const s = BUILDINGS[t].size;
+      (['w', 'n', 'o', 'e'] as const).forEach((r, i) => put(`b:${t}:${a}:0:${r}`, 0, (3 - i) * (s + 1.6), 0));
+    } else (['w', 'n', 'o', 'e'] as const).forEach((r, i) => put(`u:${t}:idle::${r}`, 0, (3 - i) * 2.4, 0));
   }
   if (which === 'renaissance') {
     // showcase of the fifth age: buildings in a row, then the new war machines
@@ -116,7 +118,9 @@ export function runGallery(which: string) {
   }
   // animated rigged characters: each row a unit type, each column a clip
   let animate: ((t: number) => void) | null = null;
-  if (which.startsWith('people')) {
+  if (which.startsWith('people') || which.startsWith('troops')) {
+    // troops:<types…> shows each unit type (rows) in the four regional styles w, n, o, e (columns)
+    const troops = which.startsWith('troops');
     const lit = assets ? makeRealismMaterial(assets.model, null, wind) : new THREE.MeshLambertMaterial({ vertexColors: true });
     const basic = new THREE.MeshBasicMaterial();
     const mats = { lit, unlit: basic, add: basic, overlay: basic, ghost: basic } as Record<MatKind, THREE.Material>;
@@ -127,23 +131,24 @@ export function runGallery(which: string) {
     const hClips = [CLIP.IDLE, CLIP.WALK, CLIP.READY, CLIP.SWING, CLIP.THRUST, CLIP.BOW, CLIP.AIM, CLIP.THROW, CLIP.CHOP, CLIP.HOE, CLIP.FORAGE, CLIP.HAMMER, CLIP.PRAY, CLIP.CARRY, CLIP.HEAL, CLIP.DEAD];
     const col = new THREE.Color('#2f6fe4');
     types.forEach((t, row) => {
-      const clips = QUADS.has(t) ? [QCLIP.IDLE, QCLIP.WALK, QCLIP.GALLOP, QCLIP.ATTACK, QCLIP.DEAD] : hClips;
-      clips.forEach((clip, i) => focuses.set(`${t}: clip ${clip}`, [i * 1.3 + (realistic ? 6 : 0), row * (only.length ? 2.5 : 1.5) + (realistic ? 6 : 0)]));
+      const clips = troops ? [0, 1, 2, 3] : QUADS.has(t) ? [QCLIP.IDLE, QCLIP.WALK, QCLIP.GALLOP, QCLIP.ATTACK, QCLIP.DEAD] : hClips;
+      clips.forEach((clip, i) => focuses.set(troops ? `${t}: ${'wnoe'[i]}` : `${t}: clip ${clip}`, [i * 1.3 + (realistic ? 6 : 0), row * (only.length ? 2.5 : 1.5) + (realistic ? 6 : 0)]));
     });
     animate = (time: number) => {
       B.begin();
       types.forEach((t, row) => {
         const quad = QUADS.has(t), mounted = MOUNTED.has(t);
-        const clips = quad ? [QCLIP.IDLE, QCLIP.WALK, QCLIP.GALLOP, QCLIP.ATTACK, QCLIP.DEAD] : hClips;
+        const clips = troops ? [CLIP.IDLE, CLIP.IDLE, CLIP.IDLE, CLIP.IDLE] : quad ? [QCLIP.IDLE, QCLIP.WALK, QCLIP.GALLOP, QCLIP.ATTACK, QCLIP.DEAD] : hClips;
         clips.forEach((c, i) => {
           const cyclic = quad ? c !== QCLIP.ATTACK : ![CLIP.SWING, CLIP.THRUST, CLIP.BOW, CLIP.AIM, CLIP.THROW].includes(c as never);
           const ph = cyclic ? time * (c === CLIP.IDLE ? 0.25 : 1) : (time * 0.8) % 1.3 / 1.3;
-          const key = t === 'villager' ? `r:villager:${villagerVariant}` : `r:${t}:`;
+          const reg = troops ? `:${'wnoe'[i]}` : '';
+          const key = (t === 'villager' ? `r:villager:${villagerVariant}` : `r:${t}:`) + reg;
           const show0 = t === 'villager' ? (c === CLIP.HOE ? TAG.HOE : c === CLIP.HAMMER ? TAG.HAMMER : c === CLIP.FORAGE ? TAG.BASKET : TAG.AXE) : 0;
           const show1 = t === 'villager' && c === CLIP.CARRY ? TAG.C_WOOD : 0;
           const roll = c === (quad ? QCLIP.DEAD : CLIP.DEAD) ? 1.45 : 0;
           const mclip = mounted ? (c === CLIP.WALK ? QCLIP.GALLOP : QCLIP.IDLE) : 0;
-          B.addRig(key, i * 1.3 + (realistic ? 6 : 0), 0, row * (only.length ? 2.5 : 1.5) + (realistic ? 6 : 0), -0.6, 1, col, null, c, ph, mclip, time * 1.2, show0, show1, roll);
+          B.addRig(key, troops ? 6 - row * 1.6 : i * 1.3 + (realistic ? 6 : 0), 0, troops ? 6 + (3 - i) * 1.0 : row * (only.length ? 2.5 : 1.5) + (realistic ? 6 : 0), -0.6, 1, col, null, c, ph, mclip, time * 1.2, show0, show1, roll);
         });
       });
       B.end();

@@ -69,6 +69,11 @@ const bigSword: Hand = tagged('bigSword', (m: MB) => {
   m.cone(0.02, 0.06, 4, C.metal, 0.55, -0.012, 0, { rz: -Math.PI / 2 });
   m.box(0.1, 0.024, 0.024, C.leather, -0.02, -0.012, 0);
 });
+const scimitar: Hand = tagged('scimitar', (m: MB) => {
+  m.box(0.03, 0.022, 0.09, C.gold, 0.035, -0.012, 0);
+  for (let i = 0; i < 4; i++) m.box(0.085, 0.034 + i * 0.004, 0.01, C.metal, 0.09 + i * 0.075, -0.012 + 0.003 * i * i, 0, { rz: 0.06 * i });
+  m.box(0.08, 0.022, 0.022, C.leather, -0.02, -0.012, 0);
+});
 const katana: Hand = tagged('katana', (m: MB) => {
   m.cyl(0.03, 0.03, 0.012, 8, C.gold, 0.03, -0.012, 0, { rz: Math.PI / 2 });
   m.box(0.36, 0.022, 0.009, C.white, 0.22, -0.006, 0, { rz: 0.06 });
@@ -278,6 +283,21 @@ function head(mb: MB, s: Spec, skin: Col) {
       mb.ball(0.1, C.white, -0.01, y + 0.05, 0, {}, 0.7, 1);
       mb.ball(0.025, C.team, 0.085, y + 0.06, 0, { team: true });
       break;
+    case 'spiked':
+      cap(C.metal, 0.75, 0.035, 0.09);
+      mb.cyl(0.098, 0.098, 0.03, 10, C.white, -0.005, y + 0.03, 0);
+      mb.cone(0.045, 0.12, 8, C.metal, -0.004, y + 0.14, 0);
+      mb.ball(0.02, C.team, 0.09, y + 0.035, 0, { team: true });
+      break;
+    case 'kasa':
+      cap(hair, 0.55, 0.0);
+      mb.cone(0.17, 0.08, 12, C.straw, -0.005, y + 0.085, 0);
+      break;
+    case 'fur':
+      cap(hair, 0.6, 0.0);
+      mb.cyl(0.095, 0.1, 0.07, 10, '#6b5038', -0.005, y + 0.055, 0);
+      mb.cyl(0.102, 0.102, 0.02, 10, C.team, -0.005, y + 0.03, 0, { team: true });
+      break;
     case 'bald':
       break;
   }
@@ -285,7 +305,43 @@ function head(mb: MB, s: Spec, skin: Col) {
 
 // ---------------------------------------------------------------- human body
 
+/** Regional look of the civilisation being drawn (see CIV_STYLE) and the unit type, set by buildRigged. */
+let PR = 'w', PT = '';
+const UNIQUE = new Set(['longbowman', 'throwing_axeman', 'teutonic_knight', 'mangudai', 'cataphract', 'samurai', 'berserk', 'mameluke', 'war_elephant', 'chu_ko_nu']);
+const HEADS: Record<string, Record<string, string>> = {
+  n: { helmet: 'viking', kettle: 'viking', great: 'nasal', coif: 'nasal', feather: 'viking', lobster: 'viking', cap: 'fur', cavalier: 'fur', straw: 'fur' },
+  o: { helmet: 'spiked', nasal: 'spiked', kettle: 'spiked', great: 'spiked', coif: 'spiked', lobster: 'spiked', cap: 'turban', hair: 'turban', hood: 'turban', feather: 'turban', cavalier: 'turban', straw: 'turban' },
+  e: { helmet: 'samurai', nasal: 'samurai', kettle: 'samurai', great: 'samurai', coif: 'samurai', lobster: 'samurai', cap: 'kasa', hair: 'kasa', hood: 'kasa', feather: 'kasa', cavalier: 'kasa', straw: 'kasa' },
+};
+/** Re-dress a spec in the regional style: headgear, shields, blades and armour colours. Unique units keep their own look. */
+function regionSpec(s: Spec): Spec {
+  if (PR === 'w' || UNIQUE.has(PT)) return s;
+  const o: Spec = { ...s };
+  const h = HEADS[PR][s.head ?? 'hair'];
+  if (h && !(PT === 'monk' && PR !== 'e')) o.head = h;
+  if (PT === 'monk') { if (PR === 'e') { o.head = 'bald'; o.shirt = o.robe = '#c8892a'; } return o; }
+  if (s.shield && s.shield.shape === 'kite') o.shield = { ...s.shield, shape: PR === 'e' ? 'tower' : 'round' };
+  if (PR === 'n') { o.hair = s.hair ?? C.blond; if (PT !== 'villager' && !s.female) o.beard = s.beard ?? C.blond; if (o.cape === undefined && s.chain) o.cape = true; }
+  if (PR === 'o') {
+    if (s.right && (s.right as { kind?: string }).kind === 'sword') o.right = scimitar;
+    if (s.chest === C.metal || s.chest === C.mail) o.chest = C.gold;
+    if (PT !== 'villager' && !s.female) o.beard = s.beard ?? C.black;
+    o.hair = C.black;
+    if (s.pants === C.dmetal) o.pants = '#e6dfcf';
+  }
+  if (PR === 'e') {
+    if (s.right && ['sword', 'bigSword'].includes((s.right as { kind?: string }).kind ?? '')) o.right = katana;
+    for (const k of ['chest', 'pauldron'] as const) if (s[k] === C.metal || s[k] === C.mail || s[k] === '#cfd4da' || s[k] === '#c6ccd2') o[k] = k === 'chest' ? '#7a2b25' : '#5a2222';
+    if (s.chain) o.chain = '#3a2a2a';
+    if (s.forearm === C.metal || s.forearm === C.mail) o.forearm = '#3a2a2a';
+    o.hair = C.black; o.beard = undefined;
+    if (s.pants === C.dmetal) o.pants = '#2f2f3a';
+  }
+  return o;
+}
+
 export function human(mb: MB, s: Spec, piv: Float32Array, ox = 0, oy = 0) {
+  s = regionSpec(s);
   if (mb.realistic) { humanHD(mb, s, piv, ox, oy); return; }
   const scale = mb.realistic ? HUMAN_SCALE : [1, 1, 1];
   const sp = (b: number, x: number, y: number, z: number) => { piv[b * 3] = x * scale[0] + ox; piv[b * 3 + 1] = y * scale[1] + oy; piv[b * 3 + 2] = z * scale[2]; };
@@ -756,7 +812,12 @@ export const MOUNTED = new Set(['scout_cavalry', 'light_cavalry', 'hussar', 'kni
 export const QUADS = new Set(['sheep', 'deer', 'boar', 'wolf']);
 
 /** Build a rigged unit model. Returns the rig description. */
-export function buildRigged(mb: MB, t: string, variant: string): Rig {
+export function buildRigged(mb: MB, t: string, variant: string, reg = 'w'): Rig {
+  PR = reg; PT = t;
+  try { return buildRiggedIn(mb, t, variant); } finally { PR = 'w'; PT = ''; }
+}
+
+function buildRiggedIn(mb: MB, t: string, variant: string): Rig {
   const piv = pivots();
   let style: number = STYLE.NONE;
   let mounted = false, quadOnly = false;
