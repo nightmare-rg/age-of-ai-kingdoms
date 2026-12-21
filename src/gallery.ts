@@ -79,13 +79,28 @@ export function runGallery(which: string) {
     for (const t of Object.keys(BUILDINGS)) {
       x = 0;
       const s = BUILDINGS[t as keyof typeof BUILDINGS].size;
-      for (const age of [1, 2, 3, 4]) { put(`b:${t}:${age}`, x, z, 0); x += s + 1.5; }
+      for (const age of [1, 2, 3, 4, 5]) { put(`b:${t}:${age}`, x, z, 0); x += s + 1.5; }
       put(`found:${s}`, x, z, 0); x += s + 1.5;
       put(`scaffold:${s}:2`, x, z, 0); x += s + 1.5;
       put(`rubble:${s}`, x, z, 0);
       if (t === 'house') for (const v of [1, 2]) { x += s + 1.5; for (const age of [2, 3]) { put(`b:house:${age}:${v}`, x, z, 0); x += s + 1.5; } }
       z += s + 1.5;
     }
+  }
+  if (which.startsWith('ages:')) {
+    // one building type through all five ages, side by side
+    const t = which.split(':')[1] as keyof typeof BUILDINGS;
+    const s = BUILDINGS[t].size;
+    for (let age = 1; age <= 5; age++) put(`b:${t}:${age}`, 0, (5 - age) * (s + 1.6), 0);
+  }
+  if (which === 'renaissance') {
+    // showcase of the fifth age: buildings in a row, then the new war machines
+    let bx = 0;
+    for (const t of ['bank', 'town_center', 'university', 'barracks', 'market', 'house']) { put(`b:${t}:5`, bx, 0, 0); bx += BUILDINGS[t as keyof typeof BUILDINGS].size + 3; }
+    put('b:house:4', bx, 0, 0);
+    put('u:field_cannon:idle:', 0, 8);
+    put('u:field_cannon:atk2:', 2, 8);
+    put('u:frigate:idle:', 6, 8);
   }
   if (which === 'misc') {
     for (let v = 0; v < 6; v++) { put(`tree:${v}:`, v * 1.5, 0); put(`tree:${v}:palm`, v * 1.5, 2); }

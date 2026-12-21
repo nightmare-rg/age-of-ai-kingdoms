@@ -132,6 +132,19 @@ function siege(mb: MB, t: string, pose: string, variant: string) {
       }
       break;
     }
+    case 'field_cannon': {
+      // light Renaissance field piece: two big spoked wheels, split trail, long bronze barrel
+      wheels(mb, [0], 0.27, 0.2);
+      mb.box(0.75, 0.05, 0.07, C.dwood, -0.3, 0.13, 0.08, { rz: 0.17, ry: 0.12 });
+      mb.box(0.75, 0.05, 0.07, C.dwood, -0.3, 0.13, -0.08, { rz: 0.17, ry: -0.12 });
+      const kick = pose === 'atk2' ? -0.1 : 0;
+      mb.cyl(0.055, 0.08, 0.95, 10, '#a9793a', 0.2 + kick, 0.34, 0, { rz: Math.PI / 2 - 0.05, surface: 'gold' });
+      mb.cyl(0.075, 0.075, 0.05, 10, '#8a6230', 0.65 + kick, 0.36, 0, { rz: Math.PI / 2, surface: 'metal' });
+      mb.ball(0.07, '#8a6230', -0.27 + kick, 0.32, 0, { surface: 'metal' });
+      mb.box(0.16, 0.05, 0.2, C.team, -0.45, 0.1, 0, { team: true });
+      if (pose === 'atk2') mb.ball(0.1, '#d9d4c8', 0.8, 0.38, 0);
+      break;
+    }
     case 'bombard_cannon': {
       wheels(mb, [0], 0.24, 0.17);
       mb.box(0.7, 0.06, 0.16, C.dwood, -0.15, 0.14, 0, { rz: 0.15 });
@@ -160,9 +173,9 @@ function hullGeo(L: number, W: number, h: number, taper: number, segments = 4): 
 }
 
 function ship(mb: MB, t: string, pose: string) {
-  const L = t === 'fishing_ship' ? 1.0 : t === 'transport_ship' ? 1.3 : t === 'galleon' || t === 'cannon_galleon' ? 1.6 : 1.4;
-  const W = t === 'transport_ship' ? 0.62 : t === 'fishing_ship' ? 0.42 : 0.5;
-  const hullC = t === 'galleon' || t === 'cannon_galleon' ? '#5a3a22' : C.wood;
+  const L = t === 'fishing_ship' ? 1.0 : t === 'transport_ship' ? 1.3 : t === 'frigate' ? 1.75 : t === 'galleon' || t === 'cannon_galleon' ? 1.6 : 1.4;
+  const W = t === 'transport_ship' ? 0.62 : t === 'fishing_ship' ? 0.42 : t === 'frigate' ? 0.56 : 0.5;
+  const hullC = t === 'galleon' || t === 'cannon_galleon' ? '#5a3a22' : t === 'frigate' ? '#3b2a1e' : C.wood;
   // hull: narrow keel, wider upper hull, deck, rails
   mb.add(hullGeo(L * 0.9, W, 0.14, 0.62, mb.realistic ? 16 : 4), C.dwood, 0, -0.06, 0);
   mb.add(hullGeo(L, W, 0.2, 1, mb.realistic ? 16 : 4), hullC, 0, 0.06, 0);
@@ -205,6 +218,19 @@ function ship(mb: MB, t: string, pose: string) {
       if (t === 'war_galley') sail(-0.4, 0.6, 0.45);
       if (t === 'fire_galley') { mb.cyl(0.08, 0.05, 0.12, 6, C.dmetal, L * 0.42, 0.34, 0); mb.ball(0.07, '#ff7a1c', L * 0.42, 0.45, 0); }
       break;
+    case 'frigate':
+      // three masts, raised stern castle, painted gun strake with two rows of cannons per side
+      sail(0.42, 1.0, 0.62);
+      sail(0.0, 1.15, 0.7);
+      sail(-0.42, 0.85, 0.55);
+      mb.box(0.36, 0.24, W * 0.92, '#4a3322', -L * 0.38, 0.44, 0);
+      mb.box(0.38, 0.03, W * 0.96, C.gold, -L * 0.38, 0.57, 0);
+      for (const s of [-1, 1]) {
+        mb.box(L * 0.8, 0.05, 0.012, '#c9a13b', 0, 0.21, (W / 2 + 0.005) * s);
+        for (let i = 0; i < 5; i++) for (const y of [0.17, 0.25]) mb.cyl(0.022, 0.026, 0.12, 6, C.black, -0.45 + i * 0.2, y, (W / 2 + 0.04) * s, { rx: Math.PI / 2 });
+      }
+      mb.box(0.3, 0.02, 0.02, C.dwood, L * 0.6, 0.34, 0, { rz: 0.3 });
+      break;
     case 'galleon': case 'cannon_galleon':
       sail(0.3, 1.0, 0.65);
       sail(-0.25, 0.8, 0.55);
@@ -216,7 +242,7 @@ function ship(mb: MB, t: string, pose: string) {
 }
 
 function buildUnit(mb: MB, t: string, pose: string, variant: string) {
-  const naval = ['fishing_ship', 'transport_ship', 'galley', 'war_galley', 'galleon', 'fire_galley', 'cannon_galleon', 'trade_cog'];
+  const naval = ['fishing_ship', 'transport_ship', 'galley', 'war_galley', 'galleon', 'fire_galley', 'cannon_galleon', 'trade_cog', 'frigate'];
   if (naval.includes(t)) {
     if (pose === 'dead') { mb.push(0, -0.25, 0, 0.6, 0, 0.3); ship(mb, t, 'idle'); mb.pop(); return; }
     return ship(mb, t, pose);
@@ -234,6 +260,7 @@ const STYLES: Style[] = [
   { wall: '#e8dcc0', wall2: '#6e4a2a', roof: '#8e5a34', roof2: '#6e4428', trim: '#5a3b20', base: '#8f877a', win: '#2a2018' },
   { wall: '#d4ccb9', wall2: '#9d968a', roof: '#b0503a', roof2: '#8f3d2c', trim: '#6b625a', base: '#8a8378', win: '#30353f' },
   { wall: '#ece6da', wall2: '#b0a898', roof: '#3f5f8a', roof2: '#2f4a6e', trim: '#d4a83a', base: '#9a9284', win: '#2e3f5a' },
+  { wall: '#f2dfb4', wall2: '#d8c39a', roof: '#b5532e', roof2: '#8f3f22', trim: '#c9a13b', base: '#b9ad98', win: '#26344a' },
 ];
 
 function plinth(mb: MB, w: number, d: number, st: Style, h = 0.12) {
@@ -335,7 +362,7 @@ function buildBuilding(mb: MB, t: string, tier: number, variant = 0) {
   const st = STYLES[tier];
   const stone = tier >= 3;
   if (mb.realistic) {
-    mb.surfaces.set(st.wall, tier === 1 ? 'wood' : 'plaster');
+    mb.surfaces.set(st.wall, tier === 1 ? 'wood' : tier >= 5 ? 'stone' : 'plaster');
     mb.surfaces.set(st.wall2, tier <= 2 ? 'wood' : 'stone');
     mb.surfaces.set(st.roof, tier === 1 ? 'thatch' : tier === 4 ? 'slate' : 'tile');
     mb.surfaces.set(st.roof2, tier === 1 ? 'thatch' : tier === 4 ? 'slate' : 'tile');
@@ -368,7 +395,7 @@ function buildBuilding(mb: MB, t: string, tier: number, variant = 0) {
       mb.pop();
       // corner annexes
       for (const [x, z] of [[1.45, 1.45], [-1.45, 1.45], [1.45, -1.45], [-1.45, -1.45]]) {
-        if (stone) tower(mb, 0.36, 1.5, st, tier, x, z, tier === 4);
+        if (stone) tower(mb, 0.36, 1.5, st, tier, x, z, tier >= 4);
         else { mb.boxB(0.7, 0.7, 0.7, st.wall, x, 0.14, z); mb.pyramid(0.95, 0.95, 0.5, st.roof, x, 0.84, z); }
       }
       banner(mb, 1.9, 0.14, 1.2, 0.9, 0.3);
@@ -508,6 +535,31 @@ function buildBuilding(mb: MB, t: string, tier: number, variant = 0) {
       banner(mb, 1.2, 0.1, -1.2, 1.1, 0.35);
       break;
     }
+    case 'bank': {
+      // Renaissance counting house: stucco hall, columned portico on the door side, gilded dome and coin chests
+      const t5 = STYLES[Math.max(5, tier)];
+      plinth(mb, 2.85, 2.85, t5, 0.08);
+      for (let i = 0; i < 3; i++) mb.boxB(0.18, 0.05, 2.0 - i * 0.1, t5.base, 1.32 - i * 0.12, 0.08 + i * 0.05, 0);
+      mb.boxB(1.8, 1.25, 2.3, t5.wall, -0.35, 0.08, 0);
+      mb.boxB(1.86, 0.12, 2.36, t5.wall2, -0.35, 0.08, 0);
+      mb.boxB(1.9, 0.08, 2.4, t5.trim, -0.35, 1.33, 0);
+      for (let i = 0; i < 4; i++) mb.cylB(0.07, 0.08, 1.12, 8, t5.wall, 0.95, 0.23, -0.75 + i * 0.5);
+      mb.boxB(0.5, 0.12, 2.0, t5.wall2, 0.85, 1.33, 0);
+      mb.gable(0.55, 2.05, 0.38, t5.roof, 0.85, 1.45, 0);
+      mb.gable(1.9, 2.4, 0.5, t5.roof, -0.35, 1.41, 0);
+      mb.cylB(0.42, 0.45, 0.28, 12, t5.wall2, -0.35, 1.7, 0);
+      mb.ball(0.42, '#d4a83a', -0.35, 1.98, 0, { surface: 'gold' }, 0.85, 1);
+      mb.ball(0.07, C.gold, -0.35, 2.36, 0);
+      mb.box(0.03, 0.55, 0.32, C.dwood, 0.55, 0.36, 0);
+      windows(mb, 1.8, 2.3, 0.75, t5, 2, true);
+      for (let i = 0; i < 2; i++) {
+        mb.boxB(0.34, 0.22, 0.24, C.dwood, 0.95, 0.08, 1.15 - i * 2.3);
+        mb.ball(0.07, C.gold, 0.9, 0.34, 1.15 - i * 2.3);
+        mb.ball(0.06, C.gold, 1.02, 0.33, 1.1 - i * 2.3);
+      }
+      banner(mb, -1.25, 1.33, 1.1, 0.8, 0.26);
+      break;
+    }
     case 'market': {
       plinth(mb, 2.85, 2.85, st, 0.06);
       house(mb, 1.3, 1.1, 0.8, st, tier, 0.55, -0.7, -0.7, 0.06);
@@ -612,7 +664,7 @@ function buildBuilding(mb: MB, t: string, tier: number, variant = 0) {
         mb.pyramid(0.95, 0.95, 0.45, st.roof, 0, 2.4, 0);
         banner(mb, 0, 2.85, 0, 0.4, 0.22);
       } else {
-        const h = tier === 4 ? 2.9 : 2.5;
+        const h = tier >= 4 ? 2.9 : 2.5;
         mb.cylB(0.38, 0.44, h, 8, st.wall2, 0, 0.06, 0);
         mb.cylB(0.46, 0.46, 0.1, 8, st.base, 0, h, 0);
         for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; mb.boxB(0.1, 0.14, 0.1, st.wall2, Math.cos(a) * 0.4, h + 0.1, Math.sin(a) * 0.4); }

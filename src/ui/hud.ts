@@ -235,7 +235,7 @@ export class Hud {
       const q = b.q[0];
       if (q?.tech && TECH_BY_ID[q.tech].isAge) { ageProg = q.t / q.total; ageLeft = Math.max(0, q.total - q.t); }
     }
-    const roman = ['', 'I', 'II', 'III', 'IV'];
+    const roman = ['', 'I', 'II', 'III', 'IV', 'V'];
     const ageEl = $('age-badge');
     ageEl.classList.toggle('busy', ageProg >= 0);
     ageEl.innerHTML = ageProg >= 0
@@ -311,8 +311,8 @@ export class Hud {
       el.classList.toggle('age', !!c.age);
       (el.querySelector('.cnt') as HTMLElement).textContent = c.count ? String(c.count) : '';
       // age-locked: grey art with the required age's numeral; other blocks just grey out
-      const need = /Requires (?:the )?(Feudal|Castle|Imperial)/.exec(c.disabled ?? '')?.[1];
-      const lock = need ? ({ Feudal: 'II', Castle: 'III', Imperial: 'IV' } as Record<string, string>)[need] : '';
+      const need = /for the Renaissance/.test(c.disabled ?? '') ? 'Renaissance' : /Requires (?:the )?(Feudal|Castle|Imperial|Renaissance)/.exec(c.disabled ?? '')?.[1];
+      const lock = need ? ({ Feudal: 'II', Castle: 'III', Imperial: 'IV', Renaissance: 'V' } as Record<string, string>)[need] : '';
       const lockEl = el.querySelector('.lock') as HTMLElement;
       if (lockEl.textContent !== lock) lockEl.textContent = lock;
       el.classList.toggle('locked', !!lock);

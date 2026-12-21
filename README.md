@@ -11,7 +11,7 @@ This is a fork of [robjos1-coder/age-of-ai-kingdoms](https://github.com/robjos1-
 
 ## Features
 
-- **Four ages** — Dark, Feudal, Castle, Imperial — with the AoE2 "two buildings + resources" advancement rule; buildings change style each age.
+- **Five ages** — Dark, Feudal, Castle, Imperial and the Renaissance — with the AoE2 "two buildings + resources" advancement rule; buildings change style each age.
 - **10 civilizations** (Britons, Franks, Teutons, Mongols, Byzantines, Japanese, Vikings, Saracens, Persians, Chinese) with bonuses, unique units and unique technologies.
 - **~45 unit types**: militia → champion line, spearman → halberdier, archers, skirmishers, cavalry archers, hand cannoneers, scouts → hussars, knights → paladins, camels, rams, mangonels/onagers, scorpions, bombard cannons, trebuchets (pack/unpack), monks, fishing ships, transports, galleys/galleons, fire galleys, cannon galleons, and 10 unique units.
 - **~80 technologies**: Loom, Wheelbarrow, farming/woodcutting/mining upgrades, Blacksmith attack & armour lines, University, Monastery, unit upgrade lines, Conscription, unique techs.
@@ -39,6 +39,7 @@ All additions are by [nightmare-rg](https://github.com/nightmare-rg) on top of t
 - Faster map generation (about 3×).
 - **Islands map**: every player starts on a big island of their own, the only way to the enemy is by sea (Dock, Transport Ships, warships). The AI builds a fleet and lands troops. Option **"Teams on islands"** (single player and LAN lobby): team mates share one big island, or every player keeps an own island.
 - **Auto ferry**: select land units and click a spot or an enemy on another island. Free transport ships pick them up at the nearest shore, sail over and the units carry on with the order.
+- **Renaissance (5th age)**: research it at the Town Center in the Imperial Age (needs two Castle Age buildings, 1500 food + 1200 gold). Adds Musketeer (Barracks), Cuirassier (Stable), Field Cannon (Siege Workshop), Frigate (Dock) and the Bank (up to 2, 0.5 gold/s, needs a Market). Every production building gets a Renaissance upgrade (Printing Press, Seed Drill, Sawmill, Blast Mining, Copper Sheathing, Pike and Shot, Paper Cartridges, Remount, Rifled Barrels, Steel Plate, Star Forts, Gunnery, Reformation, Limbers, Banking, Bastions). Buildings get a sandstone and terracotta look; games can also start in the Renaissance. The AI advances and uses it too.
 - **Transport upgrades** at the Dock, one per age: Larger Hulls (Feudal), Reinforced Hulls (Castle), Great Transports (Imperial). Each adds +5 units (5 → 20) plus HP, armour or speed.
 - **Archers on stone walls**: foot archers and crossbowmen can man stone walls (one per segment, a group spreads out), shoot from the top with +1 range and step down on the home side with Exit.
 - **More fish**: about three to five times more fish on water maps.

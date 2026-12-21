@@ -497,7 +497,7 @@ export class Renderer {
 
   buildingKey(b: Building) {
     const age = this.game.players[b.o]?.age ?? 1;
-    const tier = Math.max(1, Math.min(4, age));
+    const tier = Math.max(1, Math.min(5, age));
     return b.t === 'house' ? `b:house:${tier}:${b.id % 3}` : `b:${b.t}:${tier}`;
   }
 

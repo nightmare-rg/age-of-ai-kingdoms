@@ -88,6 +88,7 @@ export const ICON: Record<string, string> = {
   age2: S('<circle cx="12" cy="12" r="10" fill="#6b4a2b" stroke="#f0c860" stroke-width="2"/><text x="12" y="16.5" text-anchor="middle" font-size="12" font-family="serif" font-weight="bold" fill="#f0c860">II</text>'),
   age3: S('<circle cx="12" cy="12" r="10" fill="#4a4a5a" stroke="#f0c860" stroke-width="2"/><text x="12" y="16.5" text-anchor="middle" font-size="11" font-family="serif" font-weight="bold" fill="#f0c860">III</text>'),
   age4: S('<circle cx="12" cy="12" r="10" fill="#2f4a6e" stroke="#f0c860" stroke-width="2"/><text x="12" y="16.5" text-anchor="middle" font-size="12" font-family="serif" font-weight="bold" fill="#f0c860">IV</text>'),
+  age5: S('<circle cx="12" cy="12" r="10" fill="#7a2f22" stroke="#f0c860" stroke-width="2"/><text x="12" y="16.5" text-anchor="middle" font-size="13" font-family="serif" font-weight="bold" fill="#f0c860">V</text>'),
   atk: S('<path d="M5 19L17 7" stroke="#e0e6ee" stroke-width="3"/><path d="M4 15l5 5" stroke="#c9a040" stroke-width="2.6"/>'),
   marmor: S('<path d="M12 2l8 3v6c0 5-4 9-8 11-4-2-8-6-8-11V5z" fill="#aab2bc"/>'),
   parmor: S('<path d="M12 2l8 3v6c0 5-4 9-8 11-4-2-8-6-8-11V5z" fill="#8a9ab0"/><path d="M7 12h10" stroke="#3a2a1c" stroke-width="1.6"/><path d="M15 9l3 3-3 3" stroke="#3a2a1c" stroke-width="1.6" fill="none"/>'),
@@ -125,6 +126,8 @@ const TECH_GLYPH: Record<string, [string, string?]> = {
   masonry: ['masonry', 'I'], architecture: ['masonry', 'II'], murder_holes: ['murderholes'],
   guard_tower: ['tower', 'I'], keep: ['tower', 'II'],
   sanctity: ['halo'], fervor: ['fervor'], atonement: ['convert'], block_printing: ['book'],
+  seed_drill: ['farm', 'IV'], sawmill: ['axe', 'IV'], blast_mining: ['gold', 'III'],
+  steel_plate: ['armor', 'IV'], star_forts: ['masonry', 'III'], reformation: ['convert'],
 };
 const UNIQUE_GLYPH: Record<string, string> = {
   yeomen: 'arrow', chivalry: 'horse', ironclad: 'siege', nomads: 'pop', greek_fire: 'fire', kataparuto: 'siege',

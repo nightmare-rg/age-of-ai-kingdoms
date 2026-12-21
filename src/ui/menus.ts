@@ -133,7 +133,7 @@ export class Menus {
       <h3>Rules</h3>
       <div class="grid2">
         <label class="f">Starting resources<select id="s-res"><option value="standard">Standard</option><option value="medium">Medium</option><option value="high">High</option></select></label>
-        <label class="f">Starting age<select id="s-age">${[1, 2, 3, 4].map((a) => `<option value="${a}">${AGE_NAMES[a]}</option>`).join('')}</select></label>
+        <label class="f">Starting age<select id="s-age">${[1, 2, 3, 4, 5].map((a) => `<option value="${a}">${AGE_NAMES[a]}</option>`).join('')}</select></label>
         <label class="f">Population limit<select id="s-pop">${POP_CAPS.map((n) => `<option value="${n}">${n}</option>`).join('')}</select></label>
         <label class="f">Victory<select id="s-vic"><option value="standard">Standard (conquest, wonder, relics)</option><option value="conquest">Conquest only</option></select></label>
         <label class="f">Reveal map<select id="s-rev"><option value="normal">Normal</option><option value="explored">Explored</option><option value="all">All visible</option></select></label>
@@ -396,7 +396,7 @@ export class Menus {
         <li>Villagers gather <b>food</b> (sheep, berries, deer, boar, fish, farms), <b>wood</b>, <b>gold</b> and <b>stone</b>. Build Mills, Lumber Camps and Mining Camps next to resources so they walk less.</li>
         <li>Bring sheep home: they become yours when your units get close. Wild boar fight back — send several villagers!</li>
         <li>Each House supports 5 population. Keep your Town Center busy making villagers.</li>
-        <li>Advance through the <b>Dark, Feudal, Castle and Imperial Ages</b> at the Town Center. Each advance needs resources and two different buildings of your current age.</li>
+        <li>Advance through the <b>Dark, Feudal, Castle and Imperial Ages and the Renaissance</b> at the Town Center. Each advance needs resources and two different buildings of your current age (the Renaissance asks for two Castle Age buildings).</li>
       </ul>
       <h3>Combat</h3>
       <ul>
@@ -415,7 +415,7 @@ export class Menus {
       const military = s.kills * 10 + s.razed * 30;
       const eco = Math.floor((s.gathered.food + s.gathered.wood + s.gathered.gold + s.gathered.stone) / 10);
       const tech = s.techs * 15 + (p.age - 1) * 100;
-      return `<tr style="color:${p.color}"><td>${esc(p.name)}<br><small style="color:var(--muted)">${CIVS[p.civ].name}${p.defeated ? ' · defeated' : ''}</small></td><td>${military + eco + tech}</td><td>${s.kills}/${s.losses}</td><td>${s.razed}</td><td>${Math.floor(s.gathered.food)}/${Math.floor(s.gathered.wood)}/${Math.floor(s.gathered.gold)}/${Math.floor(s.gathered.stone)}</td><td>${AGE_NAMES[p.age].replace(' Age', '')}</td><td>${[2, 3, 4].map((a) => (s.ageT[a] ? fmtTime(s.ageT[a]) : '–')).join(' / ')}</td></tr>`;
+      return `<tr style="color:${p.color}"><td>${esc(p.name)}<br><small style="color:var(--muted)">${CIVS[p.civ].name}${p.defeated ? ' · defeated' : ''}</small></td><td>${military + eco + tech}</td><td>${s.kills}/${s.losses}</td><td>${s.razed}</td><td>${Math.floor(s.gathered.food)}/${Math.floor(s.gathered.wood)}/${Math.floor(s.gathered.gold)}/${Math.floor(s.gathered.stone)}</td><td>${AGE_NAMES[p.age].replace(' Age', '')}</td><td>${[2, 3, 4, 5].map((a) => (s.ageT[a] ? fmtTime(s.ageT[a]) : '–')).join(' / ')}</td></tr>`;
     }).join('');
     const w = g.timeLeftWonder();
     const objectives = final ? '' : `<p class="help">Destroy all enemies${g.settings.victory === 'standard' ? ', or build a Wonder and keep it for 400s, or hold all relics for 400s' : ''}.${w ? ` <b style="color:var(--gold)">${esc(g.players[w.o].name)} wins in ${Math.ceil(w.t)}s!</b>` : ''}</p>`;
@@ -487,7 +487,7 @@ export class Menus {
         <label class="f">Map size${sel('n-size', SIZES, r.mapSize)}</label>
         ${r.mapType === 'islands' ? `<label class="f">Teams on islands${sel('n-isle', [[0, 'Every player has an own island'], [1, 'Team mates share one big island']], r.teamIslands ? 1 : 0)}</label>` : ''}
         <label class="f">Starting resources${sel('n-res', [['standard', 'Standard'], ['medium', 'Medium'], ['high', 'High']], r.startRes)}</label>
-        <label class="f">Starting age${sel('n-age', [1, 2, 3, 4].map((a) => [a, AGE_NAMES[a]]), r.startAge)}</label>
+        <label class="f">Starting age${sel('n-age', [1, 2, 3, 4, 5].map((a) => [a, AGE_NAMES[a]]), r.startAge)}</label>
         <label class="f">Population limit${sel('n-pop', POP_CAPS.map((n) => [n, String(n)]), r.popCap)}</label>
         <label class="f">Victory${sel('n-vic', [['standard', 'Standard (conquest, wonder, relics)'], ['conquest', 'Conquest only']], r.victory)}</label>
         <label class="f">Reveal map${sel('n-rev', [['normal', 'Normal'], ['explored', 'Explored'], ['all', 'All visible']], r.reveal)}</label>

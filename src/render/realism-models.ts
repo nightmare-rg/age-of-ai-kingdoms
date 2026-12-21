@@ -379,10 +379,10 @@ export function detailShip(mb: MB, length: number, width: number) {
 
 export function detailSiege(mb: MB, type: string, variant: string) {
   if (type === 'scorpion' || type === 'heavy_scorpion' || type === 'trebuchet' && variant !== 'packed') return;
-  const r = type === 'bombard_cannon' ? 0.17 : type === 'trebuchet' ? 0.14 : type.includes('ram') ? 0.12 : 0.1;
-  const xs = type === 'bombard_cannon' ? [0] : type === 'trebuchet' ? [-0.45, 0.45] : [-0.28, 0.28];
+  const r = type === 'field_cannon' ? 0.2 : type === 'bombard_cannon' ? 0.17 : type === 'trebuchet' ? 0.14 : type.includes('ram') ? 0.12 : 0.1;
+  const xs = type === 'bombard_cannon' || type === 'field_cannon' ? [0] : type === 'trebuchet' ? [-0.45, 0.45] : [-0.28, 0.28];
   for (const x of xs) for (const side of [-1, 1]) {
-    const z = (type === 'bombard_cannon' ? 0.27 : type === 'trebuchet' || type.includes('ram') ? 0.33 : 0.29) * side;
+    const z = (type === 'bombard_cannon' || type === 'field_cannon' ? 0.27 : type === 'trebuchet' || type.includes('ram') ? 0.33 : 0.29) * side;
     for (let spoke = 0; spoke < 8; spoke++) mb.box(r * 1.7, 0.012, 0.017, '#8c775b', x, r, z, { rz: spoke * Math.PI / 4, surface: 'wood' });
     mb.cyl(r * 0.23, r * 0.23, 0.02, 12, '#777b7e', x, r, z + side * 0.012, { rx: Math.PI / 2, surface: 'metal' });
   }

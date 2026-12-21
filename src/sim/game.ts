@@ -1,7 +1,8 @@
 // The authoritative single-player simulation.
 
 import {
-  BUILDINGS, CIVS, CIV_LIST, GATHER_RATE, GATHER_RES, LINES, NODE_DEFS, PLAYER_COLORS, RELIC_GOLD_PER_S, TECH_BY_ID, TRAIN_QUEUE_MAX, FISH_SHIP_CARRY, WALL_TOP,
+  AGE_NAMES,
+  BUILDINGS, CIVS, CIV_LIST, GATHER_RATE, GATHER_RES, LINES, NODE_DEFS, PLAYER_COLORS, RELIC_GOLD_PER_S, BANK_GOLD_PER_S, TECH_BY_ID, TRAIN_QUEUE_MAX, FISH_SHIP_CARRY, WALL_TOP,
   buildingDef, unitDef,
   type BuildingKey, type CivId, type Cost, type GatherKind, type NodeKind, type Res, type UnitClass, type UnitKey,
 } from '../data/defs';
@@ -172,7 +173,7 @@ export class Game {
       if (p.civ === 'persians') { p.res.food += 50; p.res.wood += 50; }
       p.age = st.startAge;
       const civ = CIVS[p.civ];
-      if (civ.freeTechs) for (const t of civ.freeTechs) if (TECH_BY_ID[t].age <= 4) p.techs.push(t);
+      if (civ.freeTechs) for (const t of civ.freeTechs) if (TECH_BY_ID[t].age <= 5) p.techs.push(t);
       const tc = this.addBuilding('town_center', p.id, s.x, s.y, true);
       const nVil = st.startAge >= 3 ? 6 : 3;
       for (let k = 0; k < nVil; k++) {
@@ -426,6 +427,12 @@ export class Game {
         const g = b.relics.length * RELIC_GOLD_PER_S * dt;
         this.players[b.o].res.gold += g;
         this.players[b.o].stats.gathered.gold += g;
+      } else if (b.t === 'bank' && b.done && b.o) {
+        // Renaissance bank: steady interest
+        const p = this.players[b.o];
+        const g = BANK_GOLD_PER_S * eco(p, 'bankGold') * dt;
+        p.res.gold += g;
+        p.stats.gathered.gold += g;
       }
     }
     if (this.tickCount % 10 === 0 && this.regrow.length) this.updateRegrow();
@@ -2276,7 +2283,7 @@ export class Game {
     if (t.isAge) {
       p.age = t.isAge;
       p.stats.ageT[p.age] = this.time;
-      this.events.push({ k: 'age', o: p.id, text: `${p.name} advanced to the ${['', 'Dark', 'Feudal', 'Castle', 'Imperial'][p.age]} Age.` });
+      this.events.push({ k: 'age', o: p.id, text: `${p.name} advanced to the ${AGE_NAMES[p.age]}.` });
     } else {
       this.events.push({ k: 'research', o: p.id, t: id, text: this.isHuman(p.id) ? `${t.name} researched.` : undefined, x: b.x, y: b.y });
     }
@@ -2333,7 +2340,7 @@ export class Game {
   buildBlock(o: number, t: BuildingKey): string | null {
     const p = this.players[o];
     const d = buildingDef(t);
-    if (d.age > p.age) return `Requires ${['', 'Dark', 'Feudal', 'Castle', 'Imperial'][d.age]} Age`;
+    if (d.age > p.age) return `Requires ${AGE_NAMES[d.age]}`;
     if (d.req && !this.hasBuilding(o, d.req)) return `Requires a ${buildingDef(d.req).name}`;
     if (d.max && this.countBuildings(o, t) >= d.max) return 'Limit reached';
     return null;
@@ -2368,7 +2375,7 @@ export class Game {
     const d = unitDef(t);
     const line = d.line ? LINES[d.line] : null;
     const baseAge = line ? unitDef(line[0]).age : d.age;
-    if (baseAge > p.age) return `Requires ${['', 'Dark', 'Feudal', 'Castle', 'Imperial'][baseAge]} Age`;
+    if (baseAge > p.age) return `Requires ${AGE_NAMES[baseAge]}`;
     if (t === 'hand_cannoneer' || t === 'bombard_cannon' || t === 'cannon_galleon') {
       if (!p.techs.includes('chemistry')) return 'Requires Chemistry';
     }
@@ -2397,12 +2404,14 @@ export class Game {
   techBlock(o: number, id: string): string | null {
     const p = this.players[o];
     const t = TECH_BY_ID[id];
-    if (t.age > p.age) return `Requires ${['', 'Dark', 'Feudal', 'Castle', 'Imperial'][t.age]} Age`;
+    if (t.age > p.age) return `Requires ${AGE_NAMES[t.age]}`;
     if (t.req && !t.req.every((r) => p.techs.includes(r))) return `Requires ${t.req.map((r) => TECH_BY_ID[r].name).join(', ')}`;
     if (t.isAge) {
       const need = 2;
-      const have = this.ageUpBuildings(o, p.age);
-      if (have < need) return `Requires 2 different ${['', 'Dark', 'Feudal', 'Castle', 'Imperial'][p.age]} Age buildings (${have}/2)`;
+      // the Imperial Age has no buildings of its own: the Renaissance asks for two Castle Age ones
+      const ba = Math.min(p.age, 3);
+      const have = this.ageUpBuildings(o, ba);
+      if (have < need) return `Requires 2 different ${AGE_NAMES[ba]} buildings (${have}/2)${p.age >= 4 ? ' for the Renaissance' : ''}`;
       for (const b of this.buildings.values()) if (b.o === o && b.q.some((q) => q.tech && TECH_BY_ID[q.tech].isAge)) return 'Already advancing';
     }
     return null;

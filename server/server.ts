@@ -280,7 +280,7 @@ export function startHost(opts: HostOptions) {
         if (p.mapType && MAP_TYPES.includes(p.mapType)) rules.mapType = p.mapType;
         if (p.mapSize && [96, 120, 144, 168, 216, 256].includes(p.mapSize)) rules.mapSize = p.mapSize;
         if (p.startRes && ['standard', 'medium', 'high'].includes(p.startRes)) rules.startRes = p.startRes;
-        if (p.startAge && [1, 2, 3, 4].includes(p.startAge)) rules.startAge = p.startAge;
+        if (p.startAge && [1, 2, 3, 4, 5].includes(p.startAge)) rules.startAge = p.startAge;
         if (p.popCap && POP_CAPS.includes(p.popCap)) rules.popCap = p.popCap;
         if (p.victory && ['standard', 'conquest'].includes(p.victory)) rules.victory = p.victory;
         if (p.reveal && ['normal', 'explored', 'all'].includes(p.reveal)) rules.reveal = p.reveal;

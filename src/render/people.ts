@@ -252,6 +252,16 @@ function head(mb: MB, s: Spec, skin: Col) {
       mb.cyl(0.13, 0.13, 0.012, 10, C.dmetal, -0.005, y + 0.03, 0);
       mb.box(0.15, 0.035, 0.03, C.team, -0.07, y + 0.13, 0, { team: true, rz: 0.55 });
       break;
+    case 'cavalier':
+      cap('#2a2220', 0.7, 0.03, 0.09);
+      mb.cyl(0.16, 0.16, 0.012, 12, '#2a2220', -0.005, y + 0.035, 0);
+      mb.box(0.15, 0.035, 0.03, C.team, -0.07, y + 0.12, 0.05, { team: true, rz: 0.75 });
+      break;
+    case 'lobster':
+      cap(C.metal, 0.75, 0.035, 0.09);
+      mb.box(0.05, 0.08, 0.14, C.metal, -0.07, y - 0.04, 0, { rz: 0.4 });
+      mb.box(0.012, 0.06, 0.012, C.dmetal, 0.09, y - 0.005, 0);
+      break;
     case 'samurai':
       cap(C.black, 0.7, 0.04, 0.092);
       mb.box(0.03, 0.06, 0.2, '#3a2a2a', -0.02, y + 0.0, 0, { ry: 0 });
@@ -472,6 +482,7 @@ export function specFor(t: string): Spec {
     case 'skirmisher': return { style: STYLE.THROW, shirt: '#9b8a62', pants: C.brown, sleeve: T, sleeveTeam: true, head: 'cap', right: javelin, shield: { col: T, team: true, shape: 'buckler' }, quiver: true };
     case 'elite_skirmisher': return { style: STYLE.THROW, shirt: '#9b8a62', pants: C.brown, sleeve: T, sleeveTeam: true, head: 'helmet', right: javelin, shield: { col: T, team: true, shape: 'round' }, chest: '#8d7a5e', quiver: true };
     case 'hand_cannoneer': return { style: STYLE.GUN, shirt: T, shirtTeam: true, pants: C.brown, head: 'feather', chest: '#7a3a2a', right: gun, belt: C.leather, forearm: C.leather };
+    case 'musketeer': return { style: STYLE.GUN, shirt: T, shirtTeam: true, pants: '#2f2f3a', head: 'cavalier', chest: '#b89a6a', sleeve: T, sleeveTeam: true, right: gun, cape: true, belt: C.gold, forearm: C.leather, boots: C.leather };
     case 'longbowman': return { style: STYLE.BOW, shirt: '#3d6b35', pants: C.brown, sleeve: T, sleeveTeam: true, head: 'feather', left: bow(true), cape: true, belt: C.leather, quiver: true, forearm: C.leather };
     case 'throwing_axeman': return { style: STYLE.THROW, shirt: T, shirtTeam: true, pants: C.brown, head: 'hair', hair: C.blond, beard: C.blond, right: throwingAxe, shield: { col: T, team: true, shape: 'round' }, belt: C.leather };
     case 'teutonic_knight': return { style: STYLE.TWOHAND, shirt: C.white, pants: C.dmetal, head: 'great', chain: C.mail, chest: C.metal, pauldron: C.metal, right: bigSword, cape: true, bulk: 1.15, belt: C.black, forearm: C.metal, boots: C.dmetal };
@@ -586,6 +597,7 @@ function cavalry(mb: MB, t: string, piv: Float32Array): number {
     case 'knight': return make(C.horse2, { style: STYLE.ONEHAND, shirt: T, shirtTeam: true, pants: C.dmetal, head: 'great', chain: C.mail, chest: C.metal, right: sword(0.32), shield: { col: T, team: true, shape: 'kite' }, forearm: C.metal }, { barding: true });
     case 'cavalier': return make(C.horse4, { style: STYLE.SPEAR, shirt: T, shirtTeam: true, pants: C.dmetal, head: 'great', chain: C.mail, chest: C.metal, pauldron: C.metal, right: lance, shield: { col: T, team: true, shape: 'kite' }, forearm: C.metal }, { barding: true, armor: C.metal });
     case 'paladin': return make('#ebe5d8', { style: STYLE.SPEAR, shirt: T, shirtTeam: true, pants: C.dmetal, head: 'great', chain: C.mail, chest: '#dce1e6', pauldron: C.gold, right: lance, cape: true, shield: { col: T, team: true, shape: 'kite' }, forearm: C.metal }, { barding: true, armor: C.gold, mane: '#cfc6b4' });
+    case 'cuirassier': return make('#4a3022', { style: STYLE.ONEHAND, shirt: T, shirtTeam: true, pants: '#2f2f3a', head: 'lobster', chest: '#c6ccd2', pauldron: '#c6ccd2', right: sword(0.36), cape: true, forearm: C.metal, boots: C.leather }, { mane: C.black });
     case 'cataphract': return make('#4a3426', { style: STYLE.SPEAR, shirt: T, shirtTeam: true, pants: C.dmetal, head: 'nasal', chain: C.mail, chest: C.gold, right: lance, cape: true, forearm: C.gold }, { barding: true, armor: C.gold });
     case 'cavalry_archer': return make(C.horse, { style: STYLE.BOW, shirt: T, shirtTeam: true, pants: C.brown, head: 'hood', left: bow(), quiver: true });
     case 'heavy_cavalry_archer': return make(C.horse2, { style: STYLE.BOW, shirt: T, shirtTeam: true, pants: C.brown, head: 'helmet', chest: C.mail, left: bow(), quiver: true }, { barding: true });
@@ -736,11 +748,11 @@ function animal(mb: MB, t: string, piv: Float32Array) {
 
 export const RIGGED = new Set([
   'villager', 'monk', 'militia', 'man_at_arms', 'long_swordsman', 'two_handed_swordsman', 'champion', 'spearman', 'pikeman', 'halberdier',
-  'archer', 'crossbowman', 'arbalester', 'skirmisher', 'elite_skirmisher', 'hand_cannoneer', 'longbowman', 'throwing_axeman', 'teutonic_knight',
-  'samurai', 'berserk', 'chu_ko_nu', 'scout_cavalry', 'light_cavalry', 'hussar', 'knight', 'cavalier', 'paladin', 'cataphract', 'cavalry_archer',
+  'archer', 'crossbowman', 'arbalester', 'skirmisher', 'elite_skirmisher', 'hand_cannoneer', 'musketeer', 'longbowman', 'throwing_axeman', 'teutonic_knight',
+  'samurai', 'berserk', 'chu_ko_nu', 'scout_cavalry', 'light_cavalry', 'hussar', 'knight', 'cavalier', 'paladin', 'cuirassier', 'cataphract', 'cavalry_archer',
   'heavy_cavalry_archer', 'mangudai', 'camel_rider', 'heavy_camel_rider', 'mameluke', 'war_elephant', 'sheep', 'deer', 'boar', 'wolf',
 ]);
-export const MOUNTED = new Set(['scout_cavalry', 'light_cavalry', 'hussar', 'knight', 'cavalier', 'paladin', 'cataphract', 'cavalry_archer', 'heavy_cavalry_archer', 'mangudai', 'camel_rider', 'heavy_camel_rider', 'mameluke', 'war_elephant']);
+export const MOUNTED = new Set(['scout_cavalry', 'light_cavalry', 'hussar', 'knight', 'cavalier', 'paladin', 'cuirassier', 'cataphract', 'cavalry_archer', 'heavy_cavalry_archer', 'mangudai', 'camel_rider', 'heavy_camel_rider', 'mameluke', 'war_elephant']);
 export const QUADS = new Set(['sheep', 'deer', 'boar', 'wolf']);
 
 /** Build a rigged unit model. Returns the rig description. */

@@ -1,6 +1,6 @@
 // AoE4-style buildings for the realistic renderer.
 // Models face +X (doors on +X), origin at ground centre, footprint size s → extent ±s/2.
-// Tiers follow the ages: 1 log & thatch, 2 timber-frame & shingle, 3 stone + timber & clay tile, 4 dressed stone & slate.
+// Tiers follow the ages: 1 log & thatch, 2 timber-frame & shingle, 3 stone + timber & clay tile, 4 dressed stone & slate, 5 Renaissance sandstone & terracotta.
 
 import * as THREE from 'three';
 import type { MB, Col } from './mb';
@@ -18,6 +18,8 @@ function tierStyle(t: number): Tier {
   if (t <= 1) return { wall: K.log, wallS: 'wood', roof: K.thatch, roofS: 'thatch', frame: false, stone: false, logs: true, trim: K.timber };
   if (t === 2) return { wall: K.plaster, wallS: 'plaster', roof: K.shingle, roofS: 'tile', frame: true, stone: false, logs: false, trim: K.timber };
   if (t === 3) return { wall: K.plaster, wallS: 'plaster', roof: K.tile, roofS: 'tile', frame: true, stone: true, logs: false, trim: K.timber };
+  // 5 Renaissance: warm cream sandstone, terracotta roofs, gilded trim
+  if (t >= 5) return { wall: '#f2dfb4', wallS: 'stone', roof: '#b5532e', roofS: 'tile', frame: false, stone: true, logs: false, trim: K.gold };
   return { wall: K.stone, wallS: 'stone', roof: K.slate, roofS: 'slate', frame: false, stone: true, logs: false, trim: K.gold };
 }
 
@@ -626,8 +628,415 @@ function university(mb: MB, tier: number) {
   banner(mb, -1.25, y0, 1.25, 1.4, 0.34);
 }
 
+// ---------------------------------------------------------------- Renaissance (tier 5)
+// Italianate palazzi: rusticated ground floors, warm stucco upper floors with string courses and
+// cornices, arched and pedimented windows with shutters, low hip roofs, loggias, domes and campanili.
+
+const RN = { stuccoS: 'skin' as Surface, stucco: '#f4c890', rust: '#ebe2cf', trim: '#f6f0e2', roof: '#c4603e', dome: '#c4603e', copper: '#7fb59b', shutter: '#4f6b45', dark: '#2e2822' };
+const CORNERS = [[1, 1], [1, -1], [-1, 1], [-1, -1]] as const;
+const HEMI = new THREE.SphereGeometry(1, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2);
+const RIBS = Array.from({ length: 8 }, (_, i) => new THREE.SphereGeometry(1, 2, 10, i * Math.PI / 4 - 0.035, 0.07, 0.04, Math.PI / 2 - 0.04));
+
+/** Low hip roof: a short ridge along the longer side, all four slopes. */
+function hipRoof(mb: MB, w: number, d: number, h: number, x: number, z: number, y0: number, col: Col = RN.roof) {
+  mb.pyramid(w, d, h, col, x, y0, z, { surface: 'tile' });
+  const ridge = Math.abs(w - d) * 0.5;
+  if (ridge > 0.05) {
+    if (w > d) mb.add(TRI, col, x, y0, z, { ry: Math.PI / 2, surface: 'tile' }, ridge * 2, h, d * 0.98);
+    else mb.add(TRI, col, x, y0, z, { surface: 'tile' }, w * 0.98, h, ridge * 2);
+  }
+}
+
+/** Stone balustrade around a flat roof edge. */
+function balustrade(mb: MB, w: number, d: number, x: number, z: number, y0: number) {
+  for (const s of [-1, 1]) {
+    box(mb, w, 0.03, 0.06, RN.trim, x, y0 + 0.12, z + s * d / 2, { surface: 'stone' });
+    box(mb, 0.06, 0.03, d, RN.trim, x + s * w / 2, y0 + 0.12, z, { surface: 'stone' });
+    for (let i = 0; i <= Math.round(w / 0.09); i++) cylB(mb, 0.015, 0.022, 0.1, 6, RN.trim, x - w / 2 + i * w / Math.round(w / 0.09), y0, z + s * d / 2, { surface: 'stone' });
+    for (let i = 0; i <= Math.round(d / 0.09); i++) cylB(mb, 0.015, 0.022, 0.1, 6, RN.trim, x + s * w / 2, y0, z - d / 2 + i * d / Math.round(d / 0.09), { surface: 'stone' });
+  }
+}
+
+/** Arched window facing (nx,nz): stone surround, round head, green shutters, optional pediment. */
+function archWin(mb: MB, x: number, y: number, z: number, nx: number, nz: number, w = 0.12, h = 0.2, ped = false) {
+  const o: O = { ry: nx !== 0 ? 0 : Math.PI / 2 };
+  const ax = nx !== 0 ? { rz: Math.PI / 2 } : { rx: Math.PI / 2 };
+  const top = y + h / 2 - w / 2;
+  box(mb, 0.03, h + 0.05, w + 0.06, RN.trim, x + nx * 0.008, y + 0.01, z + nz * 0.008, { ...o, surface: 'stone' });
+  cyl(mb, w / 2 + 0.03, w / 2 + 0.03, 0.03, 14, RN.trim, x + nx * 0.008, top + 0.02, z + nz * 0.008, { ...ax, surface: 'stone' });
+  box(mb, 0.03, h - w / 2, w, RN.dark, x + nx * 0.016, y - w / 4, z + nz * 0.016, { ...o, surface: 'cloth' });
+  cyl(mb, w / 2, w / 2, 0.03, 14, RN.dark, x + nx * 0.016, top, z + nz * 0.016, { ...ax, surface: 'cloth' });
+  box(mb, 0.04, 0.03, w + 0.1, RN.trim, x + nx * 0.02, y - h / 2 - 0.01, z + nz * 0.02, { ...o, surface: 'stone' });
+  for (const s of [-1, 1]) box(mb, 0.015, h - 0.02, w * 0.48, RN.shutter, x + nx * 0.03 + (nz ? s * w * 0.8 : 0), y - 0.01, z + nz * 0.03 + (nx ? s * w * 0.8 : 0), { ...o, surface: 'cloth' });
+  if (ped) {
+    if (nx !== 0) mb.add(TRI, RN.trim, x + nx * 0.02, y + h / 2 + 0.05, z, { surface: 'stone' }, 0.05, 0.07, w + 0.12);
+    else mb.add(TRI, RN.trim, x, y + h / 2 + 0.05, z + nz * 0.02, { ry: Math.PI / 2, surface: 'stone' }, 0.05, 0.07, w + 0.12);
+  }
+}
+
+/** Arched doorway with a rusticated surround; optional team-coloured cartouche above. */
+function archDoor(mb: MB, x: number, z: number, y0: number, nx: number, nz: number, w = 0.26, h = 0.42, team = false) {
+  const o: O = { ry: nx !== 0 ? 0 : Math.PI / 2 };
+  const ax = nx !== 0 ? { rz: Math.PI / 2 } : { rx: Math.PI / 2 };
+  box(mb, 0.035, h + 0.08, w + 0.12, RN.rust, x + nx * 0.008, y0 + (h + 0.08) / 2, z + nz * 0.008, { ...o, surface: 'stone' });
+  cyl(mb, w / 2 + 0.06, w / 2 + 0.06, 0.035, 16, RN.rust, x + nx * 0.008, y0 + h - w / 2 + 0.04, z + nz * 0.008, { ...ax, surface: 'stone' });
+  box(mb, 0.035, h - w / 2, w, K.door, x + nx * 0.018, y0 + (h - w / 2) / 2, z + nz * 0.018, { ...o, surface: 'wood' });
+  cyl(mb, w / 2, w / 2, 0.035, 16, K.door, x + nx * 0.018, y0 + h - w / 2, z + nz * 0.018, { ...ax, surface: 'wood' });
+  box(mb, 0.04, 0.05, 0.05, RN.trim, x + nx * 0.03, y0 + h + 0.06, z + nz * 0.03, { ...o, surface: 'stone' });
+  box(mb, 0.15, 0.03, w + 0.2, RN.trim, x + nx * 0.07, y0 + 0.015, z + nz * 0.07, { ...o, surface: 'stone' });
+  if (team) box(mb, 0.012, 0.1, 0.14, K.team, x + nx * 0.03, y0 + h + 0.16, z + nz * 0.03, { ...o, team: true, surface: 'cloth' });
+}
+
+/** Palazzo block: rusticated ground floor, stucco upper floors with string courses and corner pilasters,
+ *  stepped cornice. Returns the cornice top. Windows go on the faces listed in `faces`. */
+function palazzo(mb: MB, w: number, d: number, x: number, z: number, y0: number, floors = 2, fh = 0.46, faces: [number, number][] = [[1, 0], [0, 1], [0, -1]], pitch = 0.28, roofOn = true) {
+  boxB(mb, w, fh, d, RN.rust, x, y0, z, { surface: 'stone' });
+  for (let i = 1; i < 4; i++) box(mb, w + 0.014, 0.014, d + 0.014, '#c9bda4', x, y0 + fh * i / 4, z, { surface: 'stone' });
+  const uh = fh * (floors - 1);
+  if (floors > 1) {
+    boxB(mb, w - 0.03, uh, d - 0.03, RN.stucco, x, y0 + fh, z, { surface: RN.stuccoS });
+    for (let f = 1; f < floors; f++) box(mb, w + 0.05, 0.035, d + 0.05, RN.trim, x, y0 + fh * f, z, { surface: 'stone' });
+    for (const [sx, sz] of CORNERS) boxB(mb, 0.08, uh, 0.08, RN.trim, x + sx * (w / 2 - 0.025), y0 + fh, z + sz * (d / 2 - 0.025), { surface: 'stone' });
+  }
+  const top = y0 + fh * floors;
+  boxB(mb, w + 0.08, 0.04, d + 0.08, RN.trim, x, top, z, { surface: 'stone' });
+  boxB(mb, w + 0.14, 0.035, d + 0.14, RN.trim, x, top + 0.04, z, { surface: 'stone' });
+  for (const [nx, nz] of faces) {
+    const len = nx !== 0 ? d : w;
+    const n = Math.max(1, Math.floor((len - 0.15) / 0.3));
+    for (let f = 1; f < floors; f++) for (let i = 0; i < n; i++) {
+      const u = (i - (n - 1) / 2) * (len - 0.15) / n;
+      const fx = nx !== 0 ? x + nx * (w / 2 + 0.002) : x + u, fz = nz !== 0 ? z + nz * (d / 2 + 0.002) : z + u;
+      archWin(mb, fx, y0 + fh * f + fh * 0.5, fz, nx, nz, 0.11, fh * 0.55, f === 1);
+    }
+  }
+  if (roofOn) hipRoof(mb, w + 0.16, d + 0.16, pitch, x, z, top + 0.075);
+  return top + 0.075;
+}
+
+/** Round arched arcade along a face (open loggia): piers with arches and a dark recess behind. */
+function arcade(mb: MB, x: number, z: number, y0: number, len: number, h: number, depth: number, axis: 'x' | 'z', n: number, back = true) {
+  const along = (u: number) => axis === 'z' ? [x, z + u] : [x + u, z];
+  if (back) boxB(mb, axis === 'z' ? 0.02 : len, h, axis === 'z' ? len : 0.02, RN.dark, ...(axis === 'z' ? [x - depth, y0, z] : [x, y0, z - depth]) as [number, number, number], { surface: 'stone' });
+  const span = len / n;
+  for (let i = 0; i <= n; i++) {
+    const [px, pz] = along(-len / 2 + i * span);
+    boxB(mb, 0.07, 0.03, 0.07, RN.trim, px, y0, pz, { surface: 'stone' });
+    cylB(mb, 0.04, 0.045, h - 0.12, 12, RN.trim, px, y0 + 0.03, pz, { surface: 'stone' });
+    boxB(mb, 0.07, 0.03, 0.07, RN.trim, px, y0 + h - 0.09, pz, { surface: 'stone' });
+  }
+  for (let i = 0; i < n; i++) {
+    const [px, pz] = along(-len / 2 + (i + 0.5) * span);
+    const ax = axis === 'z' ? { rz: Math.PI / 2 } : { rx: Math.PI / 2 };
+    cyl(mb, span / 2, span / 2, 0.05, 16, RN.trim, px, y0 + h - 0.06 - span / 2 + span / 2, pz, { ...ax, surface: 'stone' });
+  }
+  boxB(mb, axis === 'z' ? 0.07 : len + 0.06, 0.1, axis === 'z' ? len + 0.06 : 0.07, RN.trim, x, y0 + h - 0.06, z, { surface: 'stone' });
+  // roof of the loggia back to the wall
+  if (!back) return;
+  if (axis === 'z') boxB(mb, depth + 0.06, 0.03, len + 0.06, RN.trim, x - depth / 2, y0 + h + 0.04, z, { surface: 'stone' });
+  else boxB(mb, len + 0.06, 0.03, depth + 0.06, RN.trim, x, y0 + h + 0.04, z - depth / 2, { surface: 'stone' });
+}
+
+/** Drum with pilasters and oculi, ribbed dome and lantern. */
+function dome(mb: MB, x: number, z: number, y0: number, r: number, col: Col = RN.dome, copper = false) {
+  const dh = r * 0.55;
+  cylB(mb, r, r * 1.02, dh, 20, RN.stucco, x, y0, z, { surface: RN.stuccoS });
+  for (let i = 0; i < 8; i++) {
+    const a = i * Math.PI / 4;
+    boxB(mb, 0.05, dh, 0.05, RN.trim, x + Math.cos(a) * r, y0, z + Math.sin(a) * r, { ry: -a, surface: 'stone' });
+    const b = a + Math.PI / 8;
+    cyl(mb, 0.045, 0.045, 0.03, 10, RN.dark, x + Math.cos(b) * (r + 0.005), y0 + dh * 0.55, z + Math.sin(b) * (r + 0.005), { ry: -b, rz: Math.PI / 2, surface: 'cloth' });
+  }
+  cylB(mb, r * 1.06, r * 1.06, 0.04, 20, RN.trim, x, y0 + dh, z, { surface: 'stone' });
+  mb.add(HEMI, col, x, y0 + dh + 0.04, z, { surface: copper ? 'metal' : 'tile' }, r, r * 1.05, r);
+  for (const rib of RIBS) mb.add(rib, RN.trim, x, y0 + dh + 0.04, z, { surface: 'stone' }, r * 1.02, r * 1.07, r * 1.02);
+  const ly = y0 + dh + 0.04 + r * 1.05;
+  cylB(mb, r * 0.16, r * 0.18, r * 0.32, 8, RN.trim, x, ly - 0.02, z, { surface: 'stone' });
+  mb.add(new THREE.ConeGeometry(r * 0.2, 1, 8), copper ? col : RN.copper, x, ly + r * 0.3 + r * 0.1, z, { surface: 'metal' }, 1, r * 0.2, 1);
+  mb.bead(0.045, K.gold, x, ly + r * 0.55, z, { surface: 'gold' });
+}
+
+/** Square campanile: rusticated shaft, belfry with arched openings, pyramid roof. */
+function campanile(mb: MB, x: number, z: number, y0: number, s: number, h: number) {
+  boxB(mb, s, h, s, RN.rust, x, y0, z, { surface: 'stone' });
+  for (let i = 1; i < 4; i++) box(mb, s + 0.03, 0.03, s + 0.03, RN.trim, x, y0 + h * i / 4, z, { surface: 'stone' });
+  const by = y0 + h;
+  boxB(mb, s, s * 0.9, s, RN.stucco, x, by, z, { surface: RN.stuccoS });
+  for (const [nx, nz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+    const ax = nx !== 0 ? { rz: Math.PI / 2 } : { rx: Math.PI / 2 };
+    box(mb, nx ? 0.03 : s * 0.5, s * 0.45, nz ? 0.03 : s * 0.5, RN.dark, x + nx * s / 2, by + s * 0.35, z + nz * s / 2, { surface: 'stone' });
+    cyl(mb, s * 0.25, s * 0.25, 0.03, 12, RN.dark, x + nx * s / 2, by + s * 0.58, z + nz * s / 2, { ...ax, surface: 'stone' });
+  }
+  cylB(mb, s * 0.14, s * 0.2, s * 0.22, 12, K.gold, x, by + s * 0.25, z, { surface: 'gold' });
+  boxB(mb, s + 0.08, 0.05, s + 0.08, RN.trim, x, by + s * 0.9, z, { surface: 'stone' });
+  mb.pyramid(s + 0.1, s + 0.1, s * 0.6, RN.roof, x, by + s * 0.95, z, { surface: 'tile' });
+  mb.bead(0.04, K.gold, x, by + s * 1.58, z, { surface: 'gold' });
+}
+
+function cypress(mb: MB, x: number, z: number, y0: number, h = 0.7) {
+  cylB(mb, 0.02, 0.025, 0.08, 6, '#5a4030', x, y0, z, { surface: 'bark' });
+  mb.add(new THREE.ConeGeometry(0.1, 1, 10), '#2f5a32', x, y0 + 0.08 + h / 2, z, { surface: 'leaf' }, 1, h, 1);
+  mb.bead(0.09, '#2f5a32', x, y0 + 0.2, z, { surface: 'leaf' }, 1.4);
+}
+
+function fountain(mb: MB, x: number, z: number, y0: number) {
+  cylB(mb, 0.26, 0.28, 0.1, 18, RN.rust, x, y0, z, { surface: 'stone' });
+  cylB(mb, 0.22, 0.22, 0.01, 18, K.water, x, y0 + 0.09, z, { surface: 'skin' });
+  cylB(mb, 0.04, 0.05, 0.22, 10, RN.trim, x, y0 + 0.1, z, { surface: 'stone' });
+  cylB(mb, 0.11, 0.06, 0.04, 14, RN.trim, x, y0 + 0.3, z, { surface: 'stone' });
+  mb.bead(0.04, K.gold, x, y0 + 0.37, z, { surface: 'gold' });
+}
+
+function renHouse(mb: MB, v: number) {
+  plinth(mb, 1.86, 1.86, 0.08);
+  const y0 = 0.1;
+  if (v === 1) {
+    // three-storey townhouse with a roof loggia (altana)
+    const top = palazzo(mb, 1.1, 0.95, -0.1, -0.1, y0, 3, 0.36, [[1, 0], [0, 1]], 0.22, false);
+    hipRoof(mb, 1.24, 1.09, 0.22, -0.1, -0.1, top);
+    for (const [sx, sz] of CORNERS) cylB(mb, 0.015, 0.015, 0.2, 6, RN.trim, -0.35 + sx * 0.15, top + 0.12, -0.3 + sz * 0.15, { surface: 'stone' });
+    boxB(mb, 0.36, 0.03, 0.36, RN.roof, -0.35, top + 0.32, -0.3, { surface: 'tile' });
+    archDoor(mb, 0.452, 0.15, y0, 1, 0, 0.2, 0.32);
+    archWin(mb, 0.455, y0 + 0.2, -0.3, 1, 0, 0.1, 0.16);
+  } else if (v === 2) {
+    // villa with a walled garden and cypresses
+    palazzo(mb, 1.15, 0.8, -0.15, -0.35, y0, 2, 0.42, [[1, 0], [0, 1]], 0.25);
+    archDoor(mb, 0.427, -0.35, y0, 1, 0, 0.2, 0.32);
+    for (const s of [-1, 1]) box(mb, 1.5, 0.24, 0.05, RN.stucco, -0.05, y0 + 0.12, 0.78 + (s < 0 ? -0.0 : 0), { surface: RN.stuccoS });
+    box(mb, 0.05, 0.24, 0.75, RN.stucco, 0.72, y0 + 0.12, 0.4, { surface: RN.stuccoS });
+    box(mb, 1.52, 0.03, 0.07, RN.trim, -0.05, y0 + 0.25, 0.78, { surface: 'stone' });
+    boxB(mb, 1.2, 0.02, 0.6, '#5d7a38', -0.05, y0, 0.42, { surface: 'leaf' });
+    for (let i = 0; i < 4; i++) cypress(mb, -0.6 + i * 0.35, 0.65, y0, 0.6);
+    fountain(mb, 0.25, 0.3, y0);
+  } else {
+    palazzo(mb, 1.25, 0.95, -0.05, -0.1, y0, 2, 0.42, [[1, 0], [0, 1], [0, -1]], 0.28);
+    archDoor(mb, 0.577, -0.1, y0, 1, 0, 0.22, 0.34);
+    archWin(mb, 0.58, y0 + 0.22, -0.4, 1, 0, 0.1, 0.16); archWin(mb, 0.58, y0 + 0.22, 0.22, 1, 0, 0.1, 0.16);
+    chimney(mb, -0.55, -0.35, y0 + 0.9, 0.35);
+    cypress(mb, 0.75, 0.7, y0, 0.55); cypress(mb, 0.75, -0.75, y0, 0.55);
+    for (let i = 0; i < 2; i++) cylB(mb, 0.06, 0.045, 0.1, 10, '#b5532e', 0.72, y0, 0.25 - i * 0.6, { surface: 'tile' });
+  }
+  banner(mb, 0.78, 0.1, -0.78, 0.8, 0.2);
+}
+
+function renTownCenter(mb: MB) {
+  plinth(mb, 3.9, 3.9, 0.12);
+  const y0 = 0.14;
+  boxB(mb, 3.6, 0.02, 3.6, '#c9bca3', 0, y0 - 0.02, 0, { surface: 'stone' });
+  // palazzo pubblico: three storeys, arcaded ground floor, dome over the hall, tall campanile
+  const top = palazzo(mb, 2.3, 1.6, -0.45, -0.35, y0, 3, 0.5, [[1, 0], [0, 1], [0, -1]], 0.3, false);
+  balustrade(mb, 2.3, 1.6, -0.45, -0.35, top);
+  boxB(mb, 2.2, 0.03, 1.5, RN.roof, -0.45, top, -0.35, { surface: 'tile' });
+  arcade(mb, 0.78, -0.35, y0, 1.5, 0.5, 0.12, 'z', 5);
+  dome(mb, -0.6, -0.35, top, 0.5);
+  // wing
+  palazzo(mb, 1.0, 1.0, 0.95, 1.05, y0, 2, 0.46, [[1, 0], [0, 1]], 0.26);
+  archDoor(mb, 1.452, 1.05, y0, 1, 0, 0.26, 0.4, true);
+  campanile(mb, -1.45, 1.25, y0, 0.55, 2.0);
+  banner(mb, -1.45, y0 + 2.0 + 0.55 * 1.62, 1.25, 0.5, 0.26);
+  // piazza
+  fountain(mb, 1.25, -0.9, y0);
+  banner(mb, 1.75, y0, -1.55, 1.25, 0.34);
+  banner(mb, 1.75, y0, 0.25, 1.25, 0.34);
+  for (const z of [-1.6, 1.65]) cypress(mb, -1.6, z === -1.6 ? -1.6 : 0.3, y0, 0.7);
+  cart(mb, 0.2, 1.65, y0, 0.6);
+  barrel(mb, -0.4, 1.65, y0); crate(mb, -0.2, 1.7, y0, 0.15, 0.3);
+}
+
+function renBarracks(mb: MB) {
+  plinth(mb, 2.86, 2.86, 0.1);
+  const y0 = 0.1;
+  palazzo(mb, 2.0, 1.2, -0.3, -0.7, y0, 2, 0.5, [[1, 0], [0, 1]], 0.3);
+  archDoor(mb, 0.702, -0.7, y0, 1, 0, 0.3, 0.44, true);
+  // drill yard with a parapet wall, gun racks and a flag
+  for (const [x0, z0, x1, z1] of [[-1.3, 1.3, 1.3, 1.3], [1.3, -0.05, 1.3, 1.3]]) {
+    const len = Math.hypot(x1 - x0, z1 - z0);
+    boxB(mb, x0 === x1 ? 0.08 : len, 0.22, x0 === x1 ? len : 0.08, RN.rust, (x0 + x1) / 2, y0, (z0 + z1) / 2, { surface: 'stone' });
+    boxB(mb, x0 === x1 ? 0.12 : len + 0.04, 0.03, x0 === x1 ? len + 0.04 : 0.12, RN.trim, (x0 + x1) / 2, y0 + 0.22, (z0 + z1) / 2, { surface: 'stone' });
+  }
+  boxB(mb, 2.3, 0.015, 1.1, '#b8a888', -0.05, y0, 0.65, { surface: 'soil' });
+  for (let i = 0; i < 2; i++) {
+    const x = -0.9 + i * 0.9;
+    box(mb, 0.5, 0.03, 0.04, K.timber, x, y0 + 0.35, 1.15, { surface: 'wood' });
+    for (let k = 0; k < 5; k++) box(mb, 0.015, 0.45, 0.015, '#3a3634', x - 0.2 + k * 0.1, y0 + 0.24, 1.13, { rx: -0.15, surface: 'metal' });
+  }
+  for (let i = 0; i < 3; i++) cylB(mb, 0.05, 0.05, 0.12, 10, '#3a3634', 0.6 + i * 0.13, y0, 0.95, { surface: 'metal' });
+  banner(mb, 0.6, y0, 0.3, 1.4, 0.36);
+}
+
+function renArcheryRange(mb: MB) {
+  plinth(mb, 2.86, 2.86, 0.1);
+  const y0 = 0.1;
+  palazzo(mb, 1.1, 2.3, -0.8, -0.1, y0, 2, 0.42, [[1, 0], [0, 1], [0, -1]], 0.26);
+  arcade(mb, -0.2, -0.1, y0, 2.1, 0.42, 0.06, 'z', 6);
+  boxB(mb, 1.4, 0.015, 2.3, '#b8a888', 0.65, y0, 0, { surface: 'soil' });
+  for (let i = 0; i < 3; i++) {
+    const z = -0.8 + i * 0.8;
+    boxB(mb, 0.1, 0.5, 0.48, RN.rust, 1.25, y0, z, { surface: 'stone' });
+    cyl(mb, 0.19, 0.19, 0.04, 18, K.white, 1.18, y0 + 0.36, z, { rz: Math.PI / 2, surface: 'cloth' });
+    cyl(mb, 0.12, 0.12, 0.045, 16, '#b23a2a', 1.18, y0 + 0.36, z, { rz: Math.PI / 2, surface: 'cloth' });
+    cyl(mb, 0.05, 0.05, 0.05, 12, K.team, 1.18, y0 + 0.36, z, { rz: Math.PI / 2, team: true, surface: 'cloth' });
+  }
+  banner(mb, 0.4, y0, 1.25, 1.2, 0.32);
+  cypress(mb, 0.4, -1.25, y0, 0.6);
+}
+
+function renStable(mb: MB) {
+  plinth(mb, 2.86, 2.86, 0.1);
+  const y0 = 0.1;
+  palazzo(mb, 2.1, 1.1, -0.3, -0.75, y0, 2, 0.48, [[0, 1]], 0.3);
+  // arched stall doors along the yard face
+  for (let i = 0; i < 4; i++) archDoor(mb, -1.05 + i * 0.5, -0.19, y0, 0, 1, 0.26, 0.38);
+  archDoor(mb, 0.752, -0.75, y0, 1, 0, 0.32, 0.44, true);
+  for (const [x0, z0, x1, z1] of [[-1.35, 1.35, 1.35, 1.35], [1.35, 0.1, 1.35, 1.35], [-1.35, 0.1, -1.35, 1.35]]) {
+    const len = Math.hypot(x1 - x0, z1 - z0);
+    boxB(mb, x0 === x1 ? 0.07 : len, 0.18, x0 === x1 ? len : 0.07, RN.rust, (x0 + x1) / 2, y0, (z0 + z1) / 2, { surface: 'stone' });
+  }
+  boxB(mb, 2.6, 0.015, 1.2, '#a8916a', 0, y0, 0.72, { surface: 'soil' });
+  boxB(mb, 0.5, 0.12, 0.16, RN.rust, 0.6, y0, 1.05, { surface: 'stone' });
+  boxB(mb, 0.44, 0.02, 0.1, K.water, 0.6, y0 + 0.1, 1.05, { surface: 'skin' });
+  for (let i = 0; i < 3; i++) hay(mb, -0.9 + i * 0.25, 1.0, y0);
+  banner(mb, 1.2, y0, -1.25, 1.2, 0.32);
+}
+
+function renBlacksmith(mb: MB) {
+  plinth(mb, 2.86, 2.86, 0.1);
+  const y0 = 0.1;
+  palazzo(mb, 1.6, 1.3, -0.5, -0.5, y0, 2, 0.46, [[1, 0], [0, 1]], 0.28);
+  archDoor(mb, 0.302, -0.5, y0, 1, 0, 0.3, 0.42, true);
+  chimney(mb, -1.0, -0.9, y0 + 0.95, 0.55);
+  // open forge under a tiled loggia roof on columns
+  for (const [x, z] of [[0.6, 0.4], [1.2, 0.4], [0.6, 1.1], [1.2, 1.1]]) cylB(mb, 0.035, 0.04, 0.55, 10, RN.trim, x, y0, z, { surface: 'stone' });
+  hipRoof(mb, 0.85, 0.95, 0.2, 0.9, 0.75, y0 + 0.55);
+  boxB(mb, 0.36, 0.22, 0.3, RN.rust, 0.9, y0, 0.9, { surface: 'stone' });
+  boxB(mb, 0.24, 0.02, 0.18, K.glow, 0.9, y0 + 0.22, 0.9, { surface: 'skin' });
+  boxB(mb, 0.16, 0.1, 0.08, K.iron, 0.75, y0 + 0.08, 0.55, { surface: 'metal' });
+  boxB(mb, 0.08, 0.08, 0.08, K.timber, 0.75, y0, 0.55, { surface: 'wood' });
+  for (let i = 0; i < 3; i++) box(mb, 0.02, 0.32, 0.12, '#8a9096', -0.2 + i * 0.12, y0 + 0.2, 0.6, { rz: 0.15, surface: 'metal' });
+  barrel(mb, -1.1, 0.9, y0); crate(mb, -0.8, 1.0, y0, 0.15, 0.3);
+}
+
+function renMarket(mb: MB) {
+  plinth(mb, 2.86, 2.86, 0.06);
+  const y0 = 0.07;
+  boxB(mb, 2.7, 0.015, 2.7, '#c9bca3', 0, y0 - 0.01, 0, { surface: 'stone' });
+  // Loggia dei Mercanti: an open arcaded hall under a hip roof
+  const w = 1.7, d = 1.3, h = 0.62, lx = -0.35, lz = -0.4;
+  arcade(mb, lx + w / 2, lz, y0, d, h, 0.0, 'z', 3, false);
+  arcade(mb, lx - w / 2, lz, y0, d, h, 0.0, 'z', 3, false);
+  arcade(mb, lx, lz + d / 2, y0, w, h, 0.0, 'x', 4, false);
+  arcade(mb, lx, lz - d / 2, y0, w, h, 0.0, 'x', 4, false);
+  boxB(mb, w + 0.1, 0.12, d + 0.1, RN.stucco, lx, y0 + h, lz, { surface: RN.stuccoS });
+  boxB(mb, w + 0.18, 0.04, d + 0.18, RN.trim, lx, y0 + h + 0.12, lz, { surface: 'stone' });
+  hipRoof(mb, w + 0.24, d + 0.24, 0.32, lx, lz, y0 + h + 0.16);
+  const goods = ['#c4283a', '#e0a020', '#6a9a3a', '#d87428', '#8a5aa0'];
+  for (let i = 0; i < 4; i++) {
+    const x = lx - 0.55 + i * 0.37;
+    boxB(mb, 0.26, 0.18, 0.4, '#8a6a46', x, y0, lz, { surface: 'wood' });
+    for (let k = 0; k < 3; k++) mb.bead(0.04, goods[(i + k) % goods.length], x, y0 + 0.21, lz - 0.12 + k * 0.12, { surface: 'skin' });
+  }
+  // stalls with striped awnings on the piazza
+  for (let i = 0; i < 3; i++) {
+    const x = 1.05, z = -0.95 + i * 0.85;
+    for (const [dx, dz] of [[0.22, 0.28], [-0.22, 0.28], [0.22, -0.28], [-0.22, -0.28]]) cylB(mb, 0.015, 0.018, dx > 0 ? 0.42 : 0.52, 6, K.timber, x + dx, y0, z + dz, { surface: 'wood' });
+    for (let k = 0; k < 4; k++) box(mb, 0.56, 0.02, 0.15, k % 2 ? K.white : K.team, x, y0 + 0.49, z - 0.22 + k * 0.15, { rz: 0.2, team: k % 2 === 0, surface: 'cloth' });
+    boxB(mb, 0.4, 0.2, 0.48, '#8a6a46', x, y0, z, { surface: 'wood' });
+    for (let k = 0; k < 4; k++) mb.bead(0.04, goods[(i + k + 1) % goods.length], x - 0.1 + (k % 2) * 0.2, y0 + 0.24, z - 0.1 + Math.floor(k / 2) * 0.2, { surface: 'skin' });
+  }
+  fountain(mb, -0.35, 0.85, y0);
+  for (let i = 0; i < 3; i++) barrel(mb, -1.2 + i * 0.18, 1.15, y0);
+  sack(mb, 0.3, 1.1, y0); sack(mb, 0.45, 1.15, y0);
+  banner(mb, -1.25, y0, -1.25, 1.3, 0.34);
+}
+
+function renMonastery(mb: MB) {
+  plinth(mb, 2.86, 2.86, 0.1);
+  const y0 = 0.1;
+  // basilica: stucco nave, temple-front facade with pilasters, pediment and rose window, dome at the crossing
+  const nx = -0.3, nw = 1.9, nd = 1.0, nh = 1.05;
+  boxB(mb, nw, nh, nd, RN.stucco, nx, y0, 0, { surface: RN.stuccoS });
+  boxB(mb, nw + 0.06, 0.05, nd + 0.06, RN.trim, nx, y0 + nh, 0, { surface: 'stone' });
+  mb.add(TRI, RN.roof, nx, y0 + nh + 0.05, 0, { ry: Math.PI / 2, surface: 'tile' }, nd + 0.1, 0.4, nw + 0.06);
+  const fx = nx + nw / 2 + 0.02;
+  boxB(mb, 0.06, nh + 0.1, nd + 0.12, RN.trim, fx, y0, 0, { surface: 'stone' });
+  for (const s of [-1, -0.33, 0.33, 1]) boxB(mb, 0.05, nh, 0.07, RN.rust, fx + 0.04, y0 + 0.05, s * nd * 0.45, { surface: 'stone' });
+  mb.add(TRI, RN.trim, fx + 0.03, y0 + nh + 0.1, 0, { surface: 'stone' }, 0.08, 0.38, nd + 0.2);
+  cyl(mb, 0.13, 0.13, 0.03, 18, '#3d5f90', fx + 0.05, y0 + nh * 0.75, 0, { rz: Math.PI / 2, surface: 'cloth' });
+  cyl(mb, 0.16, 0.16, 0.025, 18, RN.trim, fx + 0.045, y0 + nh * 0.75, 0, { rz: Math.PI / 2, surface: 'stone' });
+  archDoor(mb, fx + 0.05, 0, y0, 1, 0, 0.26, 0.46);
+  for (const s of [-1, 1]) for (let i = 0; i < 3; i++) archWin(mb, nx - 0.6 + i * 0.55, y0 + 0.65, s * (nd / 2 + 0.002), 0, s, 0.12, 0.32);
+  boxB(mb, 0.7, 0.3, 0.7, RN.stucco, nx - 0.35, y0 + nh, 0, { surface: RN.stuccoS });
+  dome(mb, nx - 0.35, 0, y0 + nh + 0.3, 0.36);
+  campanile(mb, -1.1, 0.95, y0, 0.45, 1.6);
+  // cloister garden with cypresses
+  boxB(mb, 0.9, 0.025, 0.55, '#5d7a38', 0.6, y0, 1.0, { surface: 'leaf' });
+  for (let i = 0; i < 3; i++) cypress(mb, 0.3 + i * 0.3, 1.25, y0, 0.55);
+  fountain(mb, 0.6, -1.0, y0);
+  wallBanner(mb, fx + 0.07, y0 + 0.95, -0.36, 0.45, 0.14);
+  wallBanner(mb, fx + 0.07, y0 + 0.95, 0.36, 0.45, 0.14);
+}
+
+function renUniversity(mb: MB) {
+  plinth(mb, 2.86, 2.86, 0.12);
+  const y0 = 0.12;
+  const top = palazzo(mb, 2.1, 1.9, -0.25, 0, y0, 2, 0.55, [[0, 1], [0, -1], [1, 0]], 0.3, false);
+  balustrade(mb, 2.1, 1.9, -0.25, 0, top);
+  boxB(mb, 2.0, 0.03, 1.8, RN.roof, -0.25, top, 0, { surface: 'tile' });
+  dome(mb, -0.3, 0, top, 0.62, RN.copper, true);
+  // temple portico with six columns and a pediment
+  for (let i = 0; i < 6; i++) {
+    const z = -0.7 + i * 0.28;
+    boxB(mb, 0.1, 0.04, 0.1, RN.trim, 1.1, y0, z, { surface: 'stone' });
+    cylB(mb, 0.05, 0.058, 1.0, 14, RN.trim, 1.1, y0 + 0.04, z, { surface: 'stone' });
+    boxB(mb, 0.1, 0.04, 0.1, RN.trim, 1.1, y0 + 1.04, z, { surface: 'stone' });
+  }
+  boxB(mb, 0.42, 0.1, 1.7, RN.trim, 0.98, y0 + 1.08, 0, { surface: 'stone' });
+  mb.add(TRI, RN.trim, 0.98, y0 + 1.18, 0, { surface: 'stone' }, 0.42, 0.34, 1.76);
+  mb.add(TRI, RN.roof, 0.98, y0 + 1.2, 0, { surface: 'tile' }, 0.44, 0.34, 1.6);
+  boxB(mb, 0.4, 0.04, 1.6, RN.rust, 0.98, y0 - 0.02, 0, { surface: 'stone' });
+  archDoor(mb, 0.802, 0, y0, 1, 0, 0.3, 0.5, true);
+  for (const s of [-1, 1]) cypress(mb, 1.25, s * 1.2, y0, 0.7);
+  banner(mb, -1.25, y0, 1.25, 1.4, 0.34);
+}
+
+function renBank(mb: MB) {
+  plinth(mb, 2.86, 2.86, 0.1);
+  const y0 = 0.1;
+  const top = palazzo(mb, 1.9, 1.9, -0.3, 0, y0, 2, 0.55, [[0, 1], [0, -1], [1, 0]], 0.3, false);
+  balustrade(mb, 1.9, 1.9, -0.3, 0, top);
+  boxB(mb, 1.8, 0.03, 1.8, RN.roof, -0.3, top, 0, { surface: 'tile' });
+  dome(mb, -0.3, 0, top, 0.45, K.gold);
+  for (let i = 0; i < 4; i++) {
+    const z = -0.6 + i * 0.4;
+    cylB(mb, 0.055, 0.06, 0.95, 14, RN.trim, 0.95, y0 + 0.05, z, { surface: 'stone' });
+  }
+  for (let i = 0; i < 3; i++) boxB(mb, 0.5 - i * 0.12, 0.05, 1.6, RN.rust, 1.0 + i * 0.06, y0 + i * 0.0, 0, { surface: 'stone' });
+  boxB(mb, 0.42, 0.1, 1.5, RN.trim, 0.85, y0 + 1.0, 0, { surface: 'stone' });
+  mb.add(TRI, RN.trim, 0.85, y0 + 1.1, 0, { surface: 'stone' }, 0.42, 0.3, 1.56);
+  mb.add(TRI, RN.roof, 0.85, y0 + 1.12, 0, { surface: 'tile' }, 0.44, 0.3, 1.45);
+  archDoor(mb, 0.652, 0, y0, 1, 0, 0.3, 0.52, true);
+  for (const s of [-1, 1]) {
+    boxB(mb, 0.26, 0.2, 0.2, '#6b4a2b', 1.15, y0, s * 1.05, { surface: 'wood' });
+    for (let k = 0; k < 3; k++) mb.bead(0.05, K.gold, 1.08 + k * 0.07, y0 + 0.24, s * 1.05, { surface: 'gold' });
+    cypress(mb, 1.25, s * 1.3, y0, 0.6);
+  }
+  banner(mb, -1.25, y0, 1.25, 1.3, 0.32);
+}
+
 /** Returns true when an HD model was built for this building type. */
 export function hdBuilding(mb: MB, t: string, tier: number, variant: number): boolean {
+  if (tier >= 5) switch (t) {
+    case 'house': renHouse(mb, variant % 3); return true;
+    case 'town_center': renTownCenter(mb); return true;
+    case 'barracks': renBarracks(mb); return true;
+    case 'archery_range': renArcheryRange(mb); return true;
+    case 'stable': renStable(mb); return true;
+    case 'blacksmith': renBlacksmith(mb); return true;
+    case 'market': renMarket(mb); return true;
+    case 'monastery': renMonastery(mb); return true;
+    case 'university': renUniversity(mb); return true;
+    case 'bank': renBank(mb); return true;
+  }
   switch (t) {
     case 'house': house(mb, tier, variant % 3); return true;
     case 'town_center': townCenter(mb, tier); return true;

@@ -364,6 +364,26 @@ function headHD(mb: MB, s: Spec, skin: Col) {
       cy(mb, 0.09, 0.085, 0.008, 24, P.team, -0.004, y + 0.018, 0, { team: true, surface: 'wool' });
       mb.add(ELL(), P.white, -0.04, y + 0.07, 0.02, { surface: 'cloth', rz: 0.8 }, 0.014, 0.07, 0.008);
       break;
+    case 'cavalier':
+      // Renaissance felt hat: tall crown, wide brim turned up on one side, big team plume
+      capHair(0.7);
+      cy(mb, 0.052, 0.06, 0.06, 20, '#2a2220', -0.004, y + 0.05, 0, { surface: 'wool' });
+      cy(mb, 0.11, 0.11, 0.008, 28, '#2a2220', -0.004, y + 0.018, 0, { surface: 'wool', rx: 0.18 });
+      mb.add(TORUS, P.team, -0.004, y + 0.026, 0, { team: true, rx: Math.PI / 2, surface: 'cloth' }, 0.058, 0.058, 0.05);
+      mb.add(ELL(), P.team, -0.05, y + 0.08, 0.04, { team: true, surface: 'cloth', rz: 1.0, rx: 0.3 }, 0.02, 0.085, 0.014);
+      mb.add(ELL(), P.white, -0.06, y + 0.07, 0.055, { surface: 'cloth', rz: 1.15, rx: 0.3 }, 0.014, 0.07, 0.01);
+      break;
+    case 'lobster':
+      // cuirassier's open helmet: steel skull with a comb, peak, three face bars and a lobster-tail neck guard
+      mb.add(FAC(), skin, 0.008, y - 0.002, 0, { surface: 'skin' }, 0.046, 0.044, 0.04);
+      for (const s2 of [-1, 1]) bead(mb, 0.0055, P.eye, 0.048, y + 0.01, 0.016 * s2, { surface: 'skin' }, 0.8);
+      mb.add(DOM(), P.steel, -0.004, y + 0.006, 0, { surface: 'metal' }, 0.061, 0.066, 0.059);
+      mb.box(0.09, 0.022, 0.006, P.dsteel, -0.006, y + 0.07, 0, { surface: 'metal' });
+      mb.box(0.04, 0.006, 0.1, P.steel, 0.06, y + 0.014, 0, { rz: -0.25, surface: 'metal' });
+      for (const dz of [-0.018, 0, 0.018]) mb.box(0.005, 0.06, 0.005, P.dsteel, 0.066, y - 0.016, dz, { surface: 'metal' });
+      for (let i = 0; i < 3; i++) mb.box(0.03, 0.014, 0.1 - i * 0.008, P.steel, -0.055 - i * 0.008, y - 0.03 - i * 0.016, 0, { rz: 0.5, surface: 'metal' });
+      for (const s2 of [-1, 1]) mb.box(0.05, 0.05, 0.006, P.steel, 0.01, y - 0.03, 0.058 * s2, { surface: 'metal' });
+      break;
     case 'samurai':
       mb.add(DOM(), '#2a2424', -0.004, y + 0.01, 0, { surface: 'metal' }, 0.062, 0.062, 0.06);
       cy(mb, 0.075, 0.09, 0.03, 20, '#3a2424', -0.01, y - 0.01, 0, { surface: 'leather' });

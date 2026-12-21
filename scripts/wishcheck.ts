@@ -3,7 +3,8 @@
 import assert from 'node:assert/strict';
 import { Game, TICK } from '../src/sim/game';
 import { generateMap } from '../src/sim/mapgen';
-import { unitStats } from '../src/sim/stats';
+import { techCost, unitStats } from '../src/sim/stats';
+import { AGE_NAMES, TECH_BY_ID, type BuildingKey, type UnitKey } from '../src/data/defs';
 import type { Settings, Unit } from '../src/sim/types';
 
 const base = (mapType: Settings['mapType'], seed = 42, size = 120): Settings => ({
@@ -399,6 +400,77 @@ for (const [teams, size, seed] of [[[1, 2], 120, 11], [[1, 1, 2], 120, 6], [[1, 
   const n0 = g.ferries.length;
   g.cmdMove(me, [over[0].id], over[0].x + 3, over[0].y);
   ok(g.ferries.length === n0 && over[0].task?.k === 'move', 'Moving on the same island needs no ship');
+}
+// Renaissance: fifth age with new units, the bank and age-5 research at every building
+{
+  const s = base('arabia');
+  s.startAge = 4;
+  const g = fresh(s);
+  const me = g.human, p = g.players[me];
+  p.res = { food: 50000, wood: 50000, gold: 50000, stone: 50000 };
+  const tc = [...g.buildings.values()].find((b) => b.o === me && b.t === 'town_center')!;
+  const spot = (t: BuildingKey) => {
+    for (let r = 5; r < 30; r++) for (let a = 0; a < 24; a++) {
+      const x = Math.round(tc.x + Math.cos(a / 24 * Math.PI * 2) * r), y = Math.round(tc.y + Math.sin(a / 24 * Math.PI * 2) * r);
+      if (g.canPlace(me, t, x, y, false)) return g.addBuilding(t, me, x, y, true);
+    }
+    throw new Error('no room for ' + t);
+  };
+  ok(AGE_NAMES[5] === 'Renaissance', 'The fifth age is the Renaissance');
+  ok(g.techBlock(me, 'renaissance_age')?.includes('Castle Age buildings (0/2) for the Renaissance') || g.techBlock(me, 'renaissance_age')?.includes('Castle Age'), `Needs two Castle Age buildings first (${g.techBlock(me, 'renaissance_age')})`);
+  spot('university'); spot('monastery');
+  ok(!g.techBlock(me, 'renaissance_age'), 'With a University and a Monastery the Renaissance can be researched');
+  ok(g.buildBlock(me, 'bank'), 'No bank before the Renaissance');
+  ok(g.cmdResearch(me, tc.id, 'renaissance_age'), 'Renaissance research starts');
+  run(g, 240);
+  ok(p.age === 5, `Advanced to the Renaissance (age ${p.age})`);
+  // new units at their buildings
+  const where: [BuildingKey, UnitKey][] = [['barracks', 'musketeer'], ['stable', 'cuirassier'], ['siege_workshop', 'field_cannon']];
+  for (const [bt, ut] of where) {
+    const b = spot(bt);
+    ok(g.trainable(b).includes(ut) && !g.trainBlock(b, ut), `${ut} can be trained at the ${bt}`);
+    ok(g.cmdTrain(me, b.id, ut, 1), `${ut} training starts`);
+  }
+  run(g, 45);
+  for (const [, ut] of where) ok([...g.units.values()].some((u) => u.o === me && u.t === ut), `A ${ut} was trained`);
+  // bank: needs a market, earns gold, banking makes it earn more
+  ok(g.buildBlock(me, 'bank'), 'The bank needs a market');
+  const market = spot('market');
+  ok(!g.buildBlock(me, 'bank'), 'With a market the bank can be built');
+  spot('bank');
+  const g0 = p.res.gold; run(g, 20);
+  const earned = p.res.gold - g0;
+  ok(earned > 9 && earned < 11, `The bank earns about 10 gold in 20 s (${earned.toFixed(1)})`);
+  ok(g.cmdResearch(me, market.id, 'banking'), 'Banking starts at the market');
+  run(g, 75);
+  const g1 = p.res.gold; run(g, 20);
+  ok(p.res.gold - g1 > 14, `Banking raises the interest (${(p.res.gold - g1).toFixed(1)})`);
+  spot('bank');
+  ok(g.buildBlock(me, 'bank'), 'At most two banks');
+  // age-5 research at every production building
+  const age5 = Object.values(TECH_BY_ID).filter((t) => t.age === 5);
+  const hosts = new Set(age5.map((t) => t.at));
+  for (const h of ['town_center', 'mill', 'lumber_camp', 'mining_camp', 'dock', 'barracks', 'archery_range', 'stable', 'blacksmith', 'university', 'monastery', 'siege_workshop', 'castle', 'market'] as BuildingKey[]) ok(hosts.has(h), `${h} has Renaissance research`);
+  const before = techCost(p, 'gunnery').wood!;
+  ok(g.cmdResearch(me, tc.id, 'printing_press'), 'Printing Press starts');
+  run(g, 85);
+  ok(techCost(p, 'gunnery').wood! < before, `Printing Press makes research cheaper (${before} → ${techCost(p, 'gunnery').wood})`);
+  const mus = [...g.units.values()].find((u) => u.o === me && u.t === 'musketeer')!;
+  const atk0 = unitStats(p, 'musketeer').atk, hp0 = mus.hp;
+  const bs = spot('blacksmith');
+  ok(g.cmdResearch(me, bs.id, 'rifled_barrels'), 'Rifled Barrels starts');
+  const brk = [...g.buildings.values()].find((b) => b.o === me && b.t === 'barracks')!;
+  ok(g.cmdResearch(me, brk.id, 'pike_and_shot'), 'Pike and Shot starts');
+  run(g, 95);
+  ok(unitStats(p, 'musketeer').atk === atk0 + 3, 'Rifled Barrels: gunpowder +3 attack');
+  ok(mus.hp === hp0 + 15, `Pike and Shot heals existing musketeers to +15 HP (${hp0} → ${mus.hp})`);
+  const sv = g.save();
+  const g2 = new Game(sv.settings, JSON.parse(JSON.stringify(sv)));
+  ok(g2.players[me].age === 5 && g2.players[me].techs.includes('printing_press'), 'Renaissance survives save and load');
+  // a game can start in the Renaissance, and the frigate sails
+  const s5 = base('coastal'); s5.startAge = 5;
+  const g5 = fresh(s5);
+  ok(g5.players[g5.human].age === 5, 'A game can start in the Renaissance');
 }
 // the computer sails over too
 {
