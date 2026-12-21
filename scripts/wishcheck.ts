@@ -156,6 +156,8 @@ ok(fishOf('coastal') >= 50, `Coastal has plenty of fish (${fishOf('coastal')})`)
   ok(on.length === 3, `All three archers are on the wall (${on.length})`);
   ok(new Set(on.map((u) => u.inside)).size === 3, 'Each on its own segment');
   ok(segs.every((s) => s.gar.length <= 1), 'No segment holds more than one');
+  ok(segs[1].gar.length === 1, 'Someone stands exactly on the clicked segment');
+  ok([0, 1, 2].every((k) => segs[k].gar.length === 1), 'The others take the segments right next to it');
   const victim = g.spawnUnit('militia', foe, wall!.x + 2.5, wall!.y - 4);
   victim.task = null;
   const hp0 = victim.hp;
@@ -172,13 +174,13 @@ ok(fishOf('coastal') >= 50, `Coastal has plenty of fish (${fishOf('coastal')})`)
   g.cmdGarrison(me, [archers[0].id], segs[3].id);
   run(g, 15);
   const seg = g.buildings.get(archers[0].inside!)!;
-  ok(seg, 'Archer back on the wall');
+  ok(seg && seg.id === segs[3].id, 'Archer back on the wall, on the clicked segment');
   g.destroyBuilding(seg, foe);
   ok(!archers[0].inside && archers[0].dead === undefined, 'A destroyed segment drops its archer alive');
   // they come down on the home side (towards the town centre)
   g.cmdGarrison(me, [archers[1].id], segs[4].id);
   run(g, 15);
-  ok(segs.some((w) => w.id === archers[1].inside), 'Archer back on the wall');
+  ok(archers[1].inside === segs[4].id, 'Archer walks past nearer segments to the clicked one');
   const from = g.buildings.get(archers[1].inside!)!;
   g.cmdUngarrison(me, from.id);
   const [mx, my] = g.bcenter(from);
@@ -187,7 +189,14 @@ ok(fishOf('coastal') >= 50, `Coastal has plenty of fish (${fishOf('coastal')})`)
   g.cmdGarrison(me, [archers[2].id], segs[5].id);
   run(g, 15);
   const manned = g.buildings.get(archers[2].inside!)!;
-  ok(manned && manned.t === 'stone_wall', 'Archer on a segment');
+  ok(manned && manned.id === segs[5].id, 'Archer on the clicked end segment');
+  // clicking a manned segment: the next free one beside it
+  g.cmdGarrison(me, [archers[0].id], segs[5].id);
+  run(g, 15);
+  ok(archers[0].inside === segs[4].id, 'Clicked segment taken: the archer takes the free one next to it');
+  g.cmdUngarrison(me, segs[4].id);
+  g.cmdGarrison(me, [archers[2].id], segs[5].id);
+  run(g, 15);
   g.players[me].res.stone += 100;
   ok(g.cmdBuild(me, [], 'gate', manned.x, manned.y), 'A gate replaces the manned segment');
   ok(!archers[2].inside && archers[2].dead === undefined, 'Its archer stepped down');

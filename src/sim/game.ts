@@ -1965,15 +1965,16 @@ export class Game {
     return out;
   }
 
-  /** Nearest wall segment connected to `wall` (same owner) that `u` could still stand on, counting
-   *  segments other units are already heading for as taken. */
+  /** The segment of this wall line (connected, same owner) an archer should man: the given (clicked) one if free,
+   *  else the free one nearest to it. Segments other units are already heading for count as taken. */
   freeWallSegment(wall: Building, u: Unit, taken?: Set<number>): Building | null {
     const heading = new Set<number>(taken);
     for (const v of this.units.values()) if (v !== u && v.task?.k === 'garrison' && v.dead === undefined && !v.inside) heading.add(v.task.id!);
     let best: Building | null = null, bd = Infinity;
     for (const b of this.wallLineOf(wall)) {
       if (!b.done || heading.has(b.id) || !this.canGarrison(u, b)) continue;
-      const dd = Math.hypot(b.x + 0.5 - u.x, b.y + 0.5 - u.y);
+      // the clicked segment first, else the free one closest to it along the wall (ties: closer to the archer)
+      const dd = Math.hypot(b.x - wall.x, b.y - wall.y) + 0.01 * Math.hypot(b.x + 0.5 - u.x, b.y + 0.5 - u.y);
       if (dd < bd) { bd = dd; best = b; }
     }
     return best;
