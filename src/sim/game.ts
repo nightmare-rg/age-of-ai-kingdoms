@@ -1968,7 +1968,7 @@ export class Game {
     if (!bs.garrison || b.gar.length >= bs.garrison) return false;
     if (b.t === 'town_center' || b.t === 'watch_tower') return d.cls.includes('villager') || d.cls.includes('infantry') || d.cls.includes('archer') && !d.cls.includes('cavalry') || d.cls.includes('monk');
     if (b.t === 'castle') return !d.cls.includes('siege');
-    if (buildingDef(b.t).wall) return d.cls.includes('archer') && !d.cls.includes('cavalry');
+    if (buildingDef(b.t).wall) return wallShooter(u.t);
     return false;
   }
 
@@ -2594,7 +2594,7 @@ export class Game {
             did = 'drop';
             continue;
           }
-          if (tgt.done && buildingDef(tgt.t).wall && unitDef(u.t).cls.includes('archer') && !unitDef(u.t).cls.includes('cavalry')) {
+          if (tgt.done && buildingDef(tgt.t).wall && wallShooter(u.t)) {
             const seg = this.freeWallSegment(tgt, u, wallTaken);
             if (seg) { wallTaken.add(seg.id); this.assign(u, { k: 'garrison', id: seg.id }, queue); did = 'garrison'; continue; }
           }
@@ -3067,3 +3067,9 @@ const FAR_SEARCH: Partial<Record<GatherKind, number>> = { wood: 40, gold: 40, st
 
 export { BUILDINGS, lineClear };
 export type { Cost };
+
+/** Foot soldiers with a ranged weapon (bows, crossbows, guns, throwing axes) can man a wall; riders, siege, monks can't. */
+export function wallShooter(t: string): boolean {
+  const d = unitDef(t as never);
+  return !d.naval && (d.range ?? 0) > 1 && d.atk > 0 && !d.cls.some((c) => c === 'cavalry' || c === 'siege' || c === 'monk' || c === 'villager');
+}

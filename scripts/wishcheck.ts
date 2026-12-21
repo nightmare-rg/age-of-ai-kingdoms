@@ -173,6 +173,16 @@ for (const kind of ['gold', 'stone'] as const) {
   const militia = g.spawnUnit('man_at_arms', me, wall!.x + 4.5, wall!.y + 2.5);
   ok(!g.canGarrison(militia, segs[0]), 'Only foot archers can man a wall');
   ok(!g.canGarrison(g.spawnUnit('cavalry_archer', me, wall!.x + 1, wall!.y + 3), segs[0]), 'Mounted archers cannot');
+  for (const t of ['hand_cannoneer', 'musketeer', 'skirmisher', 'longbowman', 'throwing_axeman'] as const) {
+    const s = g.spawnUnit(t, me, wall!.x + 5.5, wall!.y + 3);
+    ok(g.canGarrison(s, segs[5]), `${t} can man a wall too (ranged foot soldier)`);
+    g.units.delete(s.id);
+  }
+  for (const t of ['monk', 'villager', 'knight', 'mangonel'] as const) {
+    const s = g.spawnUnit(t, me, wall!.x + 5.5, wall!.y + 3);
+    ok(!g.canGarrison(s, segs[5]), `${t} cannot man a wall`);
+    g.units.delete(s.id);
+  }
   g.cmdGarrison(me, archers.map((u) => u.id), segs[1].id);
   run(g, 20);
   const on = archers.filter((u) => u.inside && segs.some((s) => s.id === u.inside));

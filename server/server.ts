@@ -229,15 +229,27 @@ export function startHost(opts: HostOptions) {
     return JSON.stringify(f);
   };
   const fileFor = (name: string) => name === 'Autosave' ? 'autosave.json' : `${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}-${name.replace(/[^\w-]+/g, '_').slice(0, 40)}.json`;
+  // save list entries by file; a file is only read again when it changed (parsing big saves stalls the game)
+  const infoCache = new Map<string, { mtime: number; size: number; info: SaveInfo | null }>();
   const refreshSaves = async () => {
     if (!saveDir) return;
     const list: SaveInfo[] = [];
-    for (const file of await readdir(saveDir).catch(() => [] as string[])) {
-      if (!/^[\w-]+\.json$/.test(file)) continue;
-      try {
-        const f = JSON.parse(await readFile(join(saveDir, file), 'utf8')) as SaveFile;
-        list.push({ file, name: f.name, t: f.t, time: f.data.time, players: f.slots.map((x) => x.name).join(', ') });
-      } catch { /* not a save */ }
+    const files = (await readdir(saveDir).catch(() => [] as string[])).filter((f) => /^[\w-]+\.json$/.test(f));
+    for (const k of infoCache.keys()) if (!files.includes(k)) infoCache.delete(k);
+    for (const file of files) {
+      const st = await stat(join(saveDir, file)).catch(() => null);
+      if (!st) continue;
+      let e = infoCache.get(file);
+      if (!e || e.mtime !== st.mtimeMs || e.size !== st.size) {
+        let info: SaveInfo | null = null;
+        try {
+          const f = JSON.parse(await readFile(join(saveDir, file), 'utf8')) as SaveFile;
+          info = { file, name: f.name, t: f.t, time: f.data.time, players: f.slots.map((x) => x.name).join(', ') };
+        } catch { /* not a save */ }
+        e = { mtime: st.mtimeMs, size: st.size, info };
+        infoCache.set(file, e);
+      }
+      if (e.info) list.push(e.info);
     }
     saves = list.sort((a, b) => b.t - a.t).slice(0, 20);
   };
@@ -245,9 +257,13 @@ export function startHost(opts: HostOptions) {
   const saveGame = async (name: string) => {
     if (!saveDir || !game) return false;
     const file = fileFor(name);
+    const t = Date.now(), time = game.time, players = slots.map((x) => x.name).join(', ');
     await mkdir(saveDir, { recursive: true });
     await writeFile(join(saveDir, file + '.tmp'), saveData(name));
     await rename(join(saveDir, file + '.tmp'), join(saveDir, file));
+    // we know what we just wrote: list it without reading the file back
+    const st = await stat(join(saveDir, file));
+    infoCache.set(file, { mtime: st.mtimeMs, size: st.size, info: { file, name, t, time, players } });
     await refreshSaves();
     return true;
   };
