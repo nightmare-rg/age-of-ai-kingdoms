@@ -42,9 +42,10 @@ export function checkArgs(c: NetCommand, a: unknown[], mapSize: number): unknown
     const v = a[i], k = spec[i];
     if (v == null && (k === 'id?' || k === 'bool?' || k === 'moveOpts')) { out.push(undefined); continue; }
     switch (k) {
-      case 'ids': if (!Array.isArray(v) || v.length > 400 || !v.every(isId)) return null; break;
+      case 'ids': if (!Array.isArray(v) || v.length > 2000 || !v.every(isId)) return null; break;
       case 'id': case 'id?': if (!isId(v)) return null; break;
-      case 'xy': if (typeof v !== 'number' || !Number.isFinite(v) || v < -1 || v > mapSize + 1) return null; break;
+      // a click on the water just outside the map edge: clamp to the map instead of dropping the order
+      case 'xy': if (typeof v !== 'number' || !Number.isFinite(v) || v < -64 || v > mapSize + 64) return null; out.push(Math.max(0.01, Math.min(mapSize - 0.01, v))); continue;
       case 'bool': case 'bool?': if (typeof v !== 'boolean') return null; break;
       case 'stance': if (![0, 1, 2, 3].includes(v as number)) return null; break;
       case 'bkey': if (typeof v !== 'string' || !Object.hasOwn(BUILDINGS, v)) return null; break;

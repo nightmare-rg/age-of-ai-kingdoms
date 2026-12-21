@@ -235,6 +235,28 @@ for (const kind of ['gold', 'stone'] as const) {
   ok(!archers[2].inside && archers[2].dead === undefined, 'Its archer stepped down');
 }
 
+// 5b. Gunpowder foot soldiers (hand cannoneers, musketeers) go up the wall like archers
+{
+  const g = fresh(base('arabia'));
+  const me = g.human;
+  const tc = [...g.buildings.values()].find((b) => b.o === me && b.t === 'town_center')!;
+  const [cx, cy] = g.bcenter(tc);
+  let wall: { x: number; y: number } | null = null;
+  for (let r = 8; r < 30 && !wall; r++) for (let a = 0; a < 24 && !wall; a++) {
+    const x = Math.round(cx + Math.cos(a / 3.8) * r), y = Math.round(cy + Math.sin(a / 3.8) * r);
+    let fine = true;
+    for (let k = 0; k < 6; k++) if (!g.canPlace(me, 'stone_wall', x + k, y, false)) fine = false;
+    for (let k = -1; k < 7; k++) for (const dy of [-3, -2, -1, 1, 2, 3]) if (!g.grid.passable(x + k + 0.5, y + dy + 0.5, false)) fine = false;
+    if (fine) wall = { x, y };
+  }
+  const segs = Array.from({ length: 6 }, (_, k) => g.addBuilding('stone_wall', me, wall!.x + k, wall!.y, true));
+  const guns = (['hand_cannoneer', 'hand_cannoneer', 'musketeer', 'musketeer'] as const).map((t, k) => g.spawnUnit(t, me, wall!.x + k + 0.5, wall!.y + 2.5));
+  g.cmdGarrison(me, guns.map((u) => u.id), segs[2].id);
+  run(g, 20);
+  const on = guns.filter((u) => u.inside && segs.some((s) => s.id === u.inside));
+  ok(on.length === 4, `Hand cannoneers and musketeers sent to a wall stand on it (${on.length}/4)`);
+}
+
 // 6. Islands: every player on their own island; transports carry troops across
 for (const [n, size] of [[2, 120], [3, 120], [4, 144], [6, 144], [8, 168]] as const) {
   const s = base('islands', 11, size);

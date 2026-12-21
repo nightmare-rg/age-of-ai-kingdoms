@@ -699,7 +699,10 @@ export class Game {
     this.pathBudget--;
     const d = unitDef(u.t);
     const allied = this.alliedFn(u.o);
-    const res = findPath(this.grid, u.x, u.y, goal, !!d.naval, allied);
+    // a goal on another island (or another lake) can't be reached: a full search would scan 9000 tiles for
+    // nothing, again and again (most of the tick time on island maps). Search only a little way toward it.
+    const far = !this.sameRegion(u.x, u.y, goal, !!d.naval);
+    const res = findPath(this.grid, u.x, u.y, goal, !!d.naval, allied, far ? 400 : 9000);
     let pts = res.pts;
     if (res.reached && goal.x1 - goal.x0 < 0.01 && goal.range < 0.6) {
       // exact point destination
@@ -718,9 +721,23 @@ export class Game {
     u.pi = 0;
     u.pgx = (goal.x0 + goal.x1) / 2;
     u.pgy = (goal.y0 + goal.y1) / 2;
-    u.repath = 4 + this.rnd() * 2;
-    if (!res.reached && u.path.length === 0) return true;
+    u.repath = (far ? 12 : 4) + this.rnd() * 2;
     return true;
+  }
+
+  /** Can a unit at (x, y) get within range of the goal without crossing water (land) or land (ships)?
+   *  Only terrain counts: buildings and walls are left to the path search. */
+  private sameRegion(x: number, y: number, goal: Goal, naval: boolean): boolean {
+    const g = this.grid, S = g.size;
+    const at = (tx: number, ty: number) => (naval ? g.waterRegionAt(tx + 0.5, ty + 0.5) : g.landRegionAt(tx + 0.5, ty + 0.5));
+    const r0 = at(Math.floor(x), Math.floor(y));
+    if (r0 < 0) return true; // standing somewhere odd (a ship on a beach, a unit in the shallows): let the search decide
+    const pad = goal.range + 1;
+    const x0 = Math.max(0, Math.floor(goal.x0 - pad)), x1 = Math.min(S - 1, Math.floor(goal.x1 + pad));
+    const y0 = Math.max(0, Math.floor(goal.y0 - pad)), y1 = Math.min(S - 1, Math.floor(goal.y1 + pad));
+    if ((x1 - x0 + 1) * (y1 - y0 + 1) > 4096) return true;
+    for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) if (at(tx, ty) === r0) return true;
+    return false;
   }
 
   /** Move toward a goal; returns 'arrived', 'moving' or 'blocked'. */
@@ -737,7 +754,10 @@ export class Game {
     }
     const gcx = (goal.x0 + goal.x1) / 2, gcy = (goal.y0 + goal.y1) / 2;
     u.repath -= dt;
-    if (!u.path || Math.abs(gcx - u.pgx) + Math.abs(gcy - u.pgy) > 0.8 || (u.repath <= 0 && u.pi >= u.path.length / 2)) {
+    // a moving goal (a transport ship, a fleeing unit) only forces a new path once it moved a fair bit
+    // compared with how far away it still is; chasing every step made island maps stutter
+    const drift = Math.abs(gcx - u.pgx) + Math.abs(gcy - u.pgy);
+    if (!u.path || drift > Math.max(0.8, 0.2 * (Math.abs(gcx - u.x) + Math.abs(gcy - u.y))) || (u.repath <= 0 && u.pi >= u.path.length / 2)) {
       if (!this.requestPath(u, goal)) { u.anim = 'idle'; return 'moving'; }
       if (u.path!.length === 0) {
         // no progress possible
