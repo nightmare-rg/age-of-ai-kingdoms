@@ -24,6 +24,7 @@ class TestClient {
   game: Game | null = null;
   bytes = 0; deltas = 0; leaked = new Set<string>();
   errors: string[] = [];
+  lobbies = 0;
   msgs: string[] = [];
   constructor(public url: string, public token: string, public name: string) {}
   connect(claim?: number) {
@@ -38,7 +39,7 @@ class TestClient {
   onMsg(raw: string) {
     const m = JSON.parse(raw) as ServerMsg;
     if (m.t === 'welcome') { this.lobby = m.lobby; this.slot = m.you; }
-    if (m.t === 'lobby') { this.lobby = m.lobby; this.slot = m.you; }
+    if (m.t === 'lobby') { this.lobbies++; this.lobby = m.lobby; this.slot = m.you; }
     if (m.t === 'err') this.errors.push(m.text);
     if (m.t === 'init') {
       const g = new Game(m.save.settings, m.save);
@@ -73,6 +74,15 @@ try {
   evil.send({ t: 'leave' }); evil.ws.close();
   await until(() => a.lobby?.slots.length === 2 && b.lobby?.slots.length === 2, 3000, 'two humans in lobby');
   ok(a.lobby!.slots.every((s) => s.kind === 'human' && s.connected), 'lobby: two connected human slots');
+
+  // an old page (other version) that keeps reconnecting must not refresh everyone's lobby (closes open dropdowns)
+  const before = a.lobbies;
+  for (let k = 0; k < 3; k++) {
+    const old = new WebSocket(url);
+    await new Promise<void>((r) => { old.onopen = () => old.send(JSON.stringify({ t: 'hello', v: NET_VERSION - 1, token: 'tok-old', name: 'Old' })); old.onclose = () => r(); });
+  }
+  await sleep(200);
+  ok(a.lobbies === before, 'a device with an old page does not refresh the lobby for the others');
 
   // teams: both humans on team 1, one AI on team 2
   a.send({ t: 'slot', slot: a.slotIndex(), patch: { team: 1, civ: 'britons' } });

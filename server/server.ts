@@ -484,6 +484,8 @@ export function startHost(opts: HostOptions) {
       clients.delete(c);
       if (c.token) log(`${c.name} disconnected (${code})`);
       // the seat stays (lobby and game): an iPad that locks its screen comes back to the same place
+      // a connection that never said hello (old page with another version, probe) changes nothing for the others
+      if (!c.token) return;
       for (const s of slots) if (s.kind === 'human' && s.token === c.token && !online(s)) s.offlineSince = Date.now();
       broadcastLobby();
     });

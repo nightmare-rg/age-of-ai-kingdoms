@@ -100,7 +100,7 @@ export class NetClient {
     switch (m.t) {
       case 'welcome': this.slot = m.you; this.claim = undefined; this.lobby = m.lobby; this.h.lobby(m.lobby); break;
       case 'lobby': this.lobby = m.lobby; this.slot = m.you; if (m.lobby.phase === 'lobby') this.game = null; this.h.lobby(m.lobby); break;
-      case 'err': this.h.error(m.text); break;
+      case 'err': if (m.text.startsWith('Version mismatch')) this.closedByUs = true; this.h.error(m.text); break;
       case 'kicked':
         this.closedByUs = true;
         this.h.error('This game was opened on another tab or device.');

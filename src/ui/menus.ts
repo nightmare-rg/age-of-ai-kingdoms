@@ -32,6 +32,7 @@ const SETUP_KEY = 'aoak-setup';
 export class Menus {
   app: App;
   root: HTMLDivElement;
+  private lobbyKey = '';
   setup: { mapType: Settings['mapType']; mapSize: number; players: SetupPlayer[]; startRes: Settings['startRes']; startAge: number; popCap: number; victory: Settings['victory']; reveal: Settings['reveal']; teamIslands?: boolean };
 
   constructor(app: App) {
@@ -451,6 +452,10 @@ export class Menus {
     const active = document.activeElement as HTMLElement | null;
     if (active && this.root.contains(active) && active.tagName === 'INPUT' && active.id === 'n-name') return;
     const l = net.lobby;
+    // the same lobby again (someone else's tab reconnecting): keep the form, so an open dropdown stays open
+    const key = JSON.stringify([l, net.slot]);
+    if (l && key === this.lobbyKey && this.root.querySelector('#n-start, #n-add')) return;
+    this.lobbyKey = key;
     const link = `http://${location.host}`;
     if (!l) {
       this.open(`<h2>LAN Multiplayer <small style="opacity:.6">beta</small></h2><div class="sub">Connecting to ${esc(location.host)}…</div>
