@@ -18,9 +18,9 @@ This is a fork of [robjos1-coder/age-of-ai-kingdoms](https://github.com/robjos1-
 - AoE2-style **combat**: melee/pierce armour, attack bonuses, counters, splash damage, high-ground bonus, garrisoned buildings firing arrows.
 - **Economy**: sheep herding, deer, boar (fight back!), berries, farms with auto-reseed, shore & deep fishing, gold, stone, market trading with dynamic prices.
 - **Monks & relics**: healing, conversion ("wololo"), relics generate gold in Monasteries.
-- **Walls & gates**, watch towers, castles, town bell, garrisoning, transports, stances, patrol, attack-move, attack ground, formations, control groups.
+- **Walls & gates** (foot archers can man stone walls), watch towers, castles, town bell, garrisoning, transports, stances, patrol, attack-move, attack ground, formations, control groups.
 - **Victory**: conquest, wonder (hold 400 s), or all relics (hold 400 s).
-- **Maps**: Arabia, Black Forest, Lakes, Coastal, Highland, Oasis — 4 sizes, up to 6 players, teams, 4 AI difficulties.
+- **Maps**: Arabia, Black Forest, Lakes, Coastal, Highland, Oasis, Islands — 6 sizes, up to 6 players, teams, 4 AI difficulties.
 - **Fog of war**, explored terrain, minimap, autosave + 3 save slots, classic cheat codes (`lumberjack`, `robin hood`, `marco`, `aegis`…).
 - Default-on **realistic graphics**, with photographic PBR textures, detailed instanced models, natural HDR daylight, soft shadows, animated foliage, and reflective water. The original art style remains selectable in Settings.
 - Animated units, fire/smoke/dust effects, drifting cloud shadows.
@@ -37,6 +37,11 @@ All additions are by [nightmare-rg](https://github.com/nightmare-rg) on top of t
 - **Black Forest** is really forested now (the density value was inverted).
 - **Minimap** draws unexplored land dark grey, so the map edge stays visible.
 - Faster map generation (about 3×).
+- **Islands map**: every player starts on a big island of their own, the only way to the enemy is by sea (Dock, Transport Ships, warships). The AI builds a fleet and lands troops. Option **"Teams on islands"** (single player and LAN lobby): team mates share one big island, or every player keeps an own island.
+- **Archers on stone walls**: foot archers and crossbowmen can man stone walls (one per segment, a group spreads out), shoot from the top with +1 range and step down on the home side with Exit.
+- **More fish**: about three to five times more fish on water maps.
+- **Gatherers move on**: villagers and fishing ships walk to the next patch of the same resource when theirs runs out (same island or water only).
+- **Regrowth**: felled trees grow back after about 5 minutes, fish come back after about 90 seconds elsewhere in the same water.
 
 ## LAN multiplayer (beta)
 
@@ -67,6 +72,7 @@ npm run build      # production build in dist/
 npm run check:viewport  # rotation, camera proportions and canvas sizing regression checks
 npm run check:interaction  # mobile sheep commands and food harvesting regression checks
 npm run check:mp   # multiplayer server with two headless clients, repair crew
+npm run check:wishes  # fish, moving on, regrowth, wall archers, Islands and team islands
 node --import tsx scripts/simtest.ts 30 arabia 42   # headless AI-vs-AI soak test
 ```
 
