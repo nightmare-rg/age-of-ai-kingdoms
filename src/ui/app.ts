@@ -949,7 +949,7 @@ export class App {
       if (buildingDef(b.t).trains.length || b.t === 'town_center') {
         out.push({ key: 'rally', icon: ICON.rally, name: 'Set Gather Point', desc: 'Tap a spot (or a resource) where new units go.', act: () => this.setMode({ k: 'target', action: 'rally', label: 'Tap the gather point' }) });
       }
-      if (b.gar.length) out.push({ key: 'ungar', icon: ICON.ungarrison, name: 'Ungarrison All', act: () => { g.cmdUngarrison(me, b.id); play('click'); } });
+      if (b.gar.length || (buildingDef(b.t).wall && g.wallLineOf(b).some((w) => w.gar.length))) out.push({ key: 'ungar', icon: ICON.ungarrison, name: 'Ungarrison All', act: () => { g.cmdUngarrison(me, b.id); play('click'); } });
       if (b.t === 'town_center') {
         const auto = !!b.autoVil;
         out.push({

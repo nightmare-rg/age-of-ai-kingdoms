@@ -217,7 +217,8 @@ export class Game {
     for (const r of this.regrow) {
       if (r.at > this.time) { keep.push(r); continue; }
       const ok = r.t === 'tree' ? this.regrowTree(r) : this.regrowFish(r);
-      if (!ok && (r.t === 'fish' || ++r.tries < 10)) { r.at = this.time + 30; keep.push(r); }
+      // shoals always come back; a tree keeps trying for 20 minutes (woodcutters nearby, a farm on the spot)
+      if (!ok && (r.t === 'fish' || ++r.tries < 40)) { r.at = this.time + 30; keep.push(r); }
     }
     this.regrow = keep;
   }
@@ -231,10 +232,10 @@ export class Game {
       const nx = r.x + dx, ny = r.y + dy;
       if (!g.inb(nx, ny)) continue;
       const b = this.buildings.get(g.occ[ny * S + nx]);
-      if (b && b.t !== 'lumber_camp' && b.t !== 'mining_camp' && b.t !== 'mill') return false;
+      if (b && b.t !== 'lumber_camp' && b.t !== 'mining_camp' && b.t !== 'mill' && b.t !== 'farm') return false;
     }
-    let blocked = false;
-    this.unitsNear(r.x + 0.5, r.y + 0.5, 1, () => { blocked = true; });
+    let blocked = false; // only a unit standing on the tile itself stops it
+    this.unitsNear(r.x + 0.5, r.y + 0.5, 0.75, () => { blocked = true; });
     if (blocked) return false;
     this.addNode('tree', r.x, r.y);
     return true;

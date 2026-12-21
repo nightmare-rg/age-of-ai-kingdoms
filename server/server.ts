@@ -124,7 +124,7 @@ export function startHost(opts: HostOptions) {
     if (off.length) return `${off.map((s) => s.name).join(', ')} ${off.length > 1 ? 'are' : 'is'} offline: wait for them or remove the seat.`;
     const teams = new Set(slots.map((s, i) => (s.team ? 't' + s.team : 'p' + i)));
     if (teams.size < 2) return 'Everyone is on the same team: there would be no enemy.';
-    const minSize = slots.length > 4 ? 144 : slots.length > 2 ? 120 : 96;
+    const minSize = rules.mapType === 'islands' && slots.length > 6 ? 168 : slots.length > 4 ? 144 : slots.length > 2 ? 120 : 96;
     const settings: Settings = {
       ...rules,
       mapSize: Math.max(rules.mapSize, minSize),

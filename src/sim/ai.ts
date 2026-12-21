@@ -112,6 +112,13 @@ export class AIController {
     return n;
   }
 
+  /** Population of everything waiting in our production queues. */
+  private queuedPop() {
+    let n = 0;
+    for (const b of this.blds) for (const q of b.q) if (q.u) n += unitDef(q.u).pop ?? 1;
+    return n;
+  }
+
   private afford(c: Cost) {
     const p = this.p;
     for (const k in c) {
@@ -249,6 +256,7 @@ export class AIController {
   private trainVillagers() {
     const g = this.game;
     let target = Math.min(this.diff.vils, Math.floor(g.settings.popCap * 0.6));
+    if (this.isle && this.p.pop + this.queuedPop() >= g.settings.popCap - 4) return; // keep room for ships
     // while saving up for the next age, pause villagers once the click-up count is reached
     const p = this.p;
     if (p.age < 4) {
@@ -564,12 +572,32 @@ export class AIController {
     if (k !== 'wood') v.q.push({ k: 'gather', id: n.id });
   }
 
+  private dockStuck: { id: number; prog: number; t: number } | null = null;
+  /** Last time an overseas attack still had ships or troops abroad. */
+  private shiplessT = 0;
+
   private dock() {
     const g = this.game;
+    // a dock foundation nobody gets on with (e.g. boxed in by trees): give it up and try elsewhere
+    const found = this.blds.find((b) => b.t === 'dock' && !b.done);
+    if (found) {
+      if (!this.dockStuck || this.dockStuck.id !== found.id || found.prog > this.dockStuck.prog + 0.01) this.dockStuck = { id: found.id, prog: found.prog, t: g.time };
+      else if (g.time - this.dockStuck.t > 120) { g.cmdDelete(this.id, [found.id]); this.dockStuck = null; }
+      return;
+    }
     if (this.count('dock') || (this.p.age < 2 && !this.isle) || !this.tc) return;
     // is there water near the base?
     const [bx, by] = this.base();
-    const spot = this.findSpot('dock', bx, by, 4, this.isle ? 45 : 24, false, true);
+    let spot = this.findSpot('dock', bx, by, 4, this.isle ? 45 : 24, false, true);
+    if (spot && this.isle && !this.dockReachable(spot)) spot = null;
+    if (!spot && this.isle) {
+      // big island: look along our own coast instead of around the town centre
+      const beach = this.nearestBeach(bx, by);
+      if (beach) {
+        spot = this.findSpot('dock', beach[0], beach[1], 1, 14, false, true);
+        if (spot && !this.dockReachable(spot)) spot = null;
+      }
+    }
     if (!spot) return;
     let fish = 0;
     for (const n of g.nodes.values()) if (n.t === 'fish' && Math.hypot(n.x - spot[0], n.y - spot[1]) < 20) fish++;
@@ -578,6 +606,33 @@ export class AIController {
     if (!this.afford(cost)) return;
     const v = this.closestVil(spot[0], spot[1]);
     if (v) g.cmdBuild(this.id, [v.id], 'dock', spot[0], spot[1]);
+  }
+
+  /** Can a villager from home walk up to a dock placed here (some free land tile beside it on our island)? */
+  private dockReachable([x, y]: [number, number]): boolean {
+    const gr = this.game.grid, S = gr.size, s = buildingDef('dock').size;
+    const home = this.region(...this.base());
+    for (let yy = y - 1; yy <= y + s; yy++) for (let xx = x - 1; xx <= x + s; xx++) {
+      if (!gr.inb(xx, yy) || (xx >= x && xx < x + s && yy >= y && yy < y + s)) continue;
+      const i = yy * S + xx;
+      if (gr.landOk(i) && gr.region[i] === home) return true;
+    }
+    return false;
+  }
+
+  /** Nearest free land tile of our island right next to open water. */
+  private nearestBeach(bx: number, by: number): [number, number] | null {
+    const gr = this.game.grid, S = gr.size;
+    const home = this.region(bx, by);
+    let best: [number, number] | null = null, bd = Infinity;
+    for (let y = 1; y < S - 1; y++) for (let x = 1; x < S - 1; x++) {
+      const i = y * S + x;
+      if (gr.region[i] !== home || !gr.landOk(i)) continue;
+      if (gr.terrain[i + 1] !== T_WATER && gr.terrain[i - 1] !== T_WATER && gr.terrain[i + S] !== T_WATER && gr.terrain[i - S] !== T_WATER) continue;
+      const d = Math.hypot(x - bx, y - by);
+      if (d < bd) { bd = d; best = [x + 0.5, y + 0.5]; }
+    }
+    return best;
   }
 
   /** Spiral search for a valid building spot around (cx, cy). */
@@ -724,7 +779,7 @@ export class AIController {
     const p = this.p;
     if (p.age === 1 && this.vils.length < 14) return;
     // island maps: keep a little room under the population cap for transports and warships
-    if (this.isle && p.pop >= Math.min(g.settings.popCap, 500) - 8) return;
+    if (this.isle && p.pop + this.queuedPop() >= g.settings.popCap - 8) return;
     const comp = this.enemyComp();
     const fav = new Set(CIVS[p.civ].favour);
     const unique = CIVS[p.civ].unique;
@@ -811,15 +866,17 @@ export class AIController {
     const target = this.p.diff >= 2 ? 8 : 5;
     for (const d of docks) {
       if (d.q.length >= 1) continue;
-      if (fishers.length + this.queued('fishing_ship') < target && this.afford({ wood: 75 })) g.cmdTrain(this.id, d.id, 'fishing_ship', 1);
+      if (fishers.length + this.queued('fishing_ship') < target && this.afford({ wood: 75 }) && !(this.isle && this.p.pop + this.queuedPop() >= g.settings.popCap - 4)) g.cmdTrain(this.id, d.id, 'fishing_ship', 1);
       else {
         const comp = this.enemyComp();
         const war = this.units.filter((u) => unitDef(u.t).naval && unitDef(u.t).atk > 0).length;
         const ferries = this.units.filter((u) => u.t === 'transport_ship').length + this.queued('transport_ship');
+        let foeWar = 0; // enemy warships only (fishing and transport ships don't fight)
+        for (const e of g.units.values()) if (e.dead === undefined && g.enemy(this.id, e.o) && unitDef(e.t).naval && unitDef(e.t).atk > 0) foeWar++;
         const military = this.army.filter((u) => !unitDef(u.t).naval).length;
-        if (this.isle && (comp.ship <= war || ferries === 0) && this.p.age >= 2 && military >= 4 && ferries < Math.min(5, Math.ceil(this.armyNeed() / 5))) {
+        if (this.isle && (foeWar <= war || ferries === 0) && this.p.age >= 2 && military >= 4 && ferries < Math.min(5, Math.ceil(this.armyNeed() / 5))) {
           if (this.afford(unitStats(this.p, 'transport_ship').cost)) g.cmdTrain(this.id, d.id, 'transport_ship', 1);
-        } else if ((comp.ship > war || (this.isle && war < Math.min(10, 3 + this.s.wave * 2))) && this.p.age >= 2) {
+        } else if (((this.isle ? foeWar : comp.ship) > war || (this.isle && war < Math.min(10, 3 + this.s.wave * 2))) && this.p.age >= 2) {
           const t = g.trainable(d).find((x) => unitDef(x).line === 'galley');
           if (t && !g.trainBlock(d, t) && this.afford(unitStats(this.p, t).cost)) g.cmdTrain(this.id, d.id, t, 1);
         }
@@ -1037,10 +1094,13 @@ export class AIController {
       this.s.targetX = tgt[0]; this.s.targetY = tgt[1];
       this.s.landX = land[0]; this.s.landY = land[1];
       this.s.loadT = g.time;
+      this.shiplessT = g.time;
       if (g.isHuman(this.s.enemy) && this.s.wave === 1) g.events.push({ k: 'msg', o: this.s.enemy, to: this.s.enemy, text: `${this.p.name} is sailing for your island!` });
     }
-    if (military.length < Math.max(3, this.s.launchSize * 0.3)) {
-      // beaten: whoever is still home stays home, the next wave comes later
+    if (ships.length || ashore.length || aboard.length) this.shiplessT = g.time;
+    const stranded = g.time - this.shiplessT > 90;
+    if (military.length < Math.max(3, this.s.launchSize * 0.3) || stranded) {
+      // beaten (or no ships left): whoever is still home stays home, the next wave comes later
       this.s.attacking = false;
       this.s.lastAttackT = g.time;
       const gp = this.gatherPoint();

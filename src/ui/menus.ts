@@ -16,6 +16,8 @@ const MAPS: [Settings['mapType'], string, string][] = [
   ['oasis', 'Oasis', 'Desert with a palm-ringed oasis in the centre.'],
   ['islands', 'Islands', 'Every player on a big island of their own. Attack by sea: build a Dock and ferry troops over with Transport Ships.'],
 ];
+/** Islands need room: smallest map size per number of players (smaller choices are raised to it). */
+export const ISLAND_MIN_SIZE = (n: number) => (n <= 2 ? 96 : n <= 4 ? 120 : n <= 6 ? 144 : 168);
 const SIZES: [number, string][] = [[96, 'Tiny (96)'], [120, 'Small (120)'], [144, 'Medium (144)'], [168, 'Large (168)'], [216, 'Huge (216)'], [256, 'Giant (256)']];
 const DIFFS = ['Easy', 'Moderate', 'Hard', 'Hardest', 'Extreme'];
 const DIFF_DESC = [
@@ -192,7 +194,7 @@ export class Menus {
       if (teams.size < 2) { alert('Everyone is on the same team — there would be no enemy!'); return; }
       try { localStorage.setItem(SETUP_KEY, JSON.stringify(s)); } catch { /* ignore */ }
       const settings: Settings = {
-        mapType: s.mapType, mapSize: s.mapSize, players: s.players.map((p) => ({ ...p })), startRes: s.startRes, startAge: s.startAge,
+        mapType: s.mapType, mapSize: s.mapType === 'islands' ? Math.max(s.mapSize, ISLAND_MIN_SIZE(s.players.length)) : s.mapSize, players: s.players.map((p) => ({ ...p })), startRes: s.startRes, startAge: s.startAge,
         popCap: s.popCap, victory: s.victory, reveal: s.reveal, speed: this.app.prefs.speed, seed: Math.floor(Math.random() * 1e9),
       };
       this.app.start(settings);
