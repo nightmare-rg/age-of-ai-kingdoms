@@ -23,6 +23,7 @@ const host = await startHost({ port: 0, log: () => {}, dist: process.env.DIST ??
 adb('reverse', `tcp:${host.port}`, `tcp:${host.port}`);
 adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '1');
 adb('shell', 'settings', 'put', 'system', 'accelerometer_rotation', '0');
+adb('shell', 'pm', 'grant', 'com.android.chrome', 'android.permission.POST_NOTIFICATIONS'); // otherwise Chrome covers the page with a question
 const [device] = await _android.devices();
 console.log(`${device.model()}, Android ${adb('shell', 'getprop', 'ro.build.version.release')}, Chrome ${/versionName=(\S+)/.exec(adb('shell', 'dumpsys', 'package', 'com.android.chrome'))?.[1]}`);
 /** A finger tap by Android itself: taps from the test driver do not open the keyboard. */
