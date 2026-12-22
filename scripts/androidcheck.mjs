@@ -36,13 +36,18 @@ function closeSystemDialog() {
 async function osTap(p, selector) {
   // where the page starts on the screen: tap once without effect and compare
   const [w, h] = await p.evaluate(() => {
-    window.addEventListener('pointerdown', (e) => { window.tapAt = [e.clientX, e.clientY]; e.stopImmediatePropagation(); e.preventDefault(); }, { capture: true, once: true });
+    // a clear layer takes the tap, so it neither presses anything below nor moves the focus
     window.tapAt = null;
+    const layer = document.createElement('div');
+    layer.style.cssText = 'position:fixed;inset:0;z-index:9999';
+    layer.addEventListener('mousedown', (e) => e.preventDefault());
+    layer.addEventListener('click', (e) => { window.tapAt = [e.clientX, e.clientY]; layer.remove(); });
+    document.body.append(layer);
     return [screen.width * devicePixelRatio, screen.height * devicePixelRatio];
   });
   const probe = [Math.round(w * 0.5), Math.round(h * 0.4)];
-  // the probe has no effect on the page, so repeat it if Android drops one
-  await until(async () => { closeSystemDialog(); adb('shell', 'input', 'tap', ...probe.map(String)); await sleep(700); return p.evaluate(() => !!window.tapAt); }, 'probe tap', 30000);
+  // repeated in case Android drops one
+  await until(async () => { closeSystemDialog(); adb('shell', 'input', 'tap', ...probe.map(String)); await sleep(1000); return p.evaluate(() => !!window.tapAt); }, 'probe tap', 30000);
   const [x, y] = await p.evaluate(([px, py, sel]) => {
     const d = devicePixelRatio, r = document.querySelector(sel).getBoundingClientRect();
     return [px + (r.x + r.width / 2 - window.tapAt[0]) * d, py + (r.y + r.height / 2 - window.tapAt[1]) * d];
@@ -73,6 +78,7 @@ try {
   await until(smaller, 'on-screen keyboard in the lobby');
   adb('shell', 'input', 'text', 'bigger%smap%splease');
   await sleep(2500); // keyboard animation
+  console.log(`      typed in the lobby: "${await p.inputValue('#chat-input')}"`);
   await osTap(p, '#chat-form button');
   await p.waitForFunction((n) => document.querySelectorAll('#chat-list > div').length >= n, ++sent);
   await sleep(1500);
