@@ -522,7 +522,7 @@ export async function startHost(opts: HostOptions) {
         return;
       }
       case 'chat': {
-        if (!game || c.slot === null || typeof m.text !== 'string') return;
+        if (c.slot === null || typeof m.text !== 'string') return;
         // no control or text-direction characters; clients show the text as plain text, never as HTML
         const text = m.text.replace(/[\u0000-\u001f\u007f-\u009f\u2028-\u202e\u2066-\u2069]+/g, ' ').trim().slice(0, 120);
         if (!text) return;
@@ -530,7 +530,8 @@ export async function startHost(opts: HostOptions) {
         c.chatTimes = c.chatTimes.filter((t) => at - t < 3000);
         if (c.chatTimes.length >= 5) { send(c, { t: 'err', text: 'You are writing too fast.' }); return; }
         c.chatTimes.push(at);
-        for (const o of clients) if (o.slot !== null) send(o, { t: 'chat', o: slotPlayer[c.slot], text, at });
+        const { name, color } = slots[c.slot];
+        for (const o of clients) if (o.slot !== null) send(o, { t: 'chat', name, color, text, at });
         return;
       }
     }

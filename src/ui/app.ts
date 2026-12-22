@@ -335,7 +335,7 @@ export class App {
         this.netTick = t;
         if (++this.netDeltas % 3 === 0) this.game?.updateVisibility(false);
       },
-      chat: (o, text, at) => this.hud.chat.add(o, text, at),
+      chat: (name, color, text, at) => this.hud.chat.add(name, color, text, at),
       error: (text) => { if (this.game) this.hud.toast(text, 'bad', 3000); else alert(text); },
       denied: (text) => {
         this.leaveNet();
@@ -369,7 +369,7 @@ export class App {
     const net = this.net!;
     if (l.phase === 'lobby') {
       if (this.game) { this.stop(); music.play('menu'); }
-      this.hud.chat.clear();
+      this.hud.chat.show(net.slot !== null, true);
       this.menus.showNetLobby();
       return;
     }

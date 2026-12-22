@@ -1,6 +1,8 @@
-// In-game chat of multiplayer games: messages sit at the bottom left for two minutes, then fade.
-// Opening the chat (Enter or the button) shows the whole conversation again.
+// Chat of multiplayer games. In the game, messages sit at the bottom left for two minutes, then fade;
+// opening the chat (Enter or the button) shows the whole conversation again.
+// In the lobby the same chat stays open below the form, and the conversation goes on in the game.
 
+import { PLAYER_COLORS } from '../data/defs';
 import type { App } from './app';
 import { ICON } from './icons';
 
@@ -11,8 +13,9 @@ export class Chat {
   private el = document.createElement('div');
   private list: HTMLElement;
   private input: HTMLInputElement;
+  private inLobby = false;
 
-  constructor(private app: App, parent: HTMLElement) {
+  constructor(private app: App, private parent: HTMLElement) {
     this.el.id = 'chat';
     this.el.className = 'hidden';
     this.el.innerHTML = `<div id="chat-list" role="log"></div>
@@ -26,7 +29,7 @@ export class Chat {
       e.preventDefault();
       const text = this.input.value.trim();
       if (text) this.app.net?.send({ t: 'chat', text });
-      this.close();
+      if (this.inLobby) { this.input.value = ''; this.input.focus(); } else this.close();
     });
     this.input.addEventListener('keydown', (e) => {
       e.stopPropagation(); // no game hotkeys while typing
@@ -34,15 +37,32 @@ export class Chat {
     });
     // Safari and Chrome on Android put the keyboard over the page: keep the open chat above it
     const vv = window.visualViewport;
+    let last = '';
     const lift = () => {
-      this.el.style.setProperty('--kb', `${Math.max(0, document.documentElement.clientHeight - vv!.offsetTop - vv!.height)}px`);
+      const kb = `${Math.max(0, document.documentElement.clientHeight - vv!.offsetTop - vv!.height)}px`;
+      if (last === (last = kb + vv!.height)) return; // nothing moved: leave a scrolled history alone
+      this.el.style.setProperty('--kb', kb);
+      this.el.classList.toggle('kb', vv!.height < document.documentElement.clientHeight - 100);
+      this.el.style.setProperty('--vis', `${vv!.height}px`);
       this.toEnd();
     };
     vv?.addEventListener('resize', lift);
     vv?.addEventListener('scroll', lift);
+    // Chrome on Android sometimes moves the visible part without an event: look again while typing
+    let timer = 0;
+    this.input.addEventListener('focus', () => { clearInterval(timer); if (vv) timer = window.setInterval(lift, 250); });
+    this.input.addEventListener('blur', () => clearInterval(timer));
   }
 
-  show(on: boolean) {
+  show(on: boolean, lobby = false) {
+    if (lobby !== this.inLobby) {
+      this.inLobby = lobby;
+      this.el.classList.toggle('lobby', lobby);
+      // outside the lobby form, which is rebuilt on every change: typing goes on undisturbed
+      (lobby ? document.body : this.parent).prepend(this.el);
+      this.close();
+    }
+    document.body.classList.toggle('lobby-chat', on && lobby);
     this.el.classList.toggle('hidden', !on);
     if (!on) this.close();
   }
@@ -54,7 +74,7 @@ export class Chat {
   }
 
   close() {
-    this.el.classList.remove('open');
+    this.el.classList.toggle('open', this.inLobby);
     this.input.value = '';
     this.input.blur();
     this.toEnd();
@@ -62,15 +82,13 @@ export class Chat {
 
   clear() { this.list.innerHTML = ''; }
 
-  /** `o`: player id of the sender, `at`: when the host received the message (ms). */
-  add(o: number, text: string, at: number) {
-    const p = this.app.game?.players[o];
-    if (!p) return;
+  /** `color`: lobby colour of the sender, `at`: when the host received the message (ms). */
+  add(from: string, color: number, text: string, at: number) {
     const line = document.createElement('div');
     const name = document.createElement('b');
     const time = document.createElement('time');
-    name.textContent = p.name;
-    name.style.color = p.color;
+    name.textContent = from;
+    name.style.color = PLAYER_COLORS[color];
     time.textContent = new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     line.append(name, ' ', time, ' ', text); // text nodes only: markup in a message stays text
     this.list.append(line);
