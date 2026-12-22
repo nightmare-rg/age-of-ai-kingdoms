@@ -42,7 +42,7 @@ npm run host            # serves the game and the multiplayer server on port 530
 Then open `http://<host-ip>:5300` on each device (Mac, iPad, phone) and choose **LAN Multiplayer (beta)** in the main menu. The host's machine name works too, for example `http://<name>.local:5300` on a Mac.
 
 - **Lobby owner**: the first player sets map, rules and AI players, starts the game and loads saves. Everyone else picks their own civilization and team.
-- **Chat**: press Enter or the button at the bottom left. Messages show name and time and fade after two minutes; opening the chat shows the history.
+- **Chat**: press Enter or the button at the bottom left. Messages show name and time and fade after two minutes; opening the chat shows the history. On tablets and phones it stays above the on-screen keyboard.
 - **Trade between allies** (multiplayer, with a team mate): research *Travelling Merchants* at the Market, then train Traders there (for an ally on another island: Trade Cogs, from Dock to Dock). They bring up to 200 of a resource per trip and fetch another one back. You set the number of trips, can stop them or call them home, and can forbid allies to fetch from you at the Market. An ally always keeps 100 of each resource. Select only riders and tap a trader (warships for a Trade Cog): they escort it, take the blows and drive attackers off.
 - **Plunder** (multiplayer): whoever kills an enemy trader gets its cargo, whoever destroys an enemy Town Center gets 25 % of the owner's resources.
 - **Pause**: the game stops for all with an overlay showing who paused. Only that player or the lobby owner can resume.
@@ -122,6 +122,8 @@ npm run check:interaction  # mobile sheep commands and food harvesting regressio
 npm run check:mp   # multiplayer server with two headless clients, repair crew
 npm run check:trade   # traders between allies, raids, Town Center loot
 npm run check:tradedevices  # a trade with an escort played by touch on ten emulated tablets and phones
+npm run check:devices  # chat with the on-screen keyboard on simulated iPads, Android tablets and phones (after a build)
+npm run check:android  # the same on an Android emulator or connected device
 npm run check:wishes  # fish, moving on, regrowth, wall archers, Islands and team islands
 npm run check:perf    # path search, ships meeting head-on, size of saves on the biggest map
 node --import tsx scripts/simtest.ts 30 arabia 42   # headless AI-vs-AI soak test
