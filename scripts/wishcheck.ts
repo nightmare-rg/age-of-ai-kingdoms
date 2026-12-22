@@ -308,6 +308,23 @@ for (const [teams, size, seed] of [[[1, 2], 120, 11], [[1, 1, 2], 120, 6], [[1, 
   const old = generateMap(s, 8), again = new Game(s, { ...new Game(s).save(), settings: s });
   ok(old.grid.terrain.every((t, i) => t === again.grid.terrain[i]), 'An older save keeps its island shapes');
 }
+// 6d. Maps with a coast: the town starts close to it, dry, and with all its resources in reach
+for (const [mapType, size, n, far] of [['islands', 120, 2, 15], ['islands', 256, 4, 18], ['islands', 512, 4, 18], ['lakes', 120, 4, 24], ['lakes', 256, 4, 18], ['coastal', 256, 4, 18], ['coastal', 512, 2, 18]] as const) for (const seed of [3, 8]) {
+  const s = base(mapType, seed, size);
+  s.players = Array.from({ length: n }, (_, i) => ({ civ: 'franks', human: i === 0, team: 0, diff: 1, color: i + 1, name: `P${i}` }));
+  const g = new Game(s), S = size, label = `${mapType} ${size}, ${n} players, seed ${seed}`;
+  for (const b of [...g.buildings.values()].filter((o) => o.t === 'town_center')) {
+    const cx = b.x + 2, cy = b.y + 2;
+    let coast = Infinity;
+    g.grid.terrain.forEach((t, i) => { if (t === 1 /* T_WATER */) coast = Math.min(coast, Math.hypot((i % S) + 0.5 - cx, Math.floor(i / S) + 0.5 - cy)); });
+    ok(coast >= 8 && coast <= far, `${label}: town ${b.o} is near the coast (${coast.toFixed(1)} tiles)`);
+    const r = g.grid.landRegionAt(cx, b.y + 5);
+    for (const [k, min] of [['berry', 5], ['gold', 8], ['stone', 7], ['tree', 40]] as const) {
+      const have = [...g.nodes.values()].filter((o) => o.t === k && Math.hypot(o.x - cx, o.y - cy) < 26).length;
+      ok(r >= 0 && have >= min, `${label}: town ${b.o} has ${k} nearby (${have})`);
+    }
+  }
+}
 {
   // without the option the teams still get one island each per player
   const s = base('islands', 11, 144);

@@ -94,7 +94,7 @@ export class Game {
   private diskCache = new Map<number, Int16Array>();
 
   constructor(settings: Settings, restore?: SaveData) {
-    if (!restore) settings = { ...settings, evenIslands: true };
+    if (!restore) settings = { ...settings, evenIslands: true, coastalStarts: true };
     this.settings = settings;
     this.rnd = mulberry32(settings.seed ^ 0x9e3779b9);
     const gen = generateMap(settings, settings.players.length);
