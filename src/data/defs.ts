@@ -151,9 +151,9 @@ export const UNITS: Record<UnitKey, UnitDef> = {
   villager: U({ name: 'Villager', desc: 'Gathers resources, builds and repairs.', cls: ['villager'], hp: 25, speed: 0.8, atk: 3, armor: [0, 0], cost: { food: 50 }, time: 25, at: 'town_center', age: 1, radius: 0.2 }),
   fishing_ship: U({ name: 'Fishing Ship', desc: 'Catches fish and returns it to a Dock.', cls: ['ship'], hp: 60, speed: 1.26, atk: 0, armor: [0, 4], cost: { wood: 75 }, time: 40, at: 'dock', age: 1, naval: true, radius: 0.5, los: 5 }),
   transport_ship: U({ name: 'Transport Ship', desc: 'Carries up to 5 land units across water.', cls: ['ship'], hp: 100, speed: 1.45, atk: 0, armor: [4, 8], cost: { wood: 125 }, time: 46, at: 'dock', age: 1, naval: true, radius: 0.6, cargo: 5, los: 5 }),
-  trade_cog: U({ name: 'Trade Cog', desc: 'Carries up to 200 resources between your Dock and an ally\'s Dock. Enemies who sink it get the cargo.', cls: ['ship', 'trade'], hp: 100, speed: 1.3, atk: 0, armor: [0, 6], cost: { wood: 100, gold: 50 }, time: 36, at: 'dock', age: 2, naval: true, radius: 0.5 }),
+  trade_cog: U({ name: 'Trade Cog', desc: 'Carries up to 200 resources between your Dock and an ally\'s Dock. Enemies who sink it get the cargo. Select warships and tap it: they escort it.', cls: ['ship', 'trade'], hp: 100, speed: 1.3, atk: 0, armor: [0, 6], cost: { wood: 100, gold: 50 }, time: 36, at: 'dock', age: 2, naval: true, radius: 0.5 }),
 
-  trade_cart: U({ name: 'Trader', desc: 'Travelling merchant. Carries up to 200 resources between you and an ally. Enemies who catch it get the cargo.', cls: ['trade'], hp: 100, speed: 1.1, atk: 0, armor: [0, 1], cost: { wood: 100, gold: 50 }, time: 36, at: 'market', age: 2, radius: 0.36, los: 5 }),
+  trade_cart: U({ name: 'Trader', desc: 'Travelling merchant. Carries up to 200 resources between you and an ally. Enemies who catch it get the cargo. Select riders and tap it: they escort it.', cls: ['trade'], hp: 100, speed: 1.1, atk: 0, armor: [0, 1], cost: { wood: 100, gold: 50 }, time: 36, at: 'market', age: 2, radius: 0.36, los: 5 }),
 
   // ---- Infantry ----
   militia: U({ name: 'Militia', desc: 'Basic swordsman.', cls: ['infantry'], hp: 40, speed: 0.9, atk: 4, armor: [0, 1], cost: { food: 60, gold: 20 }, time: 21, at: 'barracks', age: 1, line: 'sword' }),
@@ -262,6 +262,10 @@ export const TRADE = {
   min: 20,
   /** part of the stock that goes to whoever destroys an enemy Town Center */
   tcLoot: 0.25,
+  /** guards attack enemies this close to their trader, and chase them 3 tiles further */
+  guard: 7,
+  /** guards this close to the trader take the blows for it */
+  shield: 4,
 };
 
 // ---------------------------------------------------------------------------

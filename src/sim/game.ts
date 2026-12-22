@@ -16,6 +16,8 @@ export const TICK = 0.1;
 /** Path search work per tick, in tiles looked at (a path costs at least PATH_BASE): big orders spread over a few ticks. */
 const PATH_BUDGET = 20000, PATH_BASE = 500;
 const CELL = 3;
+/** Places around an escorted trader: tiles ahead and to the side. */
+const GUARD_SLOTS = [[0.4, 1.4], [0.4, -1.4], [-2.4, 0], [-1.6, 1.5], [-1.6, -1.5], [1.8, 1], [1.8, -1]];
 const WONDER_TIME = 400;
 const RELIC_TIME = 400;
 /** Seconds until a felled tree grows back on its tile, and until a fished-out shoal reappears elsewhere. */
@@ -927,6 +929,7 @@ export class Game {
         case 'follow': this.taskFollow(u, dt, speed); break;
         case 'scout': this.taskScout(u, dt, speed); break;
         case 'trade': this.taskTrade(u, dt, speed); break;
+        case 'guard': this.taskGuard(u, dt, speed); break;
       }
     } else {
       u.idleT += dt;
@@ -941,7 +944,7 @@ export class Game {
         if (moved < 0.08) { u.stuck++; u.path = null; }
         else u.stuck = Math.max(0, u.stuck - 1);
         u.lx = u.x; u.ly = u.y;
-        if (u.stuck > 6) { u.stuck = 0; if (u.task?.k === 'scout') { u.task.x = undefined; u.path = null; } else if (u.task?.k === 'trade') u.path = null; else this.endTask(u); }
+        if (u.stuck > 6) { u.stuck = 0; if (u.task?.k === 'scout') { u.task.x = undefined; u.path = null; } else if (u.task?.k === 'trade' || u.task?.k === 'guard') u.path = null; else this.endTask(u); }
       }
     }
   }
@@ -1377,6 +1380,7 @@ export class Game {
   damage(o: number, atk: number, pierce: boolean, bonus: Partial<Record<UnitClass, number>>, tgt: Unit | Building, src?: Unit) {
     if (tgt.k === 'u' && (tgt.dead !== undefined || tgt.inside)) return;
     if (tgt.k === 'b' && tgt.hp <= 0) return;
+    if (tgt.k === 'u' && this.enemy(o, tgt.o)) tgt = this.shieldTrader(tgt, src);
     const [am, ap] = this.armorOf(tgt);
     const armor = pierce ? ap : am;
     let dmg = Math.max(0, atk - armor);
@@ -2667,6 +2671,7 @@ export class Game {
           if (tu.hp < ts.hp) { this.assign(u, { k: 'heal', id: tu.id }, queue); did = 'heal'; continue; }
         }
         if (tu.cargo !== undefined && !d.naval && tu.o === o) { this.assign(u, { k: 'garrison', id: tu.id }, queue); did = 'garrison'; continue; }
+        if (this.canGuard(u, tu)) { this.assign(u, { k: 'guard', id: tu.id, n: this.guardSlot(tu) }, queue); did = 'guard'; continue; }
         this.assign(u, { k: 'follow', id: tu.id }, queue);
         continue;
       }
@@ -3098,6 +3103,73 @@ export class Game {
     from.res[r] -= n;
     u.ct = r; u.ca = n;
     return true;
+  }
+
+  /** Riders can escort a wagon and warships a Trade Cog, their own or an ally's. */
+  canGuard(u: Unit, trader: Unit): boolean {
+    const d = unitDef(u.t), td = unitDef(trader.t);
+    if (!td.cls.includes('trade') || !this.allied(u.o, trader.o) || d.cls.includes('trade') || unitStats(this.players[u.o], u.t).atk <= 0) return false;
+    return td.naval ? !!d.naval : d.cls.includes('cavalry') || d.cls.includes('camel') || d.cls.includes('cavarcher');
+  }
+
+  guardsOf(trader: Unit): Unit[] {
+    return [...this.units.values()].filter((v) => v.dead === undefined && v.task?.k === 'guard' && v.task.id === trader.id);
+  }
+
+  private guardSlot(trader: Unit): number {
+    const used = new Set(this.guardsOf(trader).map((v) => v.task!.n));
+    let n = 0;
+    while (used.has(n)) n++;
+    return n;
+  }
+
+  /** Ride along in formation; drive off whoever threatens the trader, but never chase far from it. */
+  private taskGuard(u: Unit, dt: number, speed: number) {
+    const t = u.task!, tr = this.units.get(t.id!);
+    if (!tr || tr.dead !== undefined || !this.allied(u.o, tr.o)) { this.endTask(u); u.scan = 0; return; }
+    const st = unitStats(this.players[u.o], u.t), naval = !!unitDef(u.t).naval;
+    const reachable = (e: Unit) => !!unitDef(e.t).naval === naval || st.range > 0;
+    u.scan -= dt;
+    if (!t.foe && u.scan <= 0 && u.stance !== 3) {
+      u.scan = 0.5;
+      let bd = Infinity;
+      this.unitsNear(tr.x, tr.y, TRADE.guard, (e) => {
+        if (!this.enemy(u.o, e.o) || !reachable(e) || unitDef(e.t).cls.includes('villager') || unitStats(this.players[e.o], e.t).atk <= 0) return;
+        const dd = (e.x - tr.x) ** 2 + (e.y - tr.y) ** 2;
+        if (dd < bd) { bd = dd; t.foe = e.id; }
+      });
+      if (t.foe) u.path = null;
+    }
+    if (t.foe) {
+      const foe = this.units.get(t.foe);
+      if (this.targetAlive(foe) && foe.k === 'u' && reachable(foe) && this.enemy(u.o, foe.o) && u.stance !== 3 && Math.hypot(foe.x - tr.x, foe.y - tr.y) <= TRADE.guard + 3) {
+        this.doAttack(u, foe, st.range, st, dt, speed);
+        if (u.task) return;
+        u.task = t; // no way to the attacker: back to the trader
+      }
+      t.foe = undefined; u.path = null;
+    }
+    const [f, s] = GUARD_SLOTS[t.n! % GUARD_SLOTS.length], k = 1 + Math.floor(t.n! / GUARD_SLOTS.length) * 0.8;
+    const c = Math.cos(tr.a), n = Math.sin(tr.a);
+    const x = tr.x + (f * c - s * n) * k, y = tr.y + (f * n + s * c) * k;
+    const free = this.grid.passable(x, y, naval, this.alliedFn(u.o));
+    // close by: keep the trader's pace instead of riding up and waiting
+    const near = tr.anim === 'walk' && Math.hypot(x - u.x, y - u.y) < 1.5;
+    const pace = near ? Math.min(speed, unitStats(this.players[tr.o], tr.t).speed * 1.1) : speed;
+    if (this.goTo(u, free ? { x0: x, y0: y, x1: x, y1: y, range: 0.3 } : { x0: tr.x, y0: tr.y, x1: tr.x, y1: tr.y, range: 2 }, dt, pace) !== 'moving') u.anim = 'idle';
+  }
+
+  /** Guards next to a trader take the blows for it, and the whole escort turns on the attacker. */
+  private shieldTrader(tgt: Unit, src?: Unit): Unit {
+    const trader = unitDef(tgt.t).cls.includes('trade') ? tgt : tgt.task?.k === 'guard' ? this.units.get(tgt.task.id!) : undefined;
+    if (!trader) return tgt;
+    let shield = tgt, bd = TRADE.shield;
+    for (const v of this.guardsOf(trader)) {
+      if (src) v.task!.foe ??= src.id;
+      const d = Math.hypot(v.x - trader.x, v.y - trader.y);
+      if (tgt === trader && d <= bd) { bd = d; shield = v; }
+    }
+    return shield;
   }
 
   /** A trader was destroyed or converted by an enemy: the cargo is theirs. */

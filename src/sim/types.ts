@@ -2,7 +2,7 @@ import type { BuildingKey, CivId, GatherKind, NodeKind, ProjKind, Res, UnitClass
 
 export type TaskKind =
   | 'move' | 'attack' | 'gather' | 'build' | 'repair' | 'garrison' | 'heal' | 'convert'
-  | 'patrol' | 'relic' | 'unload' | 'follow' | 'attackGround' | 'scout' | 'trade';
+  | 'patrol' | 'relic' | 'unload' | 'follow' | 'attackGround' | 'scout' | 'trade' | 'guard';
 
 export interface Task {
   k: TaskKind;
@@ -18,6 +18,8 @@ export interface Task {
   give?: Res;
   take?: Res;
   n?: number;
+  /** guard: the attacker being driven off (`id` is the trader, `n` the place in the formation) */
+  foe?: number;
   /** trade: just go home and unload */
   home?: boolean;
   /** trade: times in a row the way was blocked */

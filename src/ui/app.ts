@@ -774,6 +774,7 @@ export class App {
       this.command(sx, sy, hit, ground, !!opts.shift);
       return;
     }
+    if (hit && this.guards(units, hit)) { this.command(sx, sy, hit, ground, !!opts.shift); return; }
     if (hit && own(hit)) {
       if (opts.double) { this.selectSameType(hit); return; }
       // villagers tapping an unfinished foundation or a farm -> work on it; any other own building is
@@ -822,7 +823,7 @@ export class App {
       r.flash(hit.id);
       return;
     }
-    if (hit && !(hit.k === 'u' && hit.o === g.human && !unitDef(hit.t).cargo && hit.t !== 'sheep' && !(unitDef(hit.t).cls.includes('animal')))) {
+    if (hit && !(hit.k === 'u' && hit.o === g.human && !this.guards(units, hit) && !unitDef(hit.t).cargo && hit.t !== 'sheep' && !(unitDef(hit.t).cls.includes('animal')))) {
       const did = g.cmdTarget(g.human, ids, hit.id, queue);
       if (did) {
         const [x, y] = g.epos(hit);
@@ -831,6 +832,7 @@ export class App {
         if (hit.k === 'b' || hit.k === 'u') r.flash(hit.id);
         play(enemy || did === 'attack' ? 'attackCmd' : 'move');
         if (did === 'convert') play('wololo');
+        if (did === 'guard') this.hud.toast(`${units.length} ${units.length > 1 ? 'guards escort' : 'guard escorts'} the trader`, 'gold', 2000);
         return;
       }
     }
@@ -843,6 +845,11 @@ export class App {
     g.cmdMove(g.human, ids, ground.x, ground.y, { queue });
     this.view.markers.push({ x: ground.x, y: ground.y, t: r.time, color: '#7be07a' });
     play('move');
+  }
+
+  /** Only riders (or warships) selected and a trader tapped: they become its escort. */
+  private guards(units: Unit[], hit: Entity): boolean {
+    return hit.k === 'u' && units.length > 0 && units.every((u) => this.game!.canGuard(u, hit));
   }
 
   private setRally(b: Building, x: number, y: number, hit: Entity | null) {

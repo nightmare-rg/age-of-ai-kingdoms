@@ -200,4 +200,68 @@ const total = (g: Game, r: Res, u?: Unit) => g.players[1].res[r] + g.players[2].
   eq(checkArgs('cmdTrade', [[1], 2, 'wood', null, 3], 120), [[1], 2, 'wood', undefined, 3], 'valid order passes');
   for (const bad of [[[1], 2, 'diamonds', null, 3], [[1], 2, 'wood', null, -1], [[1], 2, 'wood', null, 1.5], [[1], 'x', 'wood', null, 1], [[1], 2, 'wood', null]]) eq(checkArgs('cmdTrade', bad, 120), null, 'malformed order refused');
 }
+
+// 10. Escort: riders follow the trader, take the blows and drive attackers off
+{
+  const { g, u } = setup();
+  const [mx, my] = [u.x, u.y];
+  const riders = [0, 1, 2].map((i) => g.spawnUnit('knight', 1, mx - 4 + i, my + 5));
+  const ids = riders.map((r) => r.id);
+  const foot = g.spawnUnit('militia', 1, mx + 3, my + 5), ram = g.spawnUnit('mangonel', 1, mx + 4, my + 5);
+  eq([g.canGuard(riders[0], u), g.canGuard(foot, u), g.canGuard(ram, u), g.canGuard(u, u)], [true, false, false, false], 'only riders escort a wagon');
+  g.killUnit(foot, 0, true); g.killUnit(ram, 0, true); // idle soldiers would join in
+  eq(g.cmdTarget(1, ids, u.id), 'guard', 'order accepted');
+  eq(riders.map((r) => r.task!.n), [0, 1, 2], 'everyone gets a place of their own');
+  g.cmdTrade(1, [u.id], 2, 'wood', undefined);
+  ok(until(g, () => u.sub === 1), 'sets out'); run(g, 5);
+  let far = 0;
+  ok(until(g, () => { far = Math.max(far, ...riders.map((r) => Math.hypot(r.x - u.x, r.y - u.y))); return !u.task; }, 1500), 'the escorted trip works');
+  ok(far < 5, `they stay close all the way (at most ${far.toFixed(1)} tiles)`);
+  run(g, 5);
+  ok(riders.every((r) => r.task?.k === 'guard'), 'and keep guarding after the trip');
+
+  // the raider hits the escort, not the trader, and is driven off
+  const raider = g.spawnUnit('knight', 3, u.x + 2, u.y + 2);
+  g.cmdAttack(3, [raider.id], u.id);
+  ok(until(g, () => raider.dead !== undefined, 60), 'the escort kills the raider');
+  eq(u.hp, 100, 'the trader is unharmed');
+  run(g, 4);
+  ok(riders.every((r) => r.dead === undefined && r.task?.k === 'guard' && !r.task.foe && Math.hypot(r.x - u.x, r.y - u.y) < 5), 'back in formation afterwards');
+
+  // no long chase, villagers are left alone
+  const bait = g.spawnUnit('villager', 3, u.x + 3, u.y + 1);
+  run(g, 3);
+  ok(bait.dead === undefined && riders.every((r) => !r.task!.foe), 'enemy villagers are no threat');
+  const archer = g.spawnUnit('archer', 3, u.x, u.y + 9);
+  g.damage(3, 5, true, {}, u, archer);
+  ok(u.hp === 100 && riders.every((r) => r.task!.foe === archer.id), 'one shot alerts the whole escort');
+  archer.x = archer.px = u.x + 20; g.tick(); g.tick();
+  ok(riders.every((r) => r.task?.k === 'guard' && r.task.foe !== archer.id), 'nobody chases far');
+
+  // stop releases them; with the escort gone the trader is prey again
+  g.cmdStop(1, [ids[2]]);
+  eq(g.guardsOf(u).length, 2, 'Stop ends the escort');
+  for (const r of riders) g.killUnit(r, 3, true);
+  g.damage(3, 30, false, {}, u, raider);
+  ok(u.hp < 100, 'without an escort the trader is hit');
+}
+{ // an ally's trader, a lost trader, saving, warships
+  const { g, u } = setup();
+  const r = g.spawnUnit('camel_rider', 2, u.x - 3, u.y + 4);
+  eq(g.cmdTarget(2, [r.id], u.id), 'guard', "allies can escort each other's traders");
+  run(g, 1);
+  const save = JSON.parse(JSON.stringify(g.save())), h = new Game(save.settings, save); h.ais = [];
+  eq(h.guardsOf(h.units.get(u.id)!).length, 1, 'the escort survives saving');
+  run(h, 2);
+  g.killUnit(u, 3); g.tick();
+  ok(r.task?.k !== 'guard', 'a lost trader ends the escort');
+  const sea = setup({ mapType: 'islands' }, 'dock');
+  const s = sea.g.spawnUnit('galley', 1, sea.u.x + 1, sea.u.y + 1), k = sea.g.spawnUnit('knight', 1, sea.u.x, sea.u.y - 6);
+  eq([sea.g.canGuard(s, sea.u), sea.g.canGuard(k, sea.u)], [true, false], 'warships escort the Trade Cog, riders do not');
+  sea.g.cmdTarget(1, [s.id], sea.u.id);
+  sea.g.cmdTrade(1, [sea.u.id], 2, 'wood', undefined);
+  until(sea.g, () => sea.u.sub === 1); run(sea.g, 5);
+  let far = 0;
+  ok(until(sea.g, () => { far = Math.max(far, Math.hypot(s.x - sea.u.x, s.y - sea.u.y)); return !sea.u.task; }, 1500) && far < 5, `escorted at sea (at most ${far.toFixed(1)} tiles)`);
+}
 console.log(`Trade: ${checks} checks passed.`);

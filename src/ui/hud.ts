@@ -642,6 +642,11 @@ export class Hud {
   }
 
   private unitStatus(u: Unit): string {
+    const guards = unitDef(u.t).cls.includes('trade') ? this.app.game!.guardsOf(u).length : 0;
+    return this.taskStatus(u) + (guards ? ` · ${guards} guard${guards > 1 ? 's' : ''}` : '');
+  }
+
+  private taskStatus(u: Unit): string {
     const g = this.app.game!;
     if (u.dead !== undefined) return 'Dead';
     if (u.cargo?.length) return `Carrying ${u.cargo.length} units`;
@@ -666,13 +671,14 @@ export class Hud {
       case 'relic': return 'Fetching a relic';
       case 'unload': return 'Unloading';
       case 'follow': return `Following ${name(tgt)}`;
+      case 'guard': return t.foe ? 'Defending the trader' : `Guarding ${name(tgt)}`;
       case 'attackGround': return 'Bombarding';
       case 'trade': {
         if (t.home) return 'Returning home' + carry;
-        const trips = t.n ? ` · ${t.n} trip${t.n > 1 ? 's' : ''} left` : '';
+        const trips = t.n ? ` · ${t.n} trip${t.n > 1 ? 's' : ''}` : '';
         const ally = g.players[t.to!].name;
         if (u.anim !== 'walk') return `Waiting for goods${trips}`;
-        return (u.sub === 0 ? 'Going to load' : u.sub === 1 ? `Trading with ${ally}` : `Returning from ${ally}`) + carry + trips;
+        return (u.sub === 0 ? 'Going to load' : u.sub === 1 ? `To ${ally}` : `From ${ally}`) + carry + trips;
       }
     }
     return '';
