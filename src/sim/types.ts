@@ -206,6 +206,8 @@ export interface Settings {
   teamIslands?: boolean;
   /** islands map: same land for everybody. Set for new games; older saves rebuild their old map from the seed. */
   evenIslands?: boolean;
+  /** islands, lakes, coastal: towns start close to the coast. Set for new games, like evenIslands. */
+  coastalStarts?: boolean;
 }
 
 export interface GameEvent {

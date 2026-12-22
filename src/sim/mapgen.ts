@@ -201,12 +201,66 @@ export function generateMap(settings: Settings, nPlayers: number): MapGenResult 
   }
   for (let i = 0; i < S * S; i++) if (water[i] > 0.5) g.terrain[i] = T_WATER;
 
+  if (settings.coastalStarts && (type === 'islands' || type === 'lakes' || type === 'coastal')) moveStartsToCoast();
+
   // shallows at lake edges for highland fords; also random fords in lakes
   // distance to land (for water tiles) and to water (for land tiles)
   const distW = bfsDist(g, (i) => g.terrain[i] === T_WATER);
   const distL = bfsDist(g, (i) => g.terrain[i] !== T_WATER);
   for (let i = 0; i < S * S; i++) {
     if (g.terrain[i] === T_WATER && distL[i] <= 1 && type !== 'coastal' && type !== 'islands' && rnd() < 0.08) g.terrain[i] = T_SHALLOW;
+  }
+
+  /** Move every town on its own land to a spot about COAST tiles from the sea (on Lakes: from the big lake, not a pond). */
+  function moveStartsToCoast() {
+    const COAST = 12, EDGE = 24;
+    g.computeRegions();
+    const toWater = nearestDist(g, (i) => g.terrain[i] === T_WATER);
+    // the strip of sea between an island and the map border is no real coast
+    const open = (i: number) => g.terrain[i] === T_WATER && Math.min(i % S, Math.floor(i / S), S - 1 - (i % S), S - 1 - Math.floor(i / S)) >= 8;
+    const toCoast = type === 'lakes' ? nearestDist(g, biggestLake()) : type === 'islands' ? nearestDist(g, open) : toWater;
+    // room to the neighbours, so that nobody starts at the enemy's gates; more to the other islands
+    const room = (a: number, b: number) => (type === 'islands' && group[a] !== group[b] ? S : 40);
+    const from = starts.map((s) => ({ x: s.cx, y: s.cy }));
+    starts.forEach((s, si) => {
+      const home = g.region[s.cy * S + s.cx];
+      const edge = Math.min(EDGE, s.cx, s.cy, S - s.cx, S - s.cy);
+      if (toWater[s.cy * S + s.cx] <= COAST + 1) return;
+      let best = toCoast[s.cy * S + s.cx] * 10, bx = s.cx, by = s.cy;
+      // crowded islands: rather a bit closer to a neighbour than far inland
+      for (const keep of [0.75, 0.5]) {
+        if (toCoast[by * S + bx] <= COAST + 6) break;
+        const need = from.map((o, oi) => {
+          const d = Math.hypot(o.x - from[si].x, o.y - from[si].y);
+          return Math.max(Math.min(room(si, oi), d * keep), Math.min(d, 30));
+        });
+        for (let y = edge; y <= S - edge; y++) for (let x = edge; x <= S - edge; x++) {
+          const i = y * S + x;
+          if (toWater[i] < COAST || toCoast[i] * 10 >= best || g.region[i] !== home) continue;
+          const cost = toCoast[i] * 10 + Math.hypot(x - from[si].x, y - from[si].y);
+          if (cost >= best || starts.some((o, oi) => oi !== si && Math.hypot(o.cx - x, o.cy - y) < need[oi])) continue;
+          best = cost; bx = x; by = y;
+        }
+      }
+      s.cx = bx; s.cy = by; s.x = bx - 2; s.y = by - 2;
+    });
+  }
+  function biggestLake(): (i: number) => boolean {
+    const lake = new Int32Array(S * S);
+    let id = 0, big = 0, bigN = 0;
+    for (let i0 = 0; i0 < S * S; i0++) {
+      if (lake[i0] || g.terrain[i0] !== T_WATER) continue;
+      const q = [i0];
+      lake[i0] = ++id;
+      for (let k = 0; k < q.length; k++) {
+        const x = q[k] % S;
+        for (const j of [q[k] - S, q[k] + S, x > 0 ? q[k] - 1 : -1, x < S - 1 ? q[k] + 1 : -1]) {
+          if (j >= 0 && j < S * S && !lake[j] && g.terrain[j] === T_WATER) { lake[j] = id; q.push(j); }
+        }
+      }
+      if (q.length > bigN) { bigN = q.length; big = id; }
+    }
+    return (i) => big > 0 && lake[i] === big;
   }
 
   // ---------------------------------------------------------------- terrain paint
@@ -501,6 +555,23 @@ function bfsDist(g: Grid, isSource: (i: number) => boolean): Int32Array {
       if (nx < 0 || ny < 0 || nx >= S || ny >= S) continue;
       const ni = ny * S + nx;
       if (d[ni] > d[c] + 1) { d[ni] = d[c] + 1; q[qt++] = ni; }
+    }
+  }
+  return d;
+}
+
+/** Straight-line distance to the nearest source tile (each tile takes over the best source of its neighbours). */
+function nearestDist(g: Grid, isSource: (i: number) => boolean): Float32Array {
+  const S = g.size, d = new Float32Array(S * S).fill(9999), src = new Int32Array(S * S);
+  const q: number[] = [];
+  for (let i = 0; i < S * S; i++) if (isSource(i)) { d[i] = 0; src[i] = i; q.push(i); }
+  for (let k = 0; k < q.length; k++) {
+    const c = q[k], cx = c % S, cy = (c / S) | 0, sx = src[c] % S, sy = (src[c] / S) | 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const nx = cx + dx, ny = cy + dy;
+      if (nx < 0 || ny < 0 || nx >= S || ny >= S) continue;
+      const v = Math.hypot(nx - sx, ny - sy), ni = ny * S + nx;
+      if (v < d[ni] - 1e-3) { d[ni] = v; src[ni] = src[c]; q.push(ni); }
     }
   }
   return d;
