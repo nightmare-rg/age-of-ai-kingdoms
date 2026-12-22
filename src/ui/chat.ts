@@ -29,7 +29,7 @@ export class Chat {
       e.preventDefault();
       const text = this.input.value.trim();
       if (text) this.app.net?.send({ t: 'chat', text });
-      if (this.inLobby) this.input.value = ''; else this.close();
+      if (this.inLobby) { this.input.value = ''; this.input.focus(); } else this.close();
     });
     this.input.addEventListener('keydown', (e) => {
       e.stopPropagation(); // no game hotkeys while typing

@@ -69,6 +69,7 @@ try {
   await sleep(2500); // keyboard animation
   await osTap(p, '#chat-form button');
   await p.waitForFunction((n) => document.querySelectorAll('#chat-list > div').length >= n, ++sent);
+  await sleep(1500);
   adb('shell', 'screencap', '-p', '/sdcard/s.png');
   adb('pull', '/sdcard/s.png', `${SHOTS}/android-lobby.png`);
   const lobby = await p.evaluate(lobbyProblems, await p.evaluate(() => ({ top: visualViewport.offsetTop, bottom: visualViewport.offsetTop + visualViewport.height })));

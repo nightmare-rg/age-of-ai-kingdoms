@@ -35,7 +35,7 @@ try {
   await seen(owner, 'bigger map'); await seen(guest, 'bigger map');
   const [line] = await lines(owner);
   ok(/^Ben \d\d:\d\d.* Can we play a bigger map\?$/.test(line), `the owner reads the guest's message with name and time ("${line}")`);
-  ok(await guest.locator('#chat-input').inputValue() === '' && await guest.locator('#chat-input').isVisible(), 'the chat stays open for the next message');
+  ok(await guest.evaluate(() => document.activeElement?.id === 'chat-input' && document.activeElement.value === ''), 'after sending, the cursor (and a tablet keyboard) stays for the next message');
 
   // the owner answers and changes the map while the guest is typing
   await guest.locator('#chat-input').focus();
