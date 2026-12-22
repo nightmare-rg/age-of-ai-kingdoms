@@ -23,6 +23,9 @@ jobs:
       - run: npm run check:ai
       - run: npm run build
       - run: npm i --no-save playwright && npx playwright install --with-deps chromium webkit
+      - run: npm run check:lobby
+        env:
+          SHOTS: shots
       - run: npm run check:devices
         env:
           SHOTS: shots
