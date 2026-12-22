@@ -173,11 +173,12 @@ function siege(mb: MB, t: string, pose: string, variant: string) {
       mb.push(0, 0.42, 0, 0, 0, up);
       mb.cyl(0.055, 0.085, 0.9, 14, '#3d4247', 0.32 + kick, 0, 0, { rz: -Math.PI / 2, surface: 'metal' });
       mb.cyl(0.07, 0.07, 0.07, 14, '#3d4247', 0.76 + kick, 0, 0, { rz: Math.PI / 2, surface: 'metal' });
+      mb.cyl(0.042, 0.042, 0.01, 12, '#141414', 0.798 + kick, 0, 0, { rz: Math.PI / 2, surface: 'cloth' });
       mb.box(0.15, 0.17, 0.17, '#6c747d', -0.16 + kick, 0, 0, { surface: 'metal' });
       mb.cyl(0.032, 0.032, 0.55, 10, '#b8893a', 0.16, -0.1, 0, { rz: Math.PI / 2, surface: 'gold' });
       if (pose === 'atk2') mb.ball(0.12, '#d9d4c8', 0.92, 0, 0);
       mb.pop();
-      for (let i = 0; i < 3; i++) mb.cyl(0.028, 0.028, 0.13, 8, '#b8893a', -0.5, 0.36, -0.05 + i * 0.05, { rz: Math.PI / 2, surface: 'gold' });
+      for (let i = 0; i < 3; i++) mb.cyl(0.028, 0.028, 0.13, 8, '#b8893a', -0.5, 0.235, -0.05 + i * 0.05, { rz: Math.PI / 2, surface: 'gold' });
       break;
     }
     case 'bombard_cannon': {
@@ -234,7 +235,7 @@ function ironclad(mb: MB, pose: string) {
   // bridge, funnels, signal mast
   mb.boxB(0.2, 0.13, 0.3, deckhouse, 0.27, 0.38, 0, { surface: 'plaster' });
   mb.box(0.205, 0.04, 0.26, '#26344a', 0.27, 0.46, 0, { surface: 'skin' });
-  if (R === 'e') { mb.pyramid(0.34, 0.44, 0.11, '#3f454b', 0.27, 0.51, 0, { surface: 'tile' }); } else mb.boxB(0.24, 0.02, 0.36, C.dmetal, 0.27, 0.51, 0, M);
+  if (R === 'e') { mb.pyramid(0.34, 0.44, 0.11, '#3f454b', 0.27, 0.51, 0, { surface: 'slate' }); } else mb.boxB(0.24, 0.02, 0.36, C.dmetal, 0.27, 0.51, 0, M);
   for (let i = 0; i < funnels; i++) {
     const x = -0.06 - i * 0.22;
     mb.cylB(0.062, 0.07, 0.42, 14, hull, x, 0.38, 0, M);
