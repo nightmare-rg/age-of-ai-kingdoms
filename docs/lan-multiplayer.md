@@ -1,15 +1,15 @@
 # LAN-Multiplayer
 
-Beta, nur im eigenen Netzwerk. Stand 20.12.2026.
+Beta, nur im eigenen Netzwerk. Stand 22.12.2026.
 
 ## Spielen
 
 1. Auf Mac und iPad im Heimnetz `http://<host-ip>:5300` öffnen.
 2. Im Hauptmenü **LAN Multiplayer** wählen. Jedes Gerät bekommt einen Platz in der Lobby.
-3. Teams, Volk und Farbe am eigenen Platz einstellen, mit **+ Add AI player** KI-Gegner dazunehmen. Karte, Regeln und Spieltempo darf jeder ändern.
-4. **Start Game** startet für alle.
+3. Teams, Volk und Farbe am eigenen Platz einstellen, mit **+ Add AI player** KI-Gegner dazunehmen. Karte, Regeln, Spieltempo und KI-Gegner stellt nur der Lobby-Besitzer ein (der erste Spieler).
+4. **Start Game** (Lobby-Besitzer) startet für alle.
 
-Im Spiel gilt: Pause (Knopf oder Taste P) hält das Spiel für alle an. Im Pausenmenü gibt es Chat, Aufgeben, **Back to Lobby** (beendet die Partie für alle) und **Leave**. Speichern und Cheats gibt es im Netzwerkspiel nicht.
+Im Spiel gilt: Pause (Knopf oder Taste P) hält das Spiel für alle an, fortsetzen darf nur, wer pausiert hat, oder der Lobby-Besitzer. Im Pausenmenü gibt es Chat, Aufgeben, **Back to Lobby** (beendet die Partie für alle) und **Leave**. Der Host speichert jede Minute und beim Beenden, dazu gibt es **Save Game (on the host)** im Pausenmenü. Spielstände lädt der Besitzer in der Lobby. Cheats gibt es im Netzwerkspiel nicht.
 
 Verliert ein Gerät die Verbindung (iPad gesperrt, WLAN weg), pausiert das Spiel mit „Waiting for …“. Das Gerät kommt über **LAN Multiplayer** wieder auf seinen Platz. Hat das Gerät seinen Speicher verloren (anderer Browser, privates Fenster), bietet die Lobby **Play as …** für den freien Platz an.
 
@@ -48,4 +48,4 @@ Lokal ohne Docker: `npm run build && npm run host` (Port 5300).
 
 - WebKit meldet gelegentlich „Mismatch between texture format and sampler type“. Das passiert auch im Einzelspieler mit dem Originalcode.
 - Die Seite läuft über `http`, deshalb gibt es im Netzwerkspiel keinen Offline-Modus (Service Worker braucht HTTPS). Für das Spielen im Heimnetz spielt das keine Rolle.
-- Nicht enthalten: Spiel über das Internet, Speichern von Netzwerkpartien, Tribut, Kartenpings.
+- Nicht enthalten: Spiel über das Internet, Tribut, Kartenpings.

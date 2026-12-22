@@ -1,5 +1,7 @@
 # Age of AI: Kingdoms
 
+![An Imperial Age town on a coastal map](docs/screenshots/town.jpg)
+
 A browser real-time strategy game inspired by **Age of Empires II**, built for **phones and desktop**.
 Single player against computer opponents — no install, no server.
 
@@ -9,42 +11,21 @@ Single player against computer opponents — no install, no server.
 
 This is a fork of [robjos1-coder/age-of-ai-kingdoms](https://github.com/robjos1-coder/age-of-ai-kingdoms). See [What this fork adds](#what-this-fork-adds).
 
-## Features
+## At a glance
 
-- **Five ages** — Dark, Feudal, Castle, Imperial and the Renaissance — with the AoE2 "two buildings + resources" advancement rule; buildings change style each age.
-- **10 civilizations** (Britons, Franks, Teutons, Mongols, Byzantines, Japanese, Vikings, Saracens, Persians, Chinese) with bonuses, unique units and unique technologies.
-- **~45 unit types**: militia → champion line, spearman → halberdier, archers, skirmishers, cavalry archers, hand cannoneers, scouts → hussars, knights → paladins, camels, rams, mangonels/onagers, scorpions, bombard cannons, trebuchets (pack/unpack), monks, fishing ships, transports, galleys/galleons, fire galleys, cannon galleons, and 10 unique units.
-- **~80 technologies**: Loom, Wheelbarrow, farming/woodcutting/mining upgrades, Blacksmith attack & armour lines, University, Monastery, unit upgrade lines, Conscription, unique techs.
-- AoE2-style **combat**: melee/pierce armour, attack bonuses, counters, splash damage, high-ground bonus, garrisoned buildings firing arrows.
-- **Economy**: sheep herding, deer, boar (fight back!), berries, farms with auto-reseed, shore & deep fishing, gold, stone, market trading with dynamic prices.
-- **Monks & relics**: healing, conversion ("wololo"), relics generate gold in Monasteries.
-- **Walls & gates** (foot archers can man stone walls), watch towers, castles, town bell, garrisoning, transports, stances, patrol, attack-move, attack ground, formations, control groups.
-- **Victory**: conquest, wonder (hold 400 s), or all relics (hold 400 s).
-- **Maps**: Arabia, Black Forest, Lakes, Coastal, Highland, Oasis, Islands — 6 sizes, up to 6 players, teams, 4 AI difficulties.
-- **Fog of war**, explored terrain, minimap, autosave + 3 save slots, classic cheat codes (`lumberjack`, `robin hood`, `marco`, `aegis`…).
-- Default-on **realistic graphics**, with photographic PBR textures, detailed instanced models, natural HDR daylight, soft shadows, animated foliage, and reflective water. The original art style remains selectable in Settings.
-- Animated units, fire/smoke/dust effects, drifting cloud shadows.
-- Installable as an app (PWA) and works offline after the first load.
+- Five ages, 10 civilizations, about 45 unit types and 80 technologies
+- Single player against the AI, or **LAN multiplayer** with friends and AI players in teams
+- Maps up to 512 × 512, including Islands with the same land for every player
+- Building and unit styles per civilization, new Imperial Age look
+- Save and load, also in multiplayer
+- Runs in the browser on phone, tablet and desktop
 
-## What this fork adds
-
-All additions are by [nightmare-rg](https://github.com/nightmare-rg) on top of the original project:
-
-- **LAN multiplayer (beta)**: host-authoritative Node server (`server/`), lobby with teams, AI players you add or remove yourself, pause for all, chat, rejoin after a lost connection, compressed state updates. Docker image for a home server or NAS.
-- **Repair crew**: a villager command (own icon) that keeps repairing damaged own buildings while idle.
-- **Bigger maps**: Huge (216), Giant (256), Enormous (320), Colossal (400) and Ludicrous (512).
-- **Higher population limits**: 250, 300, 400 and 500 in addition to the original 75 to 200.
-- **Black Forest** is really forested now (the density value was inverted).
-- **Minimap** draws unexplored land dark grey, so the map edge stays visible.
-- Faster map generation (about 3×).
-- **Islands map**: every player starts on a big island of their own, the only way to the enemy is by sea (Dock, Transport Ships, warships). The AI builds a fleet and lands troops. Option **"Teams on islands"** (single player and LAN lobby): team mates share one big island, or every player keeps an own island.
-- **Auto ferry**: select land units and click a spot or an enemy on another island. Free transport ships pick them up at the nearest shore, sail over and the units carry on with the order.
-- **Renaissance (5th age)**: research it at the Town Center in the Imperial Age (needs two Castle Age buildings, 1500 food + 1200 gold). Adds Musketeer (Barracks), Cuirassier (Stable), Field Cannon (Siege Workshop), Frigate (Dock) and the Bank (up to 2, 0.5 gold/s, needs a Market). Every production building gets a Renaissance upgrade (Printing Press, Seed Drill, Sawmill, Blast Mining, Copper Sheathing, Pike and Shot, Paper Cartridges, Remount, Rifled Barrels, Steel Plate, Star Forts, Gunnery, Reformation, Limbers, Banking, Bastions). Buildings get a sandstone and terracotta look; games can also start in the Renaissance. The AI advances and uses it too.
-- **Transport upgrades** at the Dock, one per age: Larger Hulls (Feudal), Reinforced Hulls (Castle), Great Transports (Imperial). Each adds +5 units (5 → 20) plus HP, armour or speed.
-- **Archers on stone walls**: foot archers and crossbowmen can man stone walls (one per segment, a group spreads out), shoot from the top with +1 range and step down on the home side with Exit.
-- **More fish**: about three to five times more fish on water maps.
-- **Gatherers move on**: villagers and fishing ships walk to the next patch of the same resource when theirs runs out (same island or water only).
-- **Regrowth**: felled trees grow back after about 5 minutes, mined-out gold and stone after about 10 minutes (same tile), fish come back after about 90 seconds elsewhere in the same water.
+| | |
+|---|---|
+| ![Match with the Town Center selected](docs/screenshots/match.jpg) | ![Imperial Age buildings up close](docs/screenshots/imperial-age.jpg) |
+| A match on a coastal map | Imperial Age: bright plaster, blue slate roofs |
+| ![LAN lobby](docs/screenshots/lobby.jpg) | ![Pause overlay in a LAN game](docs/screenshots/pause.jpg) |
+| LAN lobby with teams, AI players and saved games | Pause overlay in a LAN game |
 
 ## LAN multiplayer (beta)
 
@@ -57,7 +38,52 @@ npm run host            # serves the game and the multiplayer server on port 530
 # or with Docker:  docker compose up -d --build
 ```
 
-Then open `http://<host-ip>:5300` on each device (Mac, iPad, phone) and choose **LAN Multiplayer (beta)** in the main menu. Details in [docs/lan-multiplayer.md](docs/lan-multiplayer.md). There is no internet play, no accounts and no encryption: use it in a trusted home network only.
+Then open `http://<host-ip>:5300` on each device (Mac, iPad, phone) and choose **LAN Multiplayer (beta)** in the main menu. The host's machine name works too, for example `http://<name>.local:5300` on a Mac.
+
+- **Lobby owner**: the first player sets map, rules and AI players, starts the game and loads saves. Everyone else picks their own civilization and team.
+- **Pause**: the game stops for all with an overlay showing who paused. Only that player or the lobby owner can resume.
+- **Saving**: the host saves every minute and when it stops. The pause menu has a save button, the lobby lists the saved games, and a loaded game starts paused.
+
+Details in [docs/lan-multiplayer.md](docs/lan-multiplayer.md). There is no internet play, no accounts and no encryption: use it in a trusted home network only.
+
+## Features
+
+- **Five ages** — Dark, Feudal, Castle, Imperial and the Renaissance — with the AoE2 "two buildings + resources" advancement rule; buildings change style each age.
+- **10 civilizations** (Britons, Franks, Teutons, Mongols, Byzantines, Japanese, Vikings, Saracens, Persians, Chinese) with bonuses, unique units and unique technologies.
+- **~45 unit types**: militia → champion line, spearman → halberdier, archers, skirmishers, cavalry archers, hand cannoneers, scouts → hussars, knights → paladins, camels, rams, mangonels/onagers, scorpions, bombard cannons, trebuchets (pack/unpack), monks, fishing ships, transports, galleys/galleons, fire galleys, cannon galleons, and 10 unique units.
+- **~80 technologies**: Loom, Wheelbarrow, farming/woodcutting/mining upgrades, Blacksmith attack & armour lines, University, Monastery, unit upgrade lines, Conscription, unique techs.
+- AoE2-style **combat**: melee/pierce armour, attack bonuses, counters, splash damage, high-ground bonus, garrisoned buildings firing arrows.
+- **Economy**: sheep herding, deer, boar (fight back!), berries, farms with auto-reseed, shore & deep fishing, gold, stone, market trading with dynamic prices.
+- **Monks & relics**: healing, conversion ("wololo"), relics generate gold in Monasteries.
+- **Walls & gates** (foot archers can man stone walls), watch towers, castles, town bell, garrisoning, transports, stances, patrol, attack-move, attack ground, formations, control groups.
+- **Victory**: conquest, wonder (hold 400 s), or all relics (hold 400 s).
+- **Maps**: Arabia, Black Forest, Lakes, Coastal, Highland, Oasis, Islands — 9 sizes, up to 6 players, teams, 5 AI difficulties.
+- **Fog of war**, explored terrain, minimap, autosave + 3 save slots, classic cheat codes (`lumberjack`, `robin hood`, `marco`, `aegis`…).
+- Default-on **realistic graphics**, with photographic PBR textures, detailed instanced models, natural HDR daylight, soft shadows, animated foliage, and reflective water. The original art style remains selectable in Settings.
+- Animated units, fire/smoke/dust effects, drifting cloud shadows.
+- Installable as an app (PWA) and works offline after the first load.
+
+## What this fork adds
+
+All additions are by [nightmare-rg](https://github.com/nightmare-rg) on top of the original project:
+
+- **LAN multiplayer (beta)**: host-authoritative Node server (`server/`), lobby with teams, AI players you add or remove yourself, pause for all with an overlay, saving and loading, chat, rejoin after a lost connection, compressed state updates. Docker image for a home server or NAS.
+- **Repair crew**: a villager command (own icon) that keeps repairing damaged own buildings while idle.
+- **Bigger maps**: Huge (216), Giant (256), Enormous (320), Colossal (400) and Ludicrous (512).
+- **Higher population limits**: 250, 300, 400 and 500 in addition to the original 75 to 200.
+- **Black Forest** is really forested now (the density value was inverted).
+- **Minimap** draws unexplored land dark grey, so the map edge stays visible.
+- Faster map generation (about 3×).
+- **Runs better on big maps**: only what is in view is drawn, path search is much cheaper, and saves of the biggest maps fit into the browser storage.
+- **Regional styles**: buildings and units look different per civilization. The western Imperial Age has bright plaster walls on a stone base and blue slate roofs with dormers.
+- **Islands map**: every player starts on a big island of their own, the only way to the enemy is by sea (Dock, Transport Ships, warships). All islands have the same amount of land (4 % difference at most). The AI builds a fleet and lands troops. Option **"Teams on islands"** (single player and LAN lobby): team mates share one big island, or every player keeps an own island.
+- **Auto ferry**: select land units and click a spot or an enemy on another island. Free transport ships pick them up at the nearest shore, sail over and the units carry on with the order.
+- **Renaissance (5th age)**: research it at the Town Center in the Imperial Age (needs two Castle Age buildings, 1500 food + 1200 gold). Adds Musketeer (Barracks), Cuirassier (Stable), Field Cannon (Siege Workshop), Frigate (Dock) and the Bank (up to 2, 0.5 gold/s, needs a Market). Every production building gets a Renaissance upgrade (Printing Press, Seed Drill, Sawmill, Blast Mining, Copper Sheathing, Pike and Shot, Paper Cartridges, Remount, Rifled Barrels, Steel Plate, Star Forts, Gunnery, Reformation, Limbers, Banking, Bastions). Buildings get a sandstone and terracotta look; games can also start in the Renaissance. The AI advances and uses it too.
+- **Transport upgrades** at the Dock, one per age: Larger Hulls (Feudal), Reinforced Hulls (Castle), Great Transports (Imperial). Each adds +5 units (5 → 20) plus HP, armour or speed.
+- **Archers on stone walls**: foot archers and crossbowmen can man stone walls (one per segment, a group spreads out), shoot from the top with +1 range and step down on the home side with Exit.
+- **More fish**: about three to five times more fish on water maps.
+- **Gatherers move on**: villagers and fishing ships walk to the next patch of the same resource when theirs runs out (same island or water only).
+- **Regrowth**: felled trees grow back after about 5 minutes, mined-out gold and stone after about 10 minutes (same tile), fish come back after about 90 seconds elsewhere in the same water.
 
 ## Controls
 
