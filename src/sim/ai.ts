@@ -277,7 +277,9 @@ export class AIController {
 
   private computeReserve() {
     this.reserve = {};
-    const p = this.p;
+    const p = this.p, t = this.game.time;
+    // no enemy looks beatable, or nobody has won in two hours: save for a Wonder
+    if (this.wantWonder() && ((this.s.waitT && t - this.s.waitT > 240) || t > WONDER_FROM + 1800)) { this.reserve = { ...buildingStats(p, 'wonder').cost }; return; }
     if (p.age >= 5) return;
     const next = AGES[p.age];
     const needV = [0, this.diff.feudalVils, this.diff.castleVils, this.diff.imperialVils, this.diff.renVils][p.age];
@@ -288,8 +290,6 @@ export class AIController {
     if (p.age >= 3 && this.p.diff >= 1 && this.count('castle') === 0 && this.vils.length > 25) {
       this.reserve.stone = 650;
     }
-    // no enemy looks beatable: save for a Wonder instead
-    if (this.wantWonder() && this.s.waitT && this.game.time - this.s.waitT > 240) this.reserve = { ...buildingStats(p, 'wonder').cost };
   }
 
   // ------------------------------------------------------------------ hunting: herd sheep home, lure boar
@@ -713,7 +713,7 @@ export class AIController {
     }
     if (this.wantWonder() && canAfford(p, buildingStats(p, 'wonder').cost)) {
       this.reserve = {};
-      this.tryBuild('wonder', 8, undefined, 5, 20);
+      this.tryBuild('wonder', 8, undefined, 5, 40);
     }
     if (p.age >= 5 && this.count('market') && this.count('bank') < 2 && p.res.wood > 350 && p.res.stone > 250) this.tryBuild('bank', 1);
   }
