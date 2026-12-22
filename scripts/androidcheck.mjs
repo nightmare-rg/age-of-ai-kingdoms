@@ -60,10 +60,13 @@ try {
   await p.goto(`http://localhost:${host.port}`, { timeout: 90000 });
   await startMatch(p);
   let sent = 0;
+  const orientation = () => p.evaluate(() => (innerWidth > innerHeight ? 'landscape' : 'portrait'));
+  const first = await orientation();
   for (const rotation of ['0', '1']) {
     adb('shell', 'settings', 'put', 'system', 'user_rotation', rotation);
+    if (rotation === '1') await until(async () => (await orientation()) !== first, 'the page turns with the device', 60000);
     await sleep(3000);
-    const turn = await p.evaluate(() => (innerWidth > innerHeight ? 'landscape' : 'portrait'));
+    const turn = await orientation();
     const full = await p.evaluate(() => visualViewport.height);
     const keyboardUp = async () => (await p.evaluate(() => visualViewport.height)) < full - 100;
     await osTap(p, '#chat-btn');
