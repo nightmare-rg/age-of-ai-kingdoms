@@ -260,6 +260,8 @@ export const TRADE = {
   reserve: 100,
   /** not worth a trip below this */
   min: 20,
+  /** seconds at each stop, so that neighbours can't swap whole stocks in a moment */
+  loading: 3,
   /** part of the stock that goes to whoever destroys an enemy Town Center */
   tcLoot: 0.25,
   /** guards attack enemies this close to their trader, and chase them 3 tiles further */

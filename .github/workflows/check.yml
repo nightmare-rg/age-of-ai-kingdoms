@@ -20,6 +20,7 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run check:mp
+      - run: npm run check:trade
       - run: npm run check:ai
       - run: npm run build
       - run: npm i --no-save playwright && npx playwright install --with-deps chromium webkit
@@ -27,6 +28,9 @@ jobs:
         env:
           SHOTS: shots
       - run: npm run check:devices
+        env:
+          SHOTS: shots
+      - run: npm run check:tradedevices
         env:
           SHOTS: shots
       - uses: actions/upload-artifact@v4

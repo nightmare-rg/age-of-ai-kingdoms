@@ -3076,7 +3076,7 @@ export class Game {
     const t = u.task!, me = this.players[u.o];
     const say = (text: string) => this.events.push({ k: 'msg', o: u.o, to: u.o, text });
     const quit = (text: string) => { this.endTask(u); say(text); };
-    const leave = (sub: number) => { u.sub = sub; t.id = undefined; t.tries = undefined; u.path = null; };
+    const leave = (sub: number) => { u.sub = sub; t.id = undefined; t.tries = undefined; t.wait = undefined; u.path = null; };
     // no way on to the ally: bring the cargo back home; no way home: stop where it stands
     const giveUp = (text: string) => { if (u.sub !== 1) { quit(text); return; } say(text); t.home = true; leave(2); };
     const ally = this.players[t.to ?? 0];
@@ -3095,12 +3095,14 @@ export class Game {
     if (r === 'blocked') {
       u.stuck = 0; u.path = null;
       t.tries = (t.tries ?? 0) + 1;
-      if (t.tries > 5) giveUp(`The way of your trader to ${host === me ? 'your market' : host.name} is blocked.`);
+      if (t.tries > 5) giveUp(`The way of your trader to ${host === me ? `your ${naval ? 'Dock' : 'Market'}` : host.name} is blocked.`);
       return;
     }
     if (r !== 'arrived') return;
     u.anim = 'idle';
     t.tries = undefined;
+    t.wait = (t.wait ?? 0) + dt;
+    if (t.wait < TRADE.loading) return;
     // unload
     if (u.ca > 0 && u.ct) { host.res[u.ct] += u.ca; u.ca = 0; u.ct = undefined; }
     if (t.home) { this.endTask(u); return; }
