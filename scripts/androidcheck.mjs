@@ -35,8 +35,8 @@ async function osTap(p, selector) {
     return [screen.width * devicePixelRatio, screen.height * devicePixelRatio];
   });
   const probe = [Math.round(w * 0.5), Math.round(h * 0.4)];
-  adb('shell', 'input', 'tap', ...probe.map(String));
-  await until(() => p.evaluate(() => !!window.tapAt), 'probe tap');
+  // Android drops taps while the browser is still starting: the probe has no effect on the page, so repeat it
+  await until(async () => { adb('shell', 'input', 'tap', ...probe.map(String)); await sleep(700); return p.evaluate(() => !!window.tapAt); }, 'probe tap', 30000);
   const [x, y] = await p.evaluate(([px, py, sel]) => {
     const d = devicePixelRatio, r = document.querySelector(sel).getBoundingClientRect();
     return [px + (r.x + r.width / 2 - window.tapAt[0]) * d, py + (r.y + r.height / 2 - window.tapAt[1]) * d];
@@ -82,7 +82,8 @@ try {
   const first = await orientation();
   for (const rotation of ['0', '1']) {
     adb('shell', 'settings', 'put', 'system', 'user_rotation', rotation);
-    if (rotation === '1') await until(async () => (await orientation()) !== first, 'the page turns with the device', 60000);
+    // the setting alone is sometimes ignored: also tell the window manager, until the page has turned
+    if (rotation === '1') await until(async () => { adb('shell', 'wm', 'user-rotation', 'lock', rotation); await sleep(2000); return (await orientation()) !== first; }, 'the page turns with the device', 60000);
     await sleep(3000);
     const turn = await orientation();
     const full = await p.evaluate(() => visualViewport.height);
@@ -112,6 +113,7 @@ try {
   report('no script errors', errors);
 } catch (e) {
   report('run', [e.message.split('\n').slice(0, 3).join(' ')]);
+  try { console.log('      in front: ' + /mCurrentFocus=.*/.exec(adb('shell', 'dumpsys', 'window'))?.[0]); } catch { /* device gone */ }
   try { adb('shell', 'screencap', '-p', '/sdcard/s.png'); adb('pull', '/sdcard/s.png', `${SHOTS}/android-fail.png`); } catch { /* device gone */ }
 }
 await ctx?.close().catch(() => {});
