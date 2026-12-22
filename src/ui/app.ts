@@ -320,7 +320,7 @@ export class App {
   // ------------------------------------------------------------------ LAN multiplayer
 
   /** Connect to the host that served this page and show its lobby. */
-  openNet(claim?: number) {
+  openNet(claim?: number, code?: string) {
     if (this.net) { this.menus.showNetLobby(); return; }
     const net = new NetClient({
       lobby: (l) => this.onNetLobby(l),
@@ -336,19 +336,23 @@ export class App {
         if (++this.netDeltas % 3 === 0) this.game?.updateVisibility(false);
       },
       error: (text) => { if (this.game) this.hud.toast(text, 'bad', 3000); else alert(text); },
+      denied: (text) => {
+        this.leaveNet();
+        this.menus.showJoin(code, text);
+      },
       closed: (quiet) => {
         if (!quiet) alert('Lost the connection to the multiplayer host.');
         this.leaveNet();
       },
-    });
+    }, code);
     this.net = net;
     net.connect(claim);
     this.menus.showNetLobby();
   }
 
   /** Take over a disconnected player's seat in a running game (e.g. a device whose storage was cleared). */
-  openNetClaim(slot: number) {
-    this.openNet(slot);
+  openNetClaim(slot: number, code?: string) {
+    this.openNet(slot, code);
   }
 
   leaveNet() {

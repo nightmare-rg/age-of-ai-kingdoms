@@ -1,11 +1,11 @@
-// Network protocol for LAN multiplayer: the server runs the authoritative Game, clients mirror it.
+// Network protocol for multiplayer: the server runs the authoritative Game, clients mirror it.
 // Shared by the Node server (encode) and the browser client (apply). No DOM or Node imports here.
 
 import type { Game, SaveData } from '../sim/game';
 import type { BuildingKey, CivId } from '../data/defs';
 import type { Building, GameEvent, Player, Projectile, ResNode, Settings } from '../sim/types';
 
-export const NET_VERSION = 4;
+export const NET_VERSION = 6;
 
 // ------------------------------------------------------------------ lobby
 
@@ -18,6 +18,8 @@ export interface LobbySlot {
   diff: number;
   /** human slots: a client is connected right now */
   connected?: boolean;
+  /** joined over the internet with an invite code: never the lobby owner, may be removed by them */
+  net?: boolean;
 }
 
 export interface LobbyRules {
@@ -46,6 +48,8 @@ export interface LobbyState {
   pausedBy?: number;
   /** slot of the lobby owner, who alone sets up the game (rules, AI seats, start, load) */
   host?: number;
+  /** only sent to the lobby owner, and only when the host has an internet port */
+  internet?: { url?: string; code?: string; expires?: number };
 }
 
 /** A multiplayer game saved on the host. */
@@ -62,10 +66,14 @@ export const NET_COMMANDS = [
 export type NetCommand = (typeof NET_COMMANDS)[number];
 
 export type ClientMsg =
-  | { t: 'hello'; v: number; token: string; name: string; claim?: number }
+  | { t: 'hello'; v: number; token: string; name: string; claim?: number; code?: string }
   | { t: 'slot'; slot: number; patch: Partial<LobbySlot> }
   | { t: 'addAi' }
   | { t: 'removeSlot'; slot: number }
+  /** lobby owner: new invite code (replaces the old one), or none */
+  | { t: 'invite'; on: boolean }
+  /** lobby owner: remove a player who joined over the internet */
+  | { t: 'kick'; slot: number }
   | { t: 'rules'; patch: Partial<LobbyRules> }
   | { t: 'start' }
   | { t: 'abort' }
@@ -83,6 +91,8 @@ export type ServerMsg =
   | { t: 'init'; you: number; save: SaveData; terrain: string; height: string; extra: MetaDelta }
   | { t: 'd'; d: Delta }
   | { t: 'err'; text: string }
+  /** the internet port refused this connection (no or wrong code, removed): do not reconnect */
+  | { t: 'denied'; text: string }
   /** this seat was taken over by another connection with the same token (second tab): stop reconnecting */
   | { t: 'kicked' };
 

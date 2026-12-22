@@ -4,3 +4,5 @@ dist
 .asset-cache
 docs
 *.log
+.env
+saves

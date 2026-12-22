@@ -1,6 +1,6 @@
 # LAN-Multiplayer
 
-Beta, nur im eigenen Netzwerk. Stand 22.12.2026.
+Beta. Für das eigene Netzwerk, über das Internet siehe [internet-multiplayer.md](internet-multiplayer.md). Stand 22.12.2026.
 
 ## Spielen
 
@@ -48,4 +48,5 @@ Lokal ohne Docker: `npm run build && npm run host` (Port 5300).
 
 - WebKit meldet gelegentlich „Mismatch between texture format and sampler type“. Das passiert auch im Einzelspieler mit dem Originalcode.
 - Die Seite läuft über `http`, deshalb gibt es im Netzwerkspiel keinen Offline-Modus (Service Worker braucht HTTPS). Für das Spielen im Heimnetz spielt das keine Rolle.
-- Nicht enthalten: Spiel über das Internet, Tribut, Kartenpings.
+- Über das Internet spielen: [internet-multiplayer.md](internet-multiplayer.md).
+- Nicht enthalten: Tribut, Kartenpings.
