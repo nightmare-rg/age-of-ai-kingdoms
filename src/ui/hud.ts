@@ -1,4 +1,4 @@
-import { AGE_NAMES, CIVS, NODE_DEFS, RES, TECH_BY_ID, buildingDef, unitDef, type Cost, type Res } from '../data/defs';
+import { AGE_NAMES, CIVS, NODE_DEFS, RES, TECH_BY_ID, TRADE, buildingDef, unitDef, type Cost, type Res } from '../data/defs';
 import { T_DIRT, T_FOREST, T_GRASS, T_SAND, T_SHALLOW, T_SNOW, T_WATER } from '../sim/grid';
 import { buildingStats, unitStats } from '../sim/stats';
 import type { Building, ResNode, Unit } from '../sim/types';
@@ -677,7 +677,7 @@ export class Hud {
         if (t.home) return 'Returning home' + carry;
         const trips = t.n ? ` · ${t.n} trip${t.n > 1 ? 's' : ''}` : '';
         const ally = g.players[t.to!].name;
-        if (u.anim !== 'walk') return `Waiting for goods${trips}`;
+        if (u.anim !== 'walk') return (t.wait && t.wait < TRADE.loading ? 'Loading' + carry : 'Waiting for goods') + trips;
         return (u.sub === 0 ? 'Going to load' : u.sub === 1 ? `To ${ally}` : `From ${ally}`) + carry + trips;
       }
     }

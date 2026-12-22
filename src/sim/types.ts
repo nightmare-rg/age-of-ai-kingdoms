@@ -24,6 +24,8 @@ export interface Task {
   home?: boolean;
   /** trade: times in a row the way was blocked */
   tries?: number;
+  /** trade: seconds spent loading at this stop */
+  wait?: number;
 }
 
 export type Anim = 'idle' | 'walk' | 'attack' | 'work' | 'dead';

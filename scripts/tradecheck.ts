@@ -187,6 +187,22 @@ const total = (g: Game, r: Res, u?: Unit) => g.players[1].res[r] + g.players[2].
   ok(!g.trainable(home).includes('trade_cog'), 'not before the research');
 }
 
+// loading takes a moment: Docks side by side don't swap whole stocks at once
+{
+  const { g, u } = setup();
+  g.cmdTrade(1, [u.id], 2, 'wood', undefined, 0);
+  const [x, y] = [u.x, u.y];
+  let trips = 0, was = 0;
+  for (let i = 0; i < 60 / TICK; i++) {
+    g.tick();
+    if (u.sub !== was) { trips++; was = u.sub!; }
+    // carried to the next stop as soon as it is loaded
+    const stop = [...g.buildings.values()].find((b) => b.t === 'market' && b.o === (u.sub === 1 ? 2 : 1))!;
+    if (u.sub === 1) { u.x = stop.x + 1.5; u.y = stop.y + 3.3; } else { u.x = x; u.y = y; }
+  }
+  ok(trips > 5 && trips <= 20, `at least 3 s per stop (${trips} stops in a minute)`);
+}
+
 // 9. A saved game keeps a trade going; the host refuses malformed orders
 {
   const { g, u } = setup();
