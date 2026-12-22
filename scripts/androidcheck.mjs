@@ -21,12 +21,17 @@ async function until(f, what, ms = 20000) {
 const host = await startHost({ port: 0, log: () => {}, dist: process.env.DIST ?? new URL('../dist', import.meta.url).pathname });
 adb('reverse', `tcp:${host.port}`, `tcp:${host.port}`);
 adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '1');
-adb('shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1'); // a slow launcher ("not responding") would cover the page
 adb('shell', 'settings', 'put', 'system', 'accelerometer_rotation', '0');
 adb('shell', 'settings', 'put', 'system', 'user_rotation', '0');
 adb('shell', 'pm', 'grant', 'com.android.chrome', 'android.permission.POST_NOTIFICATIONS'); // otherwise Chrome covers the page with a question
 const [device] = await _android.devices();
 console.log(`${device.model()}, Android ${adb('shell', 'getprop', 'ro.build.version.release')}, Chrome ${/versionName=(\S+)/.exec(adb('shell', 'dumpsys', 'package', 'com.android.chrome'))?.[1]}`);
+const inFront = () => /mCurrentFocus=.*/.exec(adb('shell', 'dumpsys', 'window'))?.[0] ?? '';
+/** A slow emulator reports its own launcher as "not responding", on top of the page: end that app, which closes the dialog. */
+function closeSystemDialog() {
+  const app = /Application Not Responding: ([\w.]+)/.exec(inFront())?.[1];
+  if (app && app !== 'com.android.chrome') { console.log(`      closed "not responding" of ${app}`); adb('shell', 'am', 'force-stop', app); }
+}
 /** A finger tap by Android itself: taps from the test driver do not open the keyboard. */
 async function osTap(p, selector) {
   // where the page starts on the screen: tap once without effect and compare
@@ -37,7 +42,7 @@ async function osTap(p, selector) {
   });
   const probe = [Math.round(w * 0.5), Math.round(h * 0.4)];
   // the probe has no effect on the page, so repeat it if Android drops one
-  await until(async () => { adb('shell', 'input', 'tap', ...probe.map(String)); await sleep(700); return p.evaluate(() => !!window.tapAt); }, 'probe tap', 30000);
+  await until(async () => { closeSystemDialog(); adb('shell', 'input', 'tap', ...probe.map(String)); await sleep(700); return p.evaluate(() => !!window.tapAt); }, 'probe tap', 30000);
   const [x, y] = await p.evaluate(([px, py, sel]) => {
     const d = devicePixelRatio, r = document.querySelector(sel).getBoundingClientRect();
     return [px + (r.x + r.width / 2 - window.tapAt[0]) * d, py + (r.y + r.height / 2 - window.tapAt[1]) * d];
@@ -114,7 +119,7 @@ try {
   report('no script errors', errors);
 } catch (e) {
   report('run', [e.message.split('\n').slice(0, 3).join(' ')]);
-  try { console.log('      in front: ' + /mCurrentFocus=.*/.exec(adb('shell', 'dumpsys', 'window'))?.[0]); } catch { /* device gone */ }
+  try { console.log('      in front: ' + inFront()); } catch { /* device gone */ }
   try { adb('shell', 'screencap', '-p', '/sdcard/s.png'); adb('pull', '/sdcard/s.png', `${SHOTS}/android-fail.png`); } catch { /* device gone */ }
 }
 await ctx?.close().catch(() => {});
