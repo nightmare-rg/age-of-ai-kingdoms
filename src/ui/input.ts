@@ -254,6 +254,7 @@ export class Input {
       case 'pagedown': app.renderer!.rotate(Math.PI / 8); return;
       case 'enter':
         if (app.mode.k === 'place' || app.mode.k === 'wall') { app.confirmPlace(); return; }
+        if (app.net) { e.preventDefault(); this.keys.clear(); app.hud.chat.open(); return; }
         {
           const code = prompt('Chat / cheat code:');
           if (code) { const res = app.game!.cheat(app.game!.human, code); app.hud.toast(res ?? 'Unknown code.', res ? 'gold' : undefined, 2500); }

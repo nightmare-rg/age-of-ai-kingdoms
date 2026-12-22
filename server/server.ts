@@ -19,7 +19,7 @@ const AI_NAMES = ['Charlemagne', 'Joan of Arc', 'Saladin', 'Genghis Khan', 'Barb
 const MAX_SLOTS = 6;
 const MAP_TYPES: Settings['mapType'][] = ['arabia', 'black_forest', 'lakes', 'coastal', 'highland', 'oasis', 'islands'];
 
-interface Client { ws: WebSocket; token: string; name: string; slot: number | null; lastPong: number }
+interface Client { ws: WebSocket; token: string; name: string; slot: number | null; lastPong: number; chatTimes: number[] }
 
 // Argument shapes of every network command (after the player id, which the server adds).
 type Arg = 'ids' | 'id' | 'id?' | 'xy' | 'bool' | 'bool?' | 'stance' | 'bkey' | 'ukey' | 'tech' | 'count' | 'qidx' | 'moveOpts' | 'buysell' | 'res3';
@@ -184,7 +184,7 @@ export function startHost(opts: HostOptions) {
     const paused = isPaused();
     const justPaused = paused && !wasPaused;
     if (paused !== wasPaused) { wasPaused = paused; broadcastLobby(); }
-    // paused or over: no tick, but chat and other events still go out
+    // paused or over: no tick, but events (game saved) still go out
     if ((paused || game.over) && !game.events.length && !justPaused) return;
     try {
       if (!paused && !game.over) game.tick();
@@ -450,9 +450,15 @@ export function startHost(opts: HostOptions) {
         return;
       }
       case 'chat': {
-        if (!game || c.slot === null) return;
-        const text = String(m.text).trim().slice(0, 120);
-        if (text) game.events.push({ k: 'msg', text: `${slots[c.slot]?.name ?? c.name}: ${text}` });
+        if (!game || c.slot === null || typeof m.text !== 'string') return;
+        // no control or text-direction characters; clients show the text as plain text, never as HTML
+        const text = m.text.replace(/[\u0000-\u001f\u007f-\u009f\u2028-\u202e\u2066-\u2069]+/g, ' ').trim().slice(0, 120);
+        if (!text) return;
+        const at = Date.now();
+        c.chatTimes = c.chatTimes.filter((t) => at - t < 3000);
+        if (c.chatTimes.length >= 5) { send(c, { t: 'err', text: 'You are writing too fast.' }); return; }
+        c.chatTimes.push(at);
+        for (const o of clients) if (o.slot !== null) send(o, { t: 'chat', o: slotPlayer[c.slot], text, at });
         return;
       }
     }
@@ -510,7 +516,7 @@ export function startHost(opts: HostOptions) {
   });
   const wss = new WebSocketServer({ server: http, path: '/mp', maxPayload: 64 * 1024, perMessageDeflate: { threshold: 1024 } });
   wss.on('connection', (ws) => {
-    const c: Client = { ws, token: '', name: 'Player', slot: null, lastPong: Date.now() };
+    const c: Client = { ws, token: '', name: 'Player', slot: null, lastPong: Date.now(), chatTimes: [] };
     clients.add(c);
     ws.on('pong', () => { c.lastPong = Date.now(); });
     ws.on('message', () => { c.lastPong = Date.now(); });

@@ -25,7 +25,7 @@ class TestClient {
   bytes = 0; deltas = 0; leaked = new Set<string>();
   errors: string[] = [];
   lobbies = 0;
-  msgs: string[] = [];
+  chats: { o: number; text: string; at: number }[] = [];
   constructor(public url: string, public token: string, public name: string) {}
   connect(claim?: number) {
     return new Promise<void>((res, rej) => {
@@ -41,6 +41,7 @@ class TestClient {
     if (m.t === 'welcome') { this.lobby = m.lobby; this.slot = m.you; }
     if (m.t === 'lobby') { this.lobbies++; this.lobby = m.lobby; this.slot = m.you; }
     if (m.t === 'err') this.errors.push(m.text);
+    if (m.t === 'chat') this.chats.push(m);
     if (m.t === 'init') {
       const g = new Game(m.save.settings, m.save);
       applyTerrain(g, m.terrain, m.height);
@@ -53,7 +54,6 @@ class TestClient {
       this.bytes += raw.length; this.deltas++;
       for (const e of Object.values(m.d.u ?? {})) for (const k of ['path', 'px', 'py', 'repath', 'scan', 'cd', 'at', 'pi']) if (k in (e as object)) this.leaked.add(k);
       applyDelta(this.game, m.d);
-      for (const e of this.game.events) if (e.k === 'msg' && e.text) this.msgs.push(e.text);
       this.game.events = [];
     }
   }
@@ -211,8 +211,22 @@ try {
 
   // chat
   a.send({ t: 'chat', text: 'hello team' });
-  await until(() => b.msgs.some((m) => m.includes('hello team')), 3000, 'chat');
-  ok(true, 'chat reaches the other player');
+  await until(() => b.chats.length > 0 && a.chats.length > 0, 3000, 'chat');
+  ok(b.chats[0].text === 'hello team' && b.chats[0].o === a.you, 'chat reaches the other player with the sender');
+  ok(Math.abs(Date.now() - b.chats[0].at) < 5000, 'chat carries the time it was sent');
+  ok(a.chats[0].text === 'hello team', 'the sender sees their own message');
+  b.chats.length = 0;
+  a.send({ t: 'chat', text: '  \u202eevil\n<b>x</b> <3 ' + 'y'.repeat(300) });
+  a.send({ t: 'chat', text: ' \n ' });
+  a.send({ t: 'chat', text: { toString: 'no' } as unknown as string });
+  for (let k = 0; k < 10; k++) a.send({ t: 'chat', text: `spam ${k}` });
+  b.send({ t: 'chat', text: 'last' });
+  await until(() => b.chats.some((m) => m.text === 'last'), 3000, 'chat after spam');
+  ok(b.chats[0].text.startsWith('evil <b>x</b> <3 y') && b.chats[0].text.length <= 120, 'chat text: control characters gone, length capped, the rest untouched');
+  ok(b.chats.filter((m) => m.o === a.you).length <= 5 && a.errors.some((e) => e.includes('fast')), 'chat flood is stopped by the server');
+  ok(b.chats.every((m) => m.text.trim()), 'empty chat messages are dropped');
+  a.errors.length = 0;
+  await sleep(3100); // the flood limit is over
 
   // exact mirror: pause, wait for the last delta, compare full state
   a.send({ t: 'pause', on: true });
@@ -227,7 +241,7 @@ try {
   const qB = tcB.q.length, foodB = g.players[b.you!].res.food;
   b.send({ t: 'cmd', c: 'cmdTrain', a: [tcB.id, 'villager', 1] });
   a.send({ t: 'chat', text: 'still there?' });
-  await until(() => b.msgs.some((m) => m.includes('still there?')), 3000, 'chat while paused');
+  await until(() => b.chats.some((m) => m.text === 'still there?'), 3000, 'chat while paused');
   ok(true, 'chat arrives while the game is paused');
   ok(tcB.q.length === qB && g.players[b.you!].res.food === foodB, 'orders during a pause are ignored (no hidden spending)');
   ok(a.leaked.size === 0 && b.leaked.size === 0, 'server-only unit fields are not sent' + (a.leaked.size ? ' ' + [...a.leaked] : ''));

@@ -15,6 +15,7 @@ export interface NetHandlers {
   lobby(l: LobbyState): void;
   init(g: Game): void;
   delta(d: Delta): void;
+  chat(o: number, text: string, at: number): void;
   error(text: string): void;
   closed(quiet?: boolean): void;
 }
@@ -101,6 +102,7 @@ export class NetClient {
       case 'welcome': this.slot = m.you; this.claim = undefined; this.lobby = m.lobby; this.h.lobby(m.lobby); break;
       case 'lobby': this.lobby = m.lobby; this.slot = m.you; if (m.lobby.phase === 'lobby') this.game = null; this.h.lobby(m.lobby); break;
       case 'err': if (m.text.startsWith('Version mismatch')) this.closedByUs = true; this.h.error(m.text); break;
+      case 'chat': this.h.chat(m.o, m.text, m.at); break;
       case 'kicked':
         this.closedByUs = true;
         this.h.error('This game was opened on another tab or device.');

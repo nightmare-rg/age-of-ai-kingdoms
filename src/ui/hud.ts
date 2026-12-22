@@ -6,6 +6,7 @@ import type { Entity } from '../sim/game';
 import { play } from '../audio/sfx';
 import type { App, Cmd } from './app';
 import { isTouch } from './app';
+import { Chat } from './chat';
 import { ICON, uniqIds } from './icons';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -14,6 +15,7 @@ const HOTKEYS = 'QWERTYUIASDFGHJKZXCVBNM';
 export class Hud {
   app: App;
   dirty = true;
+  chat: Chat;
   private t = 0;
   private miniT = 0;
   private cmdKeys = '';
@@ -66,6 +68,7 @@ export class Hud {
 <div id="toasts"></div>
 <div id="modebar" class="hidden"></div>
 <div id="selbox" class="hidden"></div>`);
+    this.chat = new Chat(app, $('bottom'));
     const on = (id: string, f: () => void) => $(id).addEventListener('click', (e) => {
       e.stopPropagation();
       const el = $(id);
@@ -155,6 +158,7 @@ export class Hud {
   show(on: boolean) {
     if (!on) this.hidePerf();
     for (const id of ['topbar', 'sidebtns', 'bottom']) $(id).classList.toggle('hidden', !on);
+    this.chat.show(on && !!this.app.net);
     if (!on) { this.closePopouts(); $('modebar').classList.add('hidden'); $('tooltip').classList.add('hidden'); }
   }
 
