@@ -28,7 +28,7 @@ console.log(`${device.model()}, Android ${adb('shell', 'getprop', 'ro.build.vers
 let ctx;
 try {
   await device.shell('am force-stop com.android.chrome');
-  ctx = await device.launchBrowser();
+  ctx = await device.launchBrowser({ hasTouch: true });
   const p = ctx.pages()[0] ?? await ctx.newPage();
   const errors = [];
   p.on('pageerror', (e) => errors.push(e.message));
