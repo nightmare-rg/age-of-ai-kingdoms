@@ -32,6 +32,14 @@ export class Chat {
       e.stopPropagation(); // no game hotkeys while typing
       if (e.key === 'Escape') this.close();
     });
+    // Safari and Chrome on Android put the keyboard over the page: keep the open chat above it
+    const vv = window.visualViewport;
+    const lift = () => {
+      this.el.style.setProperty('--kb', `${Math.max(0, document.documentElement.clientHeight - vv!.offsetTop - vv!.height)}px`);
+      this.toEnd();
+    };
+    vv?.addEventListener('resize', lift);
+    vv?.addEventListener('scroll', lift);
   }
 
   show(on: boolean) {

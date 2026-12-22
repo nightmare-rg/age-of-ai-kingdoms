@@ -36,6 +36,8 @@ ssh <user>@<host> 'cat > /volume1/docker/kingdoms-lan/src.tgz' < /tmp/kingdoms.t
 ssh <user>@<host> 'cd /volume1/docker/kingdoms-lan && tar -xzf src.tgz && rm src.tgz && docker compose up -d --build'
 ```
 
+Tablets und Handys testen: `npm run build && npm run check:devices` prüft auf nachgebildeten iPads, Android-Tablets und Handys (hoch und quer), ob der Chat mit eingeblendeter Bildschirmtastatur bedienbar ist. Läuft bei jedem Pull Request automatisch.
+
 Lokal ohne Docker: `npm run build && npm run host` (Port 5300).
 
 ## Tests
