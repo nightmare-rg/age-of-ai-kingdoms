@@ -18,7 +18,8 @@ const PATH_BUDGET = 20000, PATH_BASE = 500;
 const CELL = 3;
 /** Places around an escorted trader: tiles ahead and to the side. */
 const GUARD_SLOTS = [[0.4, 1.4], [0.4, -1.4], [-2.4, 0], [-1.6, 1.5], [-1.6, -1.5], [1.8, 1], [1.8, -1]];
-const WONDER_TIME = 400;
+/** Seconds a finished Wonder has to stand to win. */
+export const WONDER_TIME = 30 * 60;
 const RELIC_TIME = 400;
 /** Seconds until a felled tree grows back on its tile, and until a fished-out shoal reappears elsewhere. */
 const TREE_REGROW = 300;
@@ -121,7 +122,7 @@ export class Game {
       if (ps.human) this.human = i + 1;
     });
 
-    for (const p of this.players) if (p.human) this.exploredBy.set(p.id, new Uint8Array(S * S));
+    for (const p of this.players) if (p.id) this.exploredBy.set(p.id, new Uint8Array(S * S));
     if (restore) {
       this.restore(restore);
     } else {
@@ -137,10 +138,10 @@ export class Game {
     return this.exploredOf(this.human)!;
   }
 
-  /** Explored tiles of a human player (created on demand), null for AI players. */
+  /** Explored tiles of a player (created on demand). AI players explore the map like everybody else. */
   exploredOf(o: number): Uint8Array | null {
     let e = this.exploredBy.get(o);
-    if (!e && (o === this.human || this.players[o]?.human)) {
+    if (!e && (o === this.human || (o > 0 && this.players[o]))) {
       e = new Uint8Array(this.grid.size * this.grid.size);
       this.exploredBy.set(o, e);
     }
@@ -593,12 +594,30 @@ export class Game {
     void force;
   }
 
+  /** What each AI player sees right now, as of its last look around. */
+  aiSight = new Map<number, Uint8Array>();
+
+  /** An AI player looks around: same rules as for people (own and allied units and buildings, terrain once explored). */
+  lookAround(o: number) {
+    let vis = this.aiSight.get(o);
+    if (!vis) this.aiSight.set(o, vis = new Uint8Array(this.grid.size * this.grid.size));
+    this.updateVisibilityFor(o, vis, this.exploredOf(o)!, false);
+  }
+
+  /** May an AI player know about this? Units while in sight, buildings once seen, everything else once explored. */
+  aiKnows(o: number, e: Entity): boolean {
+    const i = Math.floor(e.y) * this.grid.size + Math.floor(e.x);
+    if (e.k === 'u') return !e.inside && (this.allied(e.o, o) || !!this.aiSight.get(o)?.[i]);
+    if (e.k === 'b') return this.allied(e.o, o) || (e.seen & (1 << o)) !== 0;
+    return !!this.exploredOf(o)?.[i];
+  }
+
   /** Counts visibility updates: fog textures only need redrawing when it changes. */
   visVersion = 0;
 
   private visScratch: Uint8Array | null = null;
 
-  private updateVisibilityFor(me: number, vis: Uint8Array, explored: Uint8Array) {
+  private updateVisibilityFor(me: number, vis: Uint8Array, explored: Uint8Array, nodes = true) {
     const S = this.grid.size;
     vis.fill(0);
     if (this.settings.reveal === 'all') { vis.fill(1); explored.fill(1); }
@@ -631,7 +650,7 @@ export class Game {
       if (b.seen & bit) continue;
       if (vis[b.y * S + b.x]) b.seen |= bit;
     }
-    for (const n of this.nodes.values()) {
+    if (nodes) for (const n of this.nodes.values()) {
       if (n.seen & bit) continue;
       if (vis[n.y * S + n.x]) n.seen |= bit;
     }
@@ -1009,9 +1028,9 @@ export class Game {
     });
   }
 
-  /** Explored-tile map for an owner (only the human keeps one; AIs see the whole map). */
+  /** Explored-tile map for an owner, null when the map is revealed from the start. */
   private exploredFor(o: number) {
-    return this.isHuman(o) && this.settings.reveal === 'normal' ? this.exploredOf(o) : null;
+    return this.settings.reveal === 'normal' ? this.exploredOf(o) : null;
   }
 
   /** Auto-scout: head for the nearest unexplored ground (biased to stay near home first), keep clear of
@@ -1037,11 +1056,12 @@ export class Game {
     if (r !== 'moving') { t.x = undefined; u.path = null; }
   }
 
-  private pickScoutTarget(u: Unit, t: Task): [number, number] | null {
+  pickScoutTarget(u: Unit, t: Task): [number, number] | null {
     const g = this.grid, S = g.size;
     if (g.regionDirty) g.computeRegions();
     const exp = this.exploredFor(u.o);
-    const reg = g.region[Math.floor(u.y) * S + Math.floor(u.x)];
+    const naval = !!unitDef(u.t).naval, regions = naval ? g.wregion : g.region;
+    const reg = naval ? g.waterRegionAt(u.x, u.y) : g.region[Math.floor(u.y) * S + Math.floor(u.x)];
     const home = [...this.buildings.values()].find((b) => b.o === u.o && b.t === 'town_center');
     const [hx, hy] = home ? this.bcenter(home) : [u.x, u.y];
     // enemy defences we know about
@@ -1052,7 +1072,7 @@ export class Game {
       const [bx, by] = this.bcenter(b);
       danger.push([bx, by, (buildingStats(this.players[b.o], b.t).range || 7) + 2.5]);
     }
-    const ok = (i: number) => g.region[i] === reg && g.landOk(i) && (!exp || !exp[i]);
+    const ok = (i: number) => regions[i] === reg && (naval ? !g.wblock[i] : g.landOk(i)) && (!exp || !exp[i]);
     const score = (x: number, y: number) => {
       let s = Math.hypot(x - u.x, y - u.y) + 0.45 * Math.hypot(x - hx, y - hy);
       for (const [dx, dy, r] of danger) if (Math.hypot(x - dx, y - dy) < r) s += 1000;
@@ -1660,6 +1680,7 @@ export class Game {
   /** Find the nearest resource of a gather kind (for auto-continuation). */
   findResource(o: number, kind: GatherKind, x: number, y: number, maxD: number, exclude?: number): Entity | null {
     let best: Entity | null = null, bestD = maxD;
+    const fog = this.isHuman(o) ? null : o; // people click what they see; an AI player must not find what it has not seen
     if (kind === 'farm') {
       for (const b of this.buildings.values()) {
         if (b.o !== o || b.t !== 'farm' || !b.done || b.id === exclude) continue;
@@ -1676,6 +1697,7 @@ export class Game {
       this.unitsNear(x, y, maxD, () => {});
       for (const u of this.units.values()) {
         if (u.id === exclude || !this.isAnimal(u)) continue;
+        if (fog !== null && !this.aiKnows(fog, u)) continue;
         if (reg >= 0 && g.landRegionAt(u.x, u.y) !== reg) continue;
         if (kind === 'sheep' && u.t !== 'sheep') continue;
         if (kind === 'hunt' && u.t === 'sheep') continue;
@@ -1703,6 +1725,7 @@ export class Game {
           if (!id || id === exclude) continue;
           const n = this.nodes.get(id);
           if (!n || NODE_DEFS[n.t].gather !== kind || n.amt <= 0) continue;
+          if (fog !== null && !this.aiKnows(fog, n)) continue;
           if (reg >= 0 && (kind === 'fish' ? g.wregion : g.region)[ny * S + nx] !== reg) continue;
           const dd = (nx + 0.5 - x) ** 2 + (ny + 0.5 - y) ** 2;
           if (dd < fd) { fd = dd; found = n; }
@@ -2487,7 +2510,7 @@ export class Game {
   // ------------------------------------------------------------------ placement
 
   canPlace(o: number, t: BuildingKey, x: number, y: number, checkExplored = true): boolean {
-    const exp = checkExplored && this.isHuman(o) ? this.exploredOf(o) : null;
+    const exp = checkExplored ? this.exploredOf(o) : null;
     const d = buildingDef(t);
     const S = this.grid.size;
     let touchesLand = false;
@@ -3286,7 +3309,7 @@ export interface SaveData {
   nodes: string[] | ResNode[];
   relics: Relic[];
   explored: number[];
-  /** Explored tiles per human player (network games); older saves only have `explored`. */
+  /** Explored tiles per player; older saves only have `explored`. */
   exploredBy?: [number, number[]][];
   wonderT: [number, number][];
   relicT: number;

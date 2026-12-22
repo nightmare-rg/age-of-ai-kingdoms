@@ -283,7 +283,7 @@ export class Hud {
     const tm = Math.floor(g.time);
     $('clock').textContent = `${String(Math.floor(tm / 60)).padStart(2, '0')}:${String(tm % 60).padStart(2, '0')}`;
     const w = g.timeLeftWonder();
-    $('wonder-timer').textContent = w ? `${g.players[w.o].name}: ${Math.ceil(w.t)}s` : '';
+    $('wonder-timer').textContent = w ? `${g.players[w.o].name}: ${Math.floor(Math.ceil(w.t) / 60)}:${String(Math.ceil(w.t) % 60).padStart(2, '0')}` : '';
     // side buttons
     let idle = 0;
     for (const u of g.units.values()) if (u.o === g.human && u.t === 'villager' && u.dead === undefined && !u.inside && !u.task && !u.crew && u.idleT > 1) idle++;
