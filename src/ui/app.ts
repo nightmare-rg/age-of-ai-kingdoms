@@ -335,6 +335,7 @@ export class App {
         this.netTick = t;
         if (++this.netDeltas % 3 === 0) this.game?.updateVisibility(false);
       },
+      chat: (o, text, at) => this.hud.chat.add(o, text, at),
       error: (text) => { if (this.game) this.hud.toast(text, 'bad', 3000); else alert(text); },
       closed: (quiet) => {
         if (!quiet) alert('Lost the connection to the multiplayer host.');
@@ -354,6 +355,7 @@ export class App {
   leaveNet() {
     this.net?.close();
     this.net = null;
+    this.hud.chat.clear();
     this.stop();
     this.menus.showMain();
     music.play('menu');
@@ -363,6 +365,7 @@ export class App {
     const net = this.net!;
     if (l.phase === 'lobby') {
       if (this.game) { this.stop(); music.play('menu'); }
+      this.hud.chat.clear();
       this.menus.showNetLobby();
       return;
     }

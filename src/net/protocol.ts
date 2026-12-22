@@ -5,7 +5,7 @@ import type { Game, SaveData } from '../sim/game';
 import type { BuildingKey, CivId } from '../data/defs';
 import type { Building, GameEvent, Player, Projectile, ResNode, Settings } from '../sim/types';
 
-export const NET_VERSION = 4;
+export const NET_VERSION = 5;
 
 // ------------------------------------------------------------------ lobby
 
@@ -82,6 +82,8 @@ export type ServerMsg =
   | { t: 'lobby'; lobby: LobbyState; you: number | null }
   | { t: 'init'; you: number; save: SaveData; terrain: string; height: string; extra: MetaDelta }
   | { t: 'd'; d: Delta }
+  /** chat message of player `o`, `at`: host time in ms */
+  | { t: 'chat'; o: number; text: string; at: number }
   | { t: 'err'; text: string }
   /** this seat was taken over by another connection with the same token (second tab): stop reconnecting */
   | { t: 'kicked' };
