@@ -14,7 +14,6 @@ const SHOTS = process.env.SHOTS ?? 'shots';
 mkdirSync(SHOTS, { recursive: true });
 let failed = 0;
 const report = (what, problems) => { if (problems.length) failed++; console.log(`${problems.length ? 'FAIL' : 'PASS'}  ${what}${problems.length ? ': ' + problems.join('; ') : ''}`); };
-const keyboardUp = () => /mInputShown=true|mIsInputViewShown=true/.test(adb('shell', 'dumpsys', 'input_method'));
 async function until(f, what, ms = 20000) {
   for (const t0 = Date.now(); !(await f());) { if (Date.now() - t0 > ms) throw new Error('timeout: ' + what); await sleep(300); }
 }
@@ -64,6 +63,8 @@ try {
     adb('shell', 'settings', 'put', 'system', 'user_rotation', rotation);
     await sleep(3000);
     const turn = await p.evaluate(() => (innerWidth > innerHeight ? 'landscape' : 'portrait'));
+    const full = await p.evaluate(() => visualViewport.height);
+    const keyboardUp = async () => (await p.evaluate(() => visualViewport.height)) < full - 100;
     await osTap(p, '#chat-btn');
     await until(keyboardUp, 'on-screen keyboard');
     adb('shell', 'input', 'text', 'need%shelp%sat%sthe%sriver');
@@ -79,11 +80,10 @@ try {
     adb('pull', '/sdcard/s.png', `${SHOTS}/android-${turn}.png`);
     const problems = await p.evaluate(openProblems, { top: m.top, bottom: m.bottom });
     if (m.typed !== 'need help at the river') problems.push(`typed text arrived as "${m.typed}"`);
-    if (m.layout - m.bottom < 50 && m.layout > (await p.evaluate(() => screen.height)) * 0.75) problems.push('the keyboard does not show in the page size: check the screenshot');
     report(`${turn}, keyboard up`, problems);
     await osTap(p, '#chat-form button');
     await p.waitForFunction((n) => document.querySelectorAll('#chat-list > div').length >= n, ++sent);
-    await until(() => !keyboardUp(), 'keyboard closes after sending');
+    await until(async () => !(await keyboardUp()), 'keyboard closes after sending');
     await sleep(1500);
     report(`${turn}, chat closed again`, await p.evaluate(closedProblems));
   }
