@@ -15,6 +15,7 @@
     "check:perf": "node --import tsx scripts/perfcheck.ts",
     "check:wishes": "node --import tsx scripts/wishcheck.ts",
     "check:trade": "node --import tsx scripts/tradecheck.ts",
+    "check:ai": "node --import tsx scripts/aicheck.ts",
     "host": "node --import tsx server/server.ts",
     "check:devices": "node --import tsx scripts/devicecheck.mjs",
     "check:android": "node --import tsx scripts/androidcheck.mjs",
