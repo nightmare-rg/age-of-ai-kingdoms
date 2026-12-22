@@ -920,7 +920,7 @@ export class App {
     const col = p.color;
     const uIcon = (t: UnitKey) => `<img src="${r.unitIcon(t, col)}">`;
     // buildings are shown in the style they will have when built (locked ones at their unlock age)
-    const bIcon = (t: BuildingKey) => t === 'farm' ? ICON.farm : `<img src="${r.icon(`b:${t}:${Math.min(5, Math.max(p.age, buildingDef(t).age))}`, col)}">`
+    const bIcon = (t: BuildingKey) => t === 'farm' ? ICON.farm : `<img src="${r.icon(`b:${t}:${Math.min(6, Math.max(p.age, buildingDef(t).age))}`, col)}">`
       + (BUILDING_ROLE[t] ? `<span class="role">${ICON[BUILDING_ROLE[t]]}</span>` : '');
 
     if (units.length) {
@@ -976,7 +976,7 @@ export class App {
           });
         }
       }
-      if (units.some((u) => ['mangonel', 'onager', 'trebuchet', 'bombard_cannon', 'field_cannon', 'cannon_galleon'].includes(u.t))) {
+      if (units.some((u) => ['mangonel', 'onager', 'trebuchet', 'bombard_cannon', 'howitzer', 'field_cannon', 'cannon_galleon'].includes(u.t))) {
         out.push({ key: 'ag', icon: ICON.target, name: 'Attack Ground', desc: 'Bombard an area.', act: () => this.setMode({ k: 'target', action: 'attackground', label: 'Tap the ground to bombard' }) });
       }
       if (units.some((u) => u.cargo && u.cargo.length)) {
@@ -1055,6 +1055,10 @@ export class App {
         });
         out.push({ key: 'bell', icon: ICON.bell, name: 'Ring Town Bell', desc: 'All villagers take shelter in nearby buildings.', act: () => { g.cmdTownBell(me, true); play('bell'); } });
         out.push({ key: 'clear', icon: ICON.allclear, name: 'All Clear', desc: 'Villagers return to work.', act: () => { g.cmdTownBell(me, false); play('click'); } });
+      }
+      if (b.t === 'factory') {
+        const gold = b.make === 'gold';
+        out.push({ key: 'make', icon: ICON[gold ? 'gold' : 'food'], name: gold ? 'Making gold' : 'Making food', desc: `Switch this Factory to ${gold ? 'food' : 'gold'}.`, act: () => { g.cmdFactory(me, b.id, !gold); this.hud.dirty = true; play('click'); } });
       }
       if (b.t === 'farm' || b.t === 'mill') {
         const farms = b.t === 'farm' ? [b] : [...g.buildings.values()].filter((f) => f.o === me && f.t === 'farm');

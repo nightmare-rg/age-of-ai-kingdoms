@@ -2,7 +2,7 @@
 
 import {
   AGE_NAMES,
-  BUILDINGS, CIVS, CIV_LIST, GATHER_RATE, GATHER_RES, LINES, NODE_DEFS, PLAYER_COLORS, RELIC_GOLD_PER_S, BANK_GOLD_PER_S, RES, TECH_BY_ID, TRADE, TRAIN_QUEUE_MAX, FISH_SHIP_CARRY, WALL_TOP,
+  BUILDINGS, CIVS, CIV_LIST, GATHER_RATE, GATHER_RES, LINES, NODE_DEFS, PLAYER_COLORS, RELIC_GOLD_PER_S, BANK_GOLD_PER_S, FACTORY_PER_S, RES, TECH_BY_ID, TRADE, TRAIN_QUEUE_MAX, FISH_SHIP_CARRY, WALL_TOP,
   buildingDef, unitDef,
   type BuildingKey, type CivId, type Cost, type GatherKind, type NodeKind, type Res, type UnitClass, type UnitKey,
 } from '../data/defs';
@@ -182,7 +182,7 @@ export class Game {
       if (p.civ === 'persians') { p.res.food += 50; p.res.wood += 50; }
       p.age = st.startAge;
       const civ = CIVS[p.civ];
-      if (civ.freeTechs) for (const t of civ.freeTechs) if (TECH_BY_ID[t].age <= 5) p.techs.push(t);
+      if (civ.freeTechs) for (const t of civ.freeTechs) if (TECH_BY_ID[t].age < AGE_NAMES.length) p.techs.push(t);
       const tc = this.addBuilding('town_center', p.id, s.x, s.y, true);
       const nVil = st.startAge >= 3 ? 6 : 3;
       for (let k = 0; k < nVil; k++) {
@@ -445,6 +445,11 @@ export class Game {
         const g = BANK_GOLD_PER_S * eco(p, 'bankGold') * dt;
         p.res.gold += g;
         p.stats.gathered.gold += g;
+      } else if (b.t === 'factory' && b.done && b.o) {
+        const p = this.players[b.o], r = b.make ?? 'food';
+        const g = FACTORY_PER_S * eco(p, 'factoryOut') * dt;
+        p.res[r] += g;
+        p.stats.gathered[r] += g;
       }
     }
     if (this.tickCount % 10 === 0 && this.regrow.length) this.updateRegrow();
@@ -2300,16 +2305,18 @@ export class Game {
           const arrows = (b.t === 'castle' ? 4 : 1) + g;
           b.cd = d.reload ?? 2;
           const tu = tgt as Unit;
+          const battery = p.techs.includes('gun_batteries') && (b.t === 'watch_tower' || b.t === 'castle');
           for (let k = 0; k < arrows; k++) {
+            const ball = battery && k === 0;
             const ox = (this.rnd() - 0.5) * d.size * 0.5, oy = (this.rnd() - 0.5) * d.size * 0.5;
             const sx = cx + ox, sy = cy + oy;
             const dist = Math.hypot(tu.x - sx, tu.y - sy);
             this.projectiles.push({
-              kind: 'arrow', o: b.o, src: b.id, tgt: tu.id, sx, sy, sz: this.grid.h(cx, cy) + (b.t === 'watch_tower' ? 2.4 : b.t === 'castle' ? 2.2 : 1.6),
-              tx: tu.x, ty: tu.y, tz: this.grid.h(tu.x, tu.y) + 0.35, t: -k * 0.12, dur: dist / 11, atk: bs.atk, pierce: true, bonus: {}, splash: 0, friendly: false, arc: 0.1,
+              kind: ball ? 'cannon' : 'arrow', o: b.o, src: b.id, tgt: tu.id, sx, sy, sz: this.grid.h(cx, cy) + (b.t === 'watch_tower' ? 2.4 : b.t === 'castle' ? 2.2 : 1.6),
+              tx: tu.x, ty: tu.y, tz: this.grid.h(tu.x, tu.y) + 0.35, t: -k * 0.12, dur: dist / (ball ? 18 : 11), atk: ball ? bs.atk * 2 : bs.atk, pierce: true, bonus: {}, splash: ball ? 0.8 : 0, friendly: false, arc: ball ? 0.03 : 0.1,
             });
           }
-          this.events.push({ k: 'fire', t: 'arrow', x: cx, y: cy, o: b.o });
+          this.events.push({ k: 'fire', t: battery ? 'cannon' : 'arrow', x: cx, y: cy, o: b.o });
         }
       }
     }
@@ -2451,7 +2458,7 @@ export class Game {
     const line = d.line ? LINES[d.line] : null;
     const baseAge = line ? unitDef(line[0]).age : d.age;
     if (baseAge > p.age) return `Requires ${AGE_NAMES[baseAge]}`;
-    if (t === 'hand_cannoneer' || t === 'bombard_cannon' || t === 'cannon_galleon') {
+    if (t === 'hand_cannoneer' || t === 'bombard_cannon' || t === 'howitzer' || t === 'cannon_galleon') {
       if (!p.techs.includes('chemistry')) return 'Requires Chemistry';
     }
     if (t === 'trebuchet' && p.age < 4) return 'Requires Imperial Age';
@@ -2483,12 +2490,17 @@ export class Game {
     if (t.age > p.age) return `Requires ${AGE_NAMES[t.age]}`;
     if (id === 'merchants' && !this.canTrade(o)) return 'Requires an ally';
     if (t.req && !t.req.every((r) => p.techs.includes(r))) return `Requires ${t.req.map((r) => TECH_BY_ID[r].name).join(', ')}`;
-    if (t.isAge) {
+    if (t.isAge === 6) {
+      const has = (k: BuildingKey) => [...this.buildings.values()].some((b) => b.o === o && b.done && b.t === k);
+      if (!has('bank') || !has('university')) return 'Requires a Bank and a University for the Industrial Age';
+    } else if (t.isAge) {
       const need = 2;
       // the Imperial Age has no buildings of its own: the Renaissance asks for two Castle Age ones
       const ba = Math.min(p.age, 3);
       const have = this.ageUpBuildings(o, ba);
       if (have < need) return `Requires 2 different ${AGE_NAMES[ba]} buildings (${have}/2)${p.age >= 4 ? ' for the Renaissance' : ''}`;
+    }
+    if (t.isAge) {
       for (const b of this.buildings.values()) if (b.o === o && b.q.some((q) => q.tech && TECH_BY_ID[q.tech].isAge)) return 'Already advancing';
     }
     return null;
@@ -2724,6 +2736,11 @@ export class Game {
   cmdAutoVillagers(o: number, bid: number, on: boolean) {
     const b = this.buildings.get(bid);
     if (b && b.o === o && b.t === 'town_center') b.autoVil = on;
+  }
+
+  cmdFactory(o: number, bid: number, gold: boolean) {
+    const b = this.buildings.get(bid);
+    if (b && b.o === o && b.t === 'factory') b.make = gold ? 'gold' : 'food';
   }
 
   cmdStop(o: number, ids: number[]) {

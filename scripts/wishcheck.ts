@@ -542,6 +542,74 @@ for (const [mapType, size, n, far] of [['islands', 120, 2, 15], ['islands', 256,
   const g5 = fresh(s5);
   ok(g5.players[g5.human].age === 5, 'A game can start in the Renaissance');
 }
+// Industrial Age: a sixth age that costs a fortune, with new units, the factory and age-6 research at every building
+{
+  const s = base('arabia');
+  s.startAge = 5;
+  const g = fresh(s);
+  const me = g.human, p = g.players[me];
+  p.res = { food: 9999, wood: 90000, gold: 90000, stone: 90000 };
+  const tc = [...g.buildings.values()].find((b) => b.o === me && b.t === 'town_center')!;
+  const spot = (t: BuildingKey) => {
+    for (let r = 5; r < 40; r++) for (let a = 0; a < 24; a++) {
+      const x = Math.round(tc.x + Math.cos(a / 24 * Math.PI * 2) * r), y = Math.round(tc.y + Math.sin(a / 24 * Math.PI * 2) * r);
+      if (g.canPlace(me, t, x, y, false)) return g.addBuilding(t, me, x, y, true);
+    }
+    throw new Error('no room for ' + t);
+  };
+  ok(AGE_NAMES[6] === 'Industrial Age', 'The sixth age is the Industrial Age');
+  const price = techCost(p, 'industrial_age');
+  ok((['food', 'wood', 'gold', 'stone'] as const).every((r) => (price[r] ?? 0) >= 10000), 'It costs at least 10,000 of every resource');
+  spot('market'); spot('bank');
+  ok(g.techBlock(me, 'industrial_age')?.includes('University'), `Needs a Bank and a University (${g.techBlock(me, 'industrial_age')})`);
+  spot('university');
+  ok(!g.techBlock(me, 'industrial_age'), 'With a Bank and a University it can be researched');
+  ok(!g.cmdResearch(me, tc.id, 'industrial_age'), 'One food short of 10,000 is not enough');
+  ok(g.buildBlock(me, 'factory'), 'No factory before the Industrial Age');
+  p.res.food = 90000;
+  ok(g.cmdResearch(me, tc.id, 'industrial_age') && p.res.stone === 80000, 'The research starts and is paid for');
+  run(g, 305);
+  ok(p.age === 6, `Advanced to the Industrial Age (age ${p.age})`);
+  // new units; the line units come as upgrades
+  p.techs.push('chemistry');
+  const brk = spot('barracks'), stb = spot('stable'), shop = spot('siege_workshop');
+  for (const [b, ut] of [[stb, 'dragoon'], [shop, 'gatling_gun']] as const) ok(g.trainable(b).includes(ut) && g.cmdTrain(me, b.id, ut, 1), `${ut} training starts`);
+  const old = g.spawnUnit('musketeer', me, tc.x - 3, tc.y - 3), gun = g.spawnUnit('bombard_cannon', me, tc.x - 4, tc.y - 3);
+  ok(g.cmdResearch(me, brk.id, 'rifleman_up') && g.cmdResearch(me, shop.id, 'howitzer_up'), 'Rifleman and Howitzer upgrades start');
+  run(g, 150);
+  for (const ut of ['dragoon', 'gatling_gun']) ok([...g.units.values()].some((u) => u.o === me && u.t === ut), `A ${ut} was trained`);
+  ok(old.t === 'rifleman' && gun.t === 'howitzer', `Musketeers and Bombard Cannons are upgraded (${old.t}, ${gun.t})`);
+  // factory: food or gold, faster with the assembly line, at most two; the choice survives a save
+  const f = spot('factory');
+  const made = (r: 'food' | 'gold', sec = 20) => { const a = p.res[r]; run(g, sec); return p.res[r] - a; };
+  const bankGold = made('gold');
+  ok(made('food') > 29, 'A factory makes about 30 food in 20 s');
+  g.cmdFactory(me, f.id, true);
+  ok(made('gold') > bankGold + 29, 'Switched to gold it makes gold');
+  g.cmdFactory(2, f.id, false);
+  ok(f.make === 'gold', 'Nobody else can switch it');
+  ok(g.cmdResearch(me, f.id, 'assembly_line'), 'Assembly Line starts at the factory');
+  run(g, 95);
+  ok(made('gold') > bankGold + 44, 'The Assembly Line makes 50% more');
+  const sv = g.save();
+  const g2 = new Game(sv.settings, JSON.parse(JSON.stringify(sv)));
+  ok(g2.players[me].age === 6 && g2.buildings.get(f.id)?.make === 'gold', 'The Industrial Age and the factory setting survive save and load');
+  spot('factory');
+  ok(g.buildBlock(me, 'factory'), 'At most two factories');
+  // gun batteries: a tower's volley holds one exploding ball
+  p.techs.push('gun_batteries');
+  g.projectiles.length = 0;
+  const tower = spot('watch_tower');
+  g.spawnUnit('champion', 2, tower.x + 3, tower.y + 0.5);
+  let ball = false;
+  for (let i = 0; i < 80 && !ball; i++) { g.tick(); ball = g.projectiles.some((x) => x.src === tower.id && x.kind === 'cannon' && x.splash > 0); }
+  ok(ball, 'Gun Batteries: towers fire exploding cannonballs');
+  const hosts = new Set(Object.values(TECH_BY_ID).filter((t) => t.age === 6).map((t) => t.at));
+  for (const h of ['town_center', 'mill', 'lumber_camp', 'mining_camp', 'dock', 'barracks', 'archery_range', 'stable', 'blacksmith', 'university', 'monastery', 'siege_workshop', 'castle', 'market', 'factory'] as BuildingKey[]) ok(hosts.has(h), `${h} has Industrial Age research`);
+  const s6 = base('coastal'); s6.startAge = 6;
+  const g6 = fresh(s6);
+  ok(g6.players[g6.human].age === 6, 'A game can start in the Industrial Age');
+}
 // the computer sails over too
 {
   const s = base('islands', 42, 120);

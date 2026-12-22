@@ -133,6 +133,8 @@ export interface Building {
   reseed?: boolean;
   /** Keep training villagers whenever the queue is empty (town centre helper). */
   autoVil?: boolean;
+  /** What a factory makes (food unless set). */
+  make?: 'food' | 'gold';
   /** Construction placeholder hp start */
   hp0?: number;
 }

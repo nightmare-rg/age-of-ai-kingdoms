@@ -4,6 +4,7 @@ import type { Entity, Game } from '../sim/game';
 import { unitStats, buildingStats } from '../sim/stats';
 import type { Building, GameEvent, Unit } from '../sim/types';
 import { Batches, applyFog, type FogUniforms, type MatKind } from './batches';
+import { STACKS } from './buildings-industrial';
 import { getModel } from './models';
 import { RENOV_MAST } from './buildings-hd';
 import { MOUNTED, QUADS, RIGGED, TAG } from './people';
@@ -510,7 +511,7 @@ export class Renderer {
 
   buildingKey(b: Building) {
     const age = this.game.players[b.o]?.age ?? 1;
-    const tier = Math.max(1, Math.min(5, age));
+    const tier = Math.max(1, Math.min(6, age));
     const civ = this.game.players[b.o]?.civ;
     const reg = civ ? CIV_STYLE[civ] : 'w';
     const v = b.t === 'house' ? b.id % 3 : 0;
@@ -838,8 +839,13 @@ export class Renderer {
         }
         const ageQ = bl.q[0];
         if (bl.t === 'town_center' && ageQ?.tech && TECH_BY_ID[ageQ.tech]?.isAge) this.renovate(bl.id, cx, h, cy, ageQ.t / ageQ.total, team, dt);
-        if (bl.t === 'blacksmith' && Math.random() < dt * 2) this.particles.push({ key: 'fx:puff', mat: 'lit', x: cx - 0.9, y: h + 2.0, z: cy + 0.35, vx: 0.1, vy: 0.5, vz: 0.05, g: -0.1, life: 2.5, max: 2.5, s0: 0.08, s1: 0.3, c0: new THREE.Color('#8a8a8a'), rot: 0, spin: 0 });
-        if (bl.t === 'town_center' && Math.random() < dt * 0.6) this.particles.push({ key: 'fx:puff', mat: 'lit', x: cx - 1.2, y: h + 1.8, z: cy - 1.2, vx: 0.1, vy: 0.4, vz: 0.05, g: -0.1, life: 2.5, max: 2.5, s0: 0.06, s1: 0.25, c0: new THREE.Color('#9a9a9a'), rot: 0, spin: 0 });
+        // Industrial Age: coal smoke drifts from every chimney
+        const industrial = bl.t === 'factory' || g.players[bl.o].age >= 6;
+        if (industrial && this.quality !== 'low') for (const [x, y, z, r] of STACKS[bl.t] ?? []) {
+          if (Math.random() < dt * 2) this.particles.push({ key: 'fx:puff', mat: 'lit', x: cx + x, y: h + y, z: cy + z, vx: 0.22, vy: 0.45, vz: 0.1, g: -0.05, life: 3.2, max: 3.2, s0: r * 0.7, s1: r * 3, c0: new THREE.Color('#5a5754'), rot: 0, spin: 0 });
+        }
+        if (bl.t === 'blacksmith' && !industrial && Math.random() < dt * 2) this.particles.push({ key: 'fx:puff', mat: 'lit', x: cx - 0.9, y: h + 2.0, z: cy + 0.35, vx: 0.1, vy: 0.5, vz: 0.05, g: -0.1, life: 2.5, max: 2.5, s0: 0.08, s1: 0.3, c0: new THREE.Color('#8a8a8a'), rot: 0, spin: 0 });
+        if (bl.t === 'town_center' && !industrial && Math.random() < dt * 0.6) this.particles.push({ key: 'fx:puff', mat: 'lit', x: cx - 1.2, y: h + 1.8, z: cy - 1.2, vx: 0.1, vy: 0.4, vz: 0.05, g: -0.1, life: 2.5, max: 2.5, s0: 0.06, s1: 0.25, c0: new THREE.Color('#9a9a9a'), rot: 0, spin: 0 });
       }
       if (sel.has(bl.id)) {
         B.add('fx:ring', cx, h + 0.05, cy, 0, s * 0.72, 1, s * 0.72, null, this.ringColor(bl.o), 'unlit', false);

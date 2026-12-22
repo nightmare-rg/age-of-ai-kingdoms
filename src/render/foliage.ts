@@ -149,7 +149,7 @@ export function makeFoliageDepthMaterial(): THREE.MeshDepthMaterial {
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFol = aSurface;\nvFolUv = uv;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform sampler2D foliageMap;\nvarying float vFol;\nvarying vec2 vFolUv;')
-      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (vFol > 15.5 && texture2D(foliageMap, vFolUv).a < 0.45) discard;');
+      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (abs(vFol - 16.0) < 0.5 && texture2D(foliageMap, vFolUv).a < 0.45) discard;');
   };
   m.customProgramCacheKey = () => 'foliage-depth';
   return m;
