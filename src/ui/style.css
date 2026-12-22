@@ -216,11 +216,11 @@ button { font: inherit; color: inherit; }
 #chat-btn svg { width: 24px; height: 24px; }
 #chat-form { display: none; width: 100%; gap: 6px; pointer-events: auto; }
 #chat-input { flex: 1; min-width: 0; font-size: 16px; } /* below 16px iOS zooms in */
-/* --kb: height of an on-screen keyboard that covers the page (set in chat.ts) */
+/* --kb: height of an on-screen keyboard that covers the page (set in chat.ts), --vis: height of the visible part */
 #bottom > #chat.open { bottom: max(var(--chat-b), calc(var(--kb, 0px) + 8px)); z-index: 1; }
 #chat.open #chat-form { display: flex; }
 #chat.open #chat-btn { display: none; }
-#chat.open #chat-list { max-height: min(240px, calc(100vh - var(--kb, 0px) - 110px)); overflow-y: auto; touch-action: pan-y; pointer-events: auto; }
+#chat.open #chat-list { max-height: min(240px, calc(var(--vis, 100vh) - 110px)); overflow-y: auto; touch-action: pan-y; pointer-events: auto; }
 #chat.open #chat-list > .old { opacity: 1; visibility: visible; }
 /* lobby: a bar below the form, which ends above it */
 body { --lobby-list: clamp(44px, 14vh, 120px); }
@@ -379,8 +379,9 @@ input[type=range] { width: 100%; accent-color: var(--gold); }
 @media (min-width: 1100px) and (min-height: 700px) {
   :root { --btn: 58px; --mini: 96px; }
 }
-/* a keyboard that shrinks the page leaves little height: write over the map */
+/* a keyboard leaves little height: write over the map */
 @media (max-height: 560px) { #bottom > #chat.open { --chat-b: 8px; } }
+#bottom > #chat.open.kb { --chat-b: 8px; }
 body.panel-collapsed #info, body.panel-collapsed #cmds { display: none; }
 
 /* ------------------------------------------------------------ performance overlay */

@@ -37,12 +37,21 @@ export class Chat {
     });
     // Safari and Chrome on Android put the keyboard over the page: keep the open chat above it
     const vv = window.visualViewport;
+    let last = '';
     const lift = () => {
-      this.el.style.setProperty('--kb', `${Math.max(0, document.documentElement.clientHeight - vv!.offsetTop - vv!.height)}px`);
+      const kb = `${Math.max(0, document.documentElement.clientHeight - vv!.offsetTop - vv!.height)}px`;
+      if (last === (last = kb + vv!.height)) return; // nothing moved: leave a scrolled history alone
+      this.el.style.setProperty('--kb', kb);
+      this.el.classList.toggle('kb', vv!.height < document.documentElement.clientHeight - 100);
+      this.el.style.setProperty('--vis', `${vv!.height}px`);
       this.toEnd();
     };
     vv?.addEventListener('resize', lift);
     vv?.addEventListener('scroll', lift);
+    // Chrome on Android sometimes moves the visible part without an event: look again while typing
+    let timer = 0;
+    this.input.addEventListener('focus', () => { clearInterval(timer); if (vv) timer = window.setInterval(lift, 250); });
+    this.input.addEventListener('blur', () => clearInterval(timer));
   }
 
   show(on: boolean, lobby = false) {

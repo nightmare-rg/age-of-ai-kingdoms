@@ -30,14 +30,16 @@ const wk = await webkit.launch().catch(() => null);
 /** In the page: a stand-in for visualViewport whose height the test controls. */
 const fakeViewport = () => {
   const vv = new EventTarget();
-  let kb = 0;
+  let kb = 0, pan = 0;
   Object.defineProperties(vv, {
     width: { get: () => innerWidth }, height: { get: () => innerHeight - kb }, scale: { value: 1 },
-    offsetTop: { value: 0 }, offsetLeft: { value: 0 }, pageTop: { value: 0 }, pageLeft: { value: 0 },
+    offsetTop: { get: () => pan }, offsetLeft: { value: 0 }, pageTop: { value: 0 }, pageLeft: { value: 0 },
   });
   Object.defineProperty(window, 'visualViewport', { value: vv });
+  window.panSilently = (y) => { pan = y; document.getElementById('fake-kb').style.bottom = `${-y}px`; }; // Chrome on Android sometimes moves the visible part without an event
+  addEventListener('resize', () => vv.dispatchEvent(new Event('resize')));
   window.setKeyboard = (h) => {
-    kb = h;
+    kb = h; pan = 0;
     vv.dispatchEvent(new Event('resize'));
     let el = document.getElementById('fake-kb');
     if (!el) { el = document.createElement('div'); el.id = 'fake-kb'; el.textContent = 'keyboard'; document.body.append(el); }
@@ -103,6 +105,13 @@ async function check(name) {
         await settle();
         const problems = await p.evaluate(openProblems, { top: 0, bottom: size.height - kb });
         if (SHOTS) await p.screenshot({ path: `${SHOTS}/${name.replace(/\W+/g, '-')}-${turn}-${mode}.png` });
+        if (mode === 'overlay') {
+          for (const pan of [kb, Math.round(kb * 0.75), 0]) {
+            await p.evaluate((y) => window.panSilently(y), pan);
+            await p.waitForTimeout(400);
+            report(`${turn}, visible part moved to ${pan}px`, await p.evaluate(openProblems, { top: pan, bottom: size.height - kb + pan }));
+          }
+        }
         // send by touch while the keyboard is up
         if (problems.length) await p.evaluate(() => document.getElementById('chat-form').requestSubmit());
         else await p.locator('#chat-form button').tap();
