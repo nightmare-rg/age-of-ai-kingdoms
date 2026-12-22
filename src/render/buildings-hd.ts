@@ -39,7 +39,8 @@ function tierStyle(t: number): Tier {
   if (t === 3) return { wall: K.plaster, wallS: 'plaster', roof: K.tile, roofS: 'tile', frame: true, stone: true, logs: false, trim: K.timber };
   // 5 Renaissance: warm cream sandstone, terracotta roofs, gilded trim
   if (t >= 5) return { wall: '#f2dfb4', wallS: 'stone', roof: '#b5532e', roofS: 'tile', frame: false, stone: true, logs: false, trim: K.gold };
-  return { wall: K.stone, wallS: 'stone', roof: K.slate, roofS: 'slate', frame: false, stone: true, logs: false, trim: K.gold };
+  // 4 Imperial: bright rendered walls on a stone base, light quoins, blue slate roofs with dormers
+  return { wall: '#efe2c4', wallS: 'plaster', roof: '#4a86dc', roofS: 'slate', frame: false, stone: true, logs: false, trim: K.gold };
 }
 
 // ---------------------------------------------------------------- geometry
@@ -120,6 +121,7 @@ function walls(mb: MB, st: Tier, w: number, d: number, h: number, x = 0, z = 0, 
     box(mb, w + 0.04, 0.04, d + 0.04, st.trim, x, y0 + h - 0.02, z, { surface: 'wood' });
     if (stoneBase) boxB(mb, w + 0.03, Math.min(h, 0.3), d + 0.03, K.dstone, x, y0, z, { surface: 'stone' });
   } else {
+    if (stoneBase && st.wallS === 'plaster') boxB(mb, w + 0.03, Math.min(h, 0.26), d + 0.03, K.stone, x, y0, z, { surface: 'stone' });
     quoins(mb, w, d, h, x, z, y0);
     box(mb, w + 0.05, 0.04, d + 0.05, K.quoin, x, y0 + h * 0.55, z, { surface: 'stone' });
   }
@@ -253,14 +255,27 @@ function gableRoof(mb: MB, st: Tier, w: number, d: number, h: number, x: number,
     }
   }
   // gable ends
-  const gw = endWall ?? (st.frame ? K.plaster : st.logs ? K.log : K.stone);
+  const plain = st.frame || (REG === 'w' && st.wallS === 'plaster');
+  const gw = endWall ?? (st.frame ? K.plaster : st.logs ? K.log : plain ? st.wall : K.stone);
   for (const e of [-1, 1]) {
-    if (axis === 'x') mb.add(TRI, gw, x + e * (L / 2 - 0.02), y0, z, { surface: st.logs ? 'wood' : st.frame ? 'plaster' : 'stone' }, 0.04, h, D);
-    else mb.add(TRI, gw, x, y0, z + e * (L / 2 - 0.02), { ry: Math.PI / 2, surface: st.logs ? 'wood' : st.frame ? 'plaster' : 'stone' }, 0.04, h, D);
+    if (axis === 'x') mb.add(TRI, gw, x + e * (L / 2 - 0.02), y0, z, { surface: st.logs ? 'wood' : plain ? 'plaster' : 'stone' }, 0.04, h, D);
+    else mb.add(TRI, gw, x, y0, z + e * (L / 2 - 0.02), { ry: Math.PI / 2, surface: st.logs ? 'wood' : plain ? 'plaster' : 'stone' }, 0.04, h, D);
     if (st.frame) {
       // king post on the gable face
       if (axis === 'x') box(mb, 0.035, h * 0.92, 0.035, K.timber, x + e * (L / 2), y0 + h * 0.46, z, { surface: 'wood' });
       else box(mb, 0.035, h * 0.92, 0.035, K.timber, x, y0 + h * 0.46, z + e * (L / 2), { surface: 'wood' });
+    }
+  }
+  // dormers along both slopes of the Imperial roofs
+  if (plain && !st.frame && L > 0.8 && h > 0.4) {
+    const n = Math.max(1, Math.round(L / 0.85));
+    for (const s of [-1, 1]) for (let i = 0; i < n; i++) {
+      const u = -L / 2 + (L * (i + 0.5)) / n, v = s * D * 0.27, dy = y0 + h * 0.36;
+      const dx = axis === 'x' ? x + u : x + v, dz = axis === 'x' ? z + v : z + u, out = s * 0.12;
+      boxB(mb, 0.22, 0.24, 0.22, st.wall, dx, dy, dz, { surface: 'plaster' });
+      if (axis === 'x') box(mb, 0.11, 0.13, 0.02, K.glass, dx, dy + 0.13, dz + out, { surface: 'metal' });
+      else box(mb, 0.02, 0.13, 0.11, K.glass, dx + out, dy + 0.13, dz, { surface: 'metal' });
+      mb.add(TRI, st.roof, dx, dy + 0.23, dz, { ry: axis === 'x' ? Math.PI / 2 : 0, surface: 'slate' }, 0.3, 0.16, 0.32);
     }
   }
   // ridge
