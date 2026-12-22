@@ -22,6 +22,7 @@ Beide führen in dieselbe Lobby. Ein Besitzer im LAN kann also Freunde von auße
 
 | Variable | Bedeutung |
 |---|---|
+| `LAN_BIND` | Adresse, auf der der offene LAN-Port hört. `127.0.0.1` auf einem reinen Internet-Server, dann erreichen ihn auch andere Container nicht |
 | `INTERNET_PORT` | schaltet den Internet-Port ein |
 | `PUBLIC_URL` | öffentliche Adresse, `https://…`. Steht im Einladungslink, Verbindungen von anderen Webseiten werden abgelehnt |
 | `HOST_KEY` | Schlüssel des Besitzers, wenn er selbst von außen kommt. Im Feld „Invite code“ eingeben. Mindestens 16 Zeichen |

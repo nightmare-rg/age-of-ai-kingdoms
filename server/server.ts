@@ -71,7 +71,7 @@ export function checkArgs(c: NetCommand, a: unknown[], mapSize: number): unknown
 }
 interface SlotState extends LobbySlot { token?: string; offlineSince?: number }
 
-export interface HostOptions { port: number; dist?: string; log?: (s: string) => void; heartbeatMs?: number; seatGraceMs?: number; saveDir?: string; autosaveMs?: number; internet?: InternetOptions }
+export interface HostOptions { port: number; /** address the LAN port listens on (default: all) */ bind?: string; dist?: string; log?: (s: string) => void; heartbeatMs?: number; seatGraceMs?: number; saveDir?: string; autosaveMs?: number; internet?: InternetOptions }
 /** The internet port. `key`: lets the owner in without an invite. `trustProxy`: take addresses from X-Forwarded-For. */
 export interface InternetOptions { port: number; publicUrl?: string; key?: string; trustProxy?: boolean; inviteMs?: number; helloMs?: number }
 const MAX_INTERNET_CLIENTS = 60, MAX_PER_IP = 12;
@@ -657,7 +657,7 @@ export async function startHost(opts: HostOptions) {
   if (net && netHttp) await new Promise<void>((r) => { netHttp.listen(net.port, r); });
 
   return new Promise<{ port: number; internetPort?: number; close: () => Promise<void>; game: () => Game | null; saveNow: () => void }>((res) => {
-    http.listen(opts.port, () => {
+    http.listen(opts.port, opts.bind, () => {
       const addr = http.address();
       const port = typeof addr === 'object' && addr ? addr.port : opts.port;
       const na = netHttp?.address();
@@ -677,10 +677,10 @@ if (process.argv[1] && /server\.ts$/.test(process.argv[1])) {
   const port = +(process.env.PORT ?? 5300);
   const dist = process.env.DIST ?? join(process.cwd(), 'dist');
   const saveDir = process.env.SAVE_DIR ?? join(process.cwd(), 'saves');
-  const { INTERNET_PORT, PUBLIC_URL, HOST_KEY, TRUST_PROXY } = process.env;
+  const { LAN_BIND, INTERNET_PORT, PUBLIC_URL, HOST_KEY, TRUST_PROXY } = process.env;
   const internet = INTERNET_PORT ? { port: +INTERNET_PORT, publicUrl: PUBLIC_URL || undefined, key: HOST_KEY || undefined, trustProxy: TRUST_PROXY === '1' } : undefined;
   if (internet && !internet.publicUrl?.startsWith('https://')) console.warn('PUBLIC_URL is not an https:// address: codes and the host key would travel unencrypted. See docs/internet-multiplayer.md');
-  void startHost({ port, dist, saveDir, internet }).then(({ port: p, internetPort, saveNow }) => {
+  void startHost({ port, bind: LAN_BIND || undefined, dist, saveDir, internet }).then(({ port: p, internetPort, saveNow }) => {
     // docker stop / Ctrl+C: keep the running game
     for (const sig of ['SIGTERM', 'SIGINT'] as const) process.on(sig, () => { saveNow(); process.exit(0); });
     const ips = Object.values(networkInterfaces()).flat().filter((i) => i && i.family === 'IPv4' && !i.internal).map((i) => i!.address);

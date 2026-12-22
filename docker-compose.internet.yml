@@ -6,6 +6,7 @@ services:
     image: age-of-ai-kingdoms-lan:latest
     restart: unless-stopped
     environment:
+      LAN_BIND: 127.0.0.1 # the open LAN port stays inside this container (health check)
       INTERNET_PORT: 5301
       PUBLIC_URL: https://${DOMAIN:?set DOMAIN in .env}
       HOST_KEY: ${HOST_KEY:?set HOST_KEY in .env}
