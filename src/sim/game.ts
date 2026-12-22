@@ -13,7 +13,8 @@ import type { Building, GameEvent, Player, Projectile, Relic, ResNode, Settings,
 import { AIController } from './ai';
 
 export const TICK = 0.1;
-const MAX_PATHS_PER_TICK = 14;
+/** Path search work per tick, in tiles looked at (a path costs at least PATH_BASE): big orders spread over a few ticks. */
+const PATH_BUDGET = 20000, PATH_BASE = 500;
 const CELL = 3;
 const WONDER_TIME = 400;
 const RELIC_TIME = 400;
@@ -80,9 +81,13 @@ export class Game {
 
   private cellsW: number;
   private cells: Unit[][];
+  /** The cells with units in them (a big map has tens of thousands of empty ones). */
+  private usedCells: Unit[][] = [];
   private builders = new Map<number, number>();
   private buildersPrev = new Map<number, number>();
   private pathBudget = 0;
+  /** Units whose last full path search failed: from where, to where, when. */
+  private noWay = new Map<number, { x: number; y: number; gx: number; gy: number; t: number }>();
   private visTimer = 0;
   private lastAlert = new Map<number, number>();
   private housedT = new Map<number, number>();
@@ -405,14 +410,17 @@ export class Game {
     const dt = TICK;
     this.time += dt;
     this.tickCount++;
-    this.pathBudget = MAX_PATHS_PER_TICK;
+    this.pathBudget = PATH_BUDGET;
     // spatial hash
-    for (const c of this.cells) c.length = 0;
+    for (const c of this.usedCells) c.length = 0;
+    this.usedCells.length = 0;
     for (const u of this.units.values()) {
       u.px = u.x; u.py = u.y;
       if (u.inside || u.dead !== undefined) continue;
       const ci = Math.min(this.cellsW - 1, Math.max(0, Math.floor(u.y / CELL))) * this.cellsW + Math.min(this.cellsW - 1, Math.max(0, Math.floor(u.x / CELL)));
-      this.cells[ci].push(u);
+      const cell = this.cells[ci];
+      if (!cell.length) this.usedCells.push(cell);
+      cell.push(u);
     }
     const tmp = this.buildersPrev; this.buildersPrev = this.builders; this.builders = tmp; this.builders.clear();
 
@@ -682,7 +690,8 @@ export class Game {
     if (best) return best;
     if (opts.buildings !== false) {
       for (const b of this.buildings.values()) {
-        if (!this.enemy(o, b.o)) continue;
+        // most buildings are far away: rule them out by their corner first (none is larger than 5 tiles)
+        if (b.x > x + r || b.y > y + r || b.x + 5 < x - r || b.y + 5 < y - r || !this.enemy(o, b.o)) continue;
         const d0 = this.distTo(x, y, b);
         if (d0 > r) continue;
         const d = d0 * d0 + (buildingDef(b.t).wall && opts.noWalls !== false ? 400 : 0);
@@ -696,13 +705,20 @@ export class Game {
 
   private requestPath(u: Unit, goal: Goal): boolean {
     if (this.pathBudget <= 0) return false;
-    this.pathBudget--;
     const d = unitDef(u.t);
     const allied = this.alliedFn(u.o);
     // a goal on another island (or another lake) can't be reached: a full search would scan 9000 tiles for
     // nothing, again and again (most of the tick time on island maps). Search only a little way toward it.
-    const far = !this.sameRegion(u.x, u.y, goal, !!d.naval);
+    // The same when the last full search from here to there found no way (a ship boxed in by a dock).
+    const nw = this.noWay.get(u.id);
+    const far = !this.sameRegion(u.x, u.y, goal, !!d.naval)
+      || (!!nw && this.time - nw.t < 60 && nw.gx === goal.x0 && nw.gy === goal.y0 && Math.hypot(u.x - nw.x, u.y - nw.y) < 3);
     const res = findPath(this.grid, u.x, u.y, goal, !!d.naval, allied, far ? 400 : 9000);
+    this.pathBudget -= PATH_BASE + res.cost;
+    if (!res.reached && res.cost > 5000) {
+      if (this.noWay.size > 500) this.noWay.clear();
+      this.noWay.set(u.id, { x: u.x, y: u.y, gx: goal.x0, gy: goal.y0, t: this.time });
+    }
     let pts = res.pts;
     if (res.reached && goal.x1 - goal.x0 < 0.01 && goal.range < 0.6) {
       // exact point destination
@@ -805,7 +821,7 @@ export class Game {
 
   private separate() {
     const g = this.grid;
-    for (const c of this.cells) {
+    for (const c of this.usedCells) {
       for (const u of c) {
         const du = unitDef(u.t);
         const ru = du.radius;

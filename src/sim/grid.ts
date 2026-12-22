@@ -192,6 +192,7 @@ function ensure(n: number) {
 export interface PathResult {
   pts: number[]; // x,y pairs (tile centres / exact end)
   reached: boolean;
+  cost: number; // tiles looked at
 }
 
 /**
@@ -213,7 +214,6 @@ export function findPath(
   const stx = Math.max(0, Math.min(s - 1, Math.floor(sx)));
   const sty = Math.max(0, Math.min(s - 1, Math.floor(sy)));
   const start = sty * s + stx;
-  const gcx = (goal.x0 + goal.x1) / 2, gcy = (goal.y0 + goal.y1) / 2;
 
   let heapLen = 0;
   const push = (node: number, f: number) => {
@@ -248,6 +248,26 @@ export function findPath(
   };
   const ok = (i: number) => (naval ? g.waterOk(i) : g.landOk(i, allied));
 
+  // Paths end on tile centres. A goal between them (almost every click on the ground) or under a building may
+  // have no centre in range: aim for the closest free tile, instead of scanning thousands of tiles for nothing.
+  let range = goal.range, inTile = false;
+  {
+    let near = Infinity;
+    const bx0 = Math.floor(goal.x0), by0 = Math.floor(goal.y0), bx1 = Math.floor(goal.x1), by1 = Math.floor(goal.y1);
+    const free = (x: number, y: number) => g.inb(x, y) && (y * s + x === start || ok(y * s + x));
+    for (let r = 0; r <= 24 && near > Math.max(range, r - 1); r++) {
+      for (let y = by0 - r; y <= by1 + r; y++) {
+        // only the ring's perimeter: whole rows at the top and bottom, two tiles on the rows between
+        const step = r === 0 || y === by0 - r || y === by1 + r ? 1 : bx1 - bx0 + 2 * r;
+        for (let x = bx0 - r; x <= bx1 + r; x += step) if (free(x, y)) near = Math.min(near, rectDist(x + 0.5, y + 0.5, goal));
+      }
+    }
+    if (near > range && near < Infinity) {
+      range = near;
+      inTile = goal.x1 - goal.x0 < 0.01 && free(bx0, by0); // a spot on a free tile: that tile is the goal
+    }
+  }
+
   stamp[start] = gen;
   gScore[start] = 0;
   came[start] = -1;
@@ -263,7 +283,7 @@ export function findPath(
     closed[cur] = gen;
     const cx = cur % s, cy = (cur / s) | 0;
     const hd = rectDist(cx + 0.5, cy + 0.5, goal);
-    if (hd <= goal.range) { found = cur; break; }
+    if (hd <= range) { found = cur; break; }
     if (hd < bestH || (hd === bestH && gScore[cur] < gScore[best])) { bestH = hd; best = cur; }
     if (++expanded > maxNodes) break;
     const gc = gScore[cur];
@@ -282,11 +302,13 @@ export function findPath(
       stamp[ni] = gen;
       gScore[ni] = ng;
       came[ni] = cur;
-      const hx = Math.abs(nx + 0.5 - gcx), hy = Math.abs(ny + 0.5 - gcy);
-      // octile to centre, minus rect radius-ish; keep admissible-ish by using rectDist
-      const hh = Math.max(rectDist(nx + 0.5, ny + 0.5, goal) - goal.range, 0);
-      void hx; void hy;
-      push(ni, ng + hh * 1.001);
+      // distance in 8-way steps (the straight line underestimates it and searches far more tiles); 5 % greedy:
+      // less than half the work, paths stay within 3 % of the shortest
+      const px = nx + 0.5, py = ny + 0.5;
+      const hx = px < goal.x0 ? goal.x0 - px : px > goal.x1 ? px - goal.x1 : 0;
+      const hy = py < goal.y0 ? goal.y0 - py : py > goal.y1 ? py - goal.y1 : 0;
+      const hh = Math.max(Math.max(hx, hy) + Math.min(hx, hy) * (Math.SQRT2 - 1) - range * 1.0824, 0);
+      push(ni, ng + hh * 1.05);
     }
   }
   const end = found >= 0 ? found : best;
@@ -303,7 +325,7 @@ export function findPath(
     const t = tiles[i];
     pts.push((t % s) + 0.5, ((t / s) | 0) + 0.5);
   }
-  return { pts, reached: found >= 0 };
+  return { pts, reached: found >= 0 && (range === goal.range || inTile), cost: expanded };
 }
 
 /** Is a straight segment walkable (samples along the line with a small lateral margin)? */

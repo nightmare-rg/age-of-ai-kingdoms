@@ -952,7 +952,10 @@ export class AIController {
     // enemies near our buildings
     let threat: Unit | null = null, threatN = 0;
     const [bx, by] = this.base();
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const b of this.blds) { x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x); y1 = Math.max(y1, b.y); }
     for (const u of g.units.values()) {
+      if (u.x < x0 - 12 || u.x > x1 + 12 || u.y < y0 - 12 || u.y > y1 + 12) continue; // nowhere near our land
       if (u.dead !== undefined || u.inside || !g.enemy(this.id, u.o)) continue;
       const d = unitDef(u.t);
       if (d.cls.includes('animal')) continue;

@@ -12,6 +12,7 @@
     "check:viewport": "node --import tsx scripts/viewportcheck.ts",
     "check:interaction": "node --import tsx scripts/interactioncheck.ts",
     "check:helpers": "node --import tsx scripts/helpercheck.ts",
+    "check:perf": "node --import tsx scripts/perfcheck.ts",
     "check:wishes": "node --import tsx scripts/wishcheck.ts",
     "host": "node --import tsx server/server.ts",
     "check:mp": "node --import tsx scripts/mptest.ts && node --import tsx scripts/crewtest.ts"
