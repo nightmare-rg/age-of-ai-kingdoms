@@ -83,4 +83,17 @@ const ok = (cond: unknown, msg: string) => { assert(cond, msg); checks++; };
   assert.deepEqual([...new Game(save.settings, JSON.parse(JSON.stringify({ ...save, nodes }))).nodes.values()], nodes); checks++;
 }
 
+// 5. Two ships meet head-on: they pass each other instead of pushing back and forth for minutes
+{
+  const g = new Game({ ...settings(), mapType: 'islands' }); g.ais = [];
+  const open = (x: number, y: number) => [-1, 0, 1].every((dx) => Array.from({ length: 9 }, (_, i) => g.grid.passable(x + dx + 0.5, y + i + 0.5, true)).every(Boolean));
+  let at: [number, number] | null = null;
+  for (let y = 5; y < 105 && !at; y++) for (let x = 5; x < 110 && !at; x++) if (open(x, y)) at = [x + 0.5, y + 0.5];
+  const [x, y] = at!;
+  const a = g.spawnUnit('fishing_ship', 1, x, y), b = g.spawnUnit('fishing_ship', 1, x, y + 8);
+  g.cmdMove(1, [a.id], x, y + 8); g.cmdMove(1, [b.id], x, y);
+  for (let i = 0; i < 20 / TICK; i++) g.tick();
+  ok(Math.hypot(a.x - x, a.y - y - 8) < 1 && Math.hypot(b.x - x, b.y - y) < 1, `Both ships arrive (${a.y.toFixed(1)} and ${b.y.toFixed(1)}, meant ${y + 8} and ${y})`);
+}
+
 console.log(`Performance checks passed (${checks}).`);

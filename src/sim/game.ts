@@ -834,6 +834,8 @@ export class Game {
           if (v.id <= u.id) return;
           const dv = unitDef(v.t);
           if (!!dv.naval !== !!du.naval) return;
+          // head-on they walk past each other: pushing would undo every step, and both would stay there for minutes
+          if (moving && v.anim === 'walk' && Math.cos(u.a - v.a) < -0.7) return;
           const rr = ru + dv.radius;
           let dx = v.x - u.x, dy = v.y - u.y;
           let d2 = dx * dx + dy * dy;
