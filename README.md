@@ -13,7 +13,8 @@ This is a fork of [robjos1-coder/age-of-ai-kingdoms](https://github.com/robjos1-
 
 ## At a glance
 
-- Five ages, 10 civilizations, about 45 unit types and 80 technologies
+- Six ages up to the **Industrial Age**, 10 civilizations, about 60 unit types and 120 technologies
+- Railways whose trains lay their own track, steam ferries for 300 units
 - Single player against the AI, or **multiplayer** with friends and AI players in teams: in your own network, or over the internet with an invite code
 - Multiplayer extras: chat, traders and trade ships between allies with escorts, plunder
 - Maps up to 512 × 512, including Islands with the same land for every player; towns start near the coast on water maps
@@ -27,6 +28,12 @@ This is a fork of [robjos1-coder/age-of-ai-kingdoms](https://github.com/robjos1-
 | A match on a coastal map | Imperial Age: bright plaster, blue slate roofs |
 | ![Multiplayer lobby](docs/screenshots/lobby.jpg) | ![Pause overlay in a multiplayer game](docs/screenshots/pause.jpg) |
 | Lobby with teams, AI players, invite code, saved games and chat | Pause overlay in a multiplayer game |
+| ![Industrial Age town](docs/screenshots/industrial-age.jpg) | ![Industrial Age army next to the town](docs/screenshots/industrial-army.jpg) |
+| Industrial Age: brick, iron, glass and chimneys | Riflemen, Dragoons, Gatling Guns and Howitzers |
+| ![Train leaving a station and laying track](docs/screenshots/train-station.jpg) | ![Planned railway route between two stations](docs/screenshots/railway-route.jpg) |
+| Train Station: the crew lays the track ahead of the train | The dots show the planned route to the other station |
+| ![Freight train with goods wagons](docs/screenshots/freight-train.jpg) | ![Steam Ferry next to a Transport Ship](docs/screenshots/steam-ferry.jpg) |
+| A trader's goods travel by freight train | Steam Ferry for up to 300 units, next to the old Transport Ship |
 
 ## LAN multiplayer (beta)
 
@@ -63,10 +70,10 @@ Setup and security notes: [docs/internet-multiplayer.md](docs/internet-multiplay
 
 ## Features
 
-- **Five ages** — Dark, Feudal, Castle, Imperial and the Renaissance — with the AoE2 "two buildings + resources" advancement rule; buildings change style each age.
+- **Six ages** — Dark, Feudal, Castle, Imperial, Renaissance and Industrial — with the AoE2 "two buildings + resources" advancement rule; buildings change style each age.
 - **10 civilizations** (Britons, Franks, Teutons, Mongols, Byzantines, Japanese, Vikings, Saracens, Persians, Chinese) with bonuses, unique units and unique technologies.
-- **~45 unit types**: militia → champion line, spearman → halberdier, archers, skirmishers, cavalry archers, hand cannoneers, scouts → hussars, knights → paladins, camels, rams, mangonels/onagers, scorpions, bombard cannons, trebuchets (pack/unpack), monks, fishing ships, transports, galleys/galleons, fire galleys, cannon galleons, and 10 unique units.
-- **~80 technologies**: Loom, Wheelbarrow, farming/woodcutting/mining upgrades, Blacksmith attack & armour lines, University, Monastery, unit upgrade lines, Conscription, unique techs.
+- **~60 unit types**: militia → champion line, spearman → halberdier, archers, skirmishers, cavalry archers, hand cannoneers, scouts → hussars, knights → paladins, camels, rams, mangonels/onagers, scorpions, bombard cannons, trebuchets (pack/unpack), monks, fishing ships, transports, galleys/galleons, fire galleys, cannon galleons, and 10 unique units.
+- **~120 technologies**: Loom, Wheelbarrow, farming/woodcutting/mining upgrades, Blacksmith attack & armour lines, University, Monastery, unit upgrade lines, Conscription, unique techs.
 - AoE2-style **combat**: melee/pierce armour, attack bonuses, counters, splash damage, high-ground bonus, garrisoned buildings firing arrows.
 - **Economy**: sheep herding, deer, boar (fight back!), berries, farms with auto-reseed, shore & deep fishing, gold, stone, market trading with dynamic prices.
 - **Monks & relics**: healing, conversion ("wololo"), relics generate gold in Monasteries.
@@ -99,6 +106,13 @@ All additions are by [nightmare-rg](https://github.com/nightmare-rg) on top of t
 - **Islands map**: every player starts on a big island of their own, the only way to the enemy is by sea (Dock, Transport Ships, warships). All islands have the same amount of land (4 % difference at most). The AI builds a fleet and lands troops. Option **"Teams on islands"** (single player and LAN lobby): team mates share one big island, or every player keeps an own island.
 - **Auto ferry**: select land units and click a spot or an enemy on another island. Free transport ships pick them up at the nearest shore, sail over and the units carry on with the order.
 - **Renaissance (5th age)**: research it at the Town Center in the Imperial Age (needs two Castle Age buildings, 1500 food + 1200 gold). Adds Musketeer (Barracks), Cuirassier (Stable), Field Cannon (Siege Workshop), Frigate (Dock) and the Bank (up to 2, 0.5 gold/s, needs a Market). Every production building gets a Renaissance upgrade (Printing Press, Seed Drill, Sawmill, Blast Mining, Copper Sheathing, Pike and Shot, Paper Cartridges, Remount, Rifled Barrels, Steel Plate, Star Forts, Gunnery, Reformation, Limbers, Banking, Bastions). Buildings get a sandstone and terracotta look; games can also start in the Renaissance. The AI advances and uses it too.
+- **Industrial Age (6th age)**: research it at the Town Center in the Renaissance. It is meant to be hard to reach: 10,000 of every resource, plus a Bank and a University.
+  - Units: Rifleman (Barracks), Dragoon (Stable), Gatling Gun and Howitzer (Siege Workshop), Ironclad (Dock).
+  - Factory (up to 2): delivers 1.5 food or gold per second, your choice.
+  - 20 new technologies, for example Telegraph, Dynamite, Bessemer Steel and Gun Batteries, which let towers and castles fire cannons.
+  - All buildings get an industrial look, different in four regions of the world. Games can start in this age, and the AI uses it too (except the railway).
+- **Railway** (Industrial Age): build a Train Station (up to 4), press *Send Train* and pick another station, your own or an ally's, on the same land. The train carries up to 20 units and its crew lays missing track on the way, for 3 wood and 2 gold per tile. Trains and track can be attacked. In multiplayer, traders and their escort take the train by themselves once the line to the ally is complete and faster than walking. Not available on the Islands map.
+- **Steam Ferry** (Industrial Age, Dock): turns Transport Ships into ferries for up to 300 units. If a ferry sinks, everyone aboard is lost.
 - **Transport upgrades** at the Dock, one per age: Larger Hulls (Feudal), Reinforced Hulls (Castle), Great Transports (Imperial). Each adds +5 units (5 → 20) plus HP, armour or speed.
 - **Archers on stone walls**: foot archers and crossbowmen can man stone walls (one per segment, a group spreads out), shoot from the top with +1 range and step down on the home side with Exit.
 - **More fish**: about three to five times more fish on water maps.
