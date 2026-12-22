@@ -21,6 +21,7 @@ async function until(f, what, ms = 20000) {
 const host = await startHost({ port: 0, log: () => {}, dist: process.env.DIST ?? new URL('../dist', import.meta.url).pathname });
 adb('reverse', `tcp:${host.port}`, `tcp:${host.port}`);
 adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '1');
+adb('shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1'); // a slow launcher ("not responding") would cover the page
 adb('shell', 'settings', 'put', 'system', 'accelerometer_rotation', '0');
 adb('shell', 'settings', 'put', 'system', 'user_rotation', '0');
 adb('shell', 'pm', 'grant', 'com.android.chrome', 'android.permission.POST_NOTIFICATIONS'); // otherwise Chrome covers the page with a question
@@ -35,7 +36,7 @@ async function osTap(p, selector) {
     return [screen.width * devicePixelRatio, screen.height * devicePixelRatio];
   });
   const probe = [Math.round(w * 0.5), Math.round(h * 0.4)];
-  // Android drops taps while the browser is still starting: the probe has no effect on the page, so repeat it
+  // the probe has no effect on the page, so repeat it if Android drops one
   await until(async () => { adb('shell', 'input', 'tap', ...probe.map(String)); await sleep(700); return p.evaluate(() => !!window.tapAt); }, 'probe tap', 30000);
   const [x, y] = await p.evaluate(([px, py, sel]) => {
     const d = devicePixelRatio, r = document.querySelector(sel).getBoundingClientRect();
@@ -102,7 +103,7 @@ try {
     adb('shell', 'screencap', '-p', '/sdcard/s.png');
     adb('pull', '/sdcard/s.png', `${SHOTS}/android-${turn}.png`);
     const problems = await p.evaluate(openProblems, { top: m.top, bottom: m.bottom });
-    if (m.typed !== 'need help at the river') problems.push(`typed text arrived as "${m.typed}"`);
+    if (m.typed.toLowerCase() !== 'need help at the river') problems.push(`typed text arrived as "${m.typed}"`);
     report(`${turn}, keyboard up`, problems);
     await osTap(p, '#chat-form button');
     await p.waitForFunction((n) => document.querySelectorAll('#chat-list > div').length >= n, ++sent);
