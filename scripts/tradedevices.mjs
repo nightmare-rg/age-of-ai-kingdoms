@@ -56,22 +56,25 @@ async function check(name) {
   const { trader, riders, raiders, save } = stage();
   const saveDir = mkdtempSync(join(tmpdir(), 'trade-'));
   writeFileSync(join(saveDir, 't.json'), save);
-  const host = await startHost({ port: 0, log: () => {}, dist: new URL('../dist', import.meta.url).pathname, saveDir });
+  const said = []; // what the host reported, shown when something fails
+  const t0 = performance.now();
+  const host = await startHost({ port: 0, log: (m) => said.push(`${((performance.now() - t0) / 1000).toFixed(0)}s ${m}`), dist: new URL('../dist', import.meta.url).pathname, saveDir });
   const ctx = await (apple ? wk : cr).newContext({ ...opts, deviceScaleFactor: 1 });
   try {
     const p = await ctx.newPage();
     p.setDefaultTimeout(60000);
     const errors = [];
     p.on('pageerror', (e) => errors.push(e.message));
+    // No 3D drawing: without a graphics chip a frame can take so long that the host drops the player.
+    // Camera, picking and all controls still work.
+    await p.addInitScript(() => { for (const f of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced']) WebGL2RenderingContext.prototype[f] = () => {}; });
     await p.addInitScript(() => { localStorage.setItem('aoak-prefs', JSON.stringify({ quality: 'low', muted: true })); localStorage.setItem('aoak-net-name', 'Ann'); });
     await p.goto(`http://127.0.0.1:${host.port}`);
     await p.locator('#m-lan').tap();
     await p.waitForFunction(() => window.app.net?.lobby);
     await p.evaluate(() => window.app.net.send({ t: 'load', file: 't.json' }));
     await p.waitForFunction(() => window.app.game && window.app.renderer && window.app.running);
-    // software rendering is slow: draw only when a picture or the camera is needed
-    await p.evaluate(() => { const r = window.app.renderer, draw = r.render.bind(r); r.render = (a, b) => { if (window.drawing) draw(a, b); }; window.drawing = true; });
-    const draw = (on) => p.evaluate((v) => new Promise((r) => { window.drawing = true; requestAnimationFrame(() => requestAnimationFrame(() => { window.drawing = v; r(); })); }), on);
+    const frames = () => p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     const until = (f, arg) => p.waitForFunction(f, arg).then(() => true, () => false);
     const select = (ids) => p.evaluate((v) => { window.app.select(v); window.app.hud.dirty = true; window.app.frame(performance.now()); }, ids);
     const press = async (key) => {
@@ -84,7 +87,7 @@ async function check(name) {
     for (const turn of ['landscape', 'portrait']) {
       await p.setViewportSize(turn === 'portrait' ? { width: w, height: h } : { width: h, height: w });
       await select([trader]);
-      await draw(false);
+      await frames();
       const bad = await p.evaluate(badButtons);
       ok(!bad.length, `${turn}: all trade buttons can be tapped${bad.length ? `: ${bad.join(', ')}` : ''}`);
       if (SHOTS) await p.screenshot({ path: `${SHOTS}/trade-${name.replace(/\W+/g, '-')}-${turn}.png` });
@@ -93,7 +96,7 @@ async function check(name) {
     // riders selected, trader tapped in the world
     await p.evaluate((id) => { const a = window.app, u = a.game.units.get(id); a.renderer.zoom = 9; a.renderer.lookAt(u.x, u.y); }, trader);
     await select(riders);
-    await draw(false);
+    await frames();
     const at = await p.evaluate((id) => {
       const pts = [];
       for (let x = innerWidth / 2 - 90; x < innerWidth / 2 + 90; x += 6) for (let y = innerHeight / 2 - 90; y < innerHeight / 2 + 90; y += 6) if (window.app.renderer.pickEntity(x, y)?.id === id) pts.push([x, y]);
@@ -112,6 +115,7 @@ async function check(name) {
   } catch (e) {
     ok(false, `run: ${e.message.split('\n')[0]}`);
   }
+  if (lines.some((l) => l.startsWith('FAIL'))) lines.push(`      host: ${said.join(' | ')}`);
   console.log(lines.join('\n'));
   await ctx.close();
   await host.close();
