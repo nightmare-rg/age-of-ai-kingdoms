@@ -2,7 +2,7 @@ import type { BuildingKey, CivId, GatherKind, NodeKind, ProjKind, Res, UnitClass
 
 export type TaskKind =
   | 'move' | 'attack' | 'gather' | 'build' | 'repair' | 'garrison' | 'heal' | 'convert'
-  | 'patrol' | 'relic' | 'unload' | 'follow' | 'attackGround' | 'scout';
+  | 'patrol' | 'relic' | 'unload' | 'follow' | 'attackGround' | 'scout' | 'trade';
 
 export interface Task {
   k: TaskKind;
@@ -13,6 +13,15 @@ export interface Task {
   x2?: number;
   y2?: number;
   leg?: number; // patrol direction
+  /** trade: the ally, what to bring, what to fetch, round trips left (undefined = endless) */
+  to?: number;
+  give?: Res;
+  take?: Res;
+  n?: number;
+  /** trade: just go home and unload */
+  home?: boolean;
+  /** trade: times in a row the way was blocked */
+  tries?: number;
 }
 
 export type Anim = 'idle' | 'walk' | 'attack' | 'work' | 'dead';
@@ -70,7 +79,8 @@ export interface Unit {
   wt?: number;
   /** Flash timer for when hit. */
   flash?: number;
-  /** Sub-phase of the current task (0 = go/work, 1 = returning to drop-off). */
+  /** Sub-phase of the current task (0 = go/work, 1 = returning to drop-off).
+   *  Traders: 0 = to the own market, 1 = to the ally, 2 = back home. */
   sub: number;
   /** Previous tick position (render interpolation). */
   px: number;
@@ -189,6 +199,8 @@ export interface Player {
   defeated: boolean;
   stats: PlayerStats;
   resigned?: boolean;
+  /** Allied traders may not fetch resources here. */
+  noFetch?: boolean;
 }
 
 export interface Settings {
@@ -208,6 +220,8 @@ export interface Settings {
   evenIslands?: boolean;
   /** islands, lakes, coastal: towns start close to the coast. Set for new games, like evenIslands. */
   coastalStarts?: boolean;
+  /** network game: trade with allies and plunder are on (set by the host) */
+  multiplayer?: boolean;
 }
 
 export interface GameEvent {

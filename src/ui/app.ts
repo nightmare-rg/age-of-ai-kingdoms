@@ -1,6 +1,6 @@
 import {
-  AGE_NAMES, BUILDINGS, CIVS, TECH_BY_ID, buildingDef, unitDef,
-  type BuildingKey, type Cost, type UnitKey,
+  AGE_NAMES, BUILDINGS, CIVS, RES, TECH_BY_ID, TRADE, buildingDef, unitDef,
+  type BuildingKey, type Cost, type Res, type UnitKey,
 } from '../data/defs';
 import { Game, TICK, type Entity, type SaveData } from '../sim/game';
 import { buildingStats, canAfford, missing, techCost, unitStats } from '../sim/stats';
@@ -557,7 +557,7 @@ export class App {
       if (u.o !== g.human || u.dead !== undefined || u.inside) return false;
       if (idleOnly && (u.task || u.q.length)) return false;
       const d = unitDef(u.t);
-      return !d.cls.includes('villager') && u.t !== 'fishing_ship' && u.t !== 'trade_cog' && !d.cls.includes('animal');
+      return !d.cls.includes('villager') && u.t !== 'fishing_ship' && !d.cls.includes('trade') && !d.cls.includes('animal');
     }).map((u) => u.id);
     if (!ids.length) { this.hud.toast(idleOnly ? 'No idle soldiers.' : 'You have no army.', undefined, 1500); return; }
     if (idleOnly) this.hud.toast(`${ids.length} idle soldier${ids.length > 1 ? 's' : ''} selected`, undefined, 1500);
@@ -672,6 +672,45 @@ export class App {
 
   // ------------------------------------------------------------------ world interaction
 
+  // ------------------------------------------------------------------ traders
+
+  /** What the next trade order brings and fetches, and how many round trips (0 = until stopped). */
+  private trade: { give?: Res; take?: Res; trips: number } = { trips: 1 };
+
+  /** Order the selected traders to an ally with the current choice. */
+  private startTrade(to: number) {
+    const g = this.game!, { give, take, trips } = this.trade;
+    if (!give && !take) { this.hud.toast('First choose what to bring or to fetch.', 'bad', 2500); play('error'); return; }
+    const us = this.ownUnits().filter((u) => unitDef(u.t).cls.includes('trade'));
+    g.cmdTrade(g.human, us.map((u) => u.id), to, give, take, trips);
+    this.hud.toast(`Trading with ${g.players[to].name}${trips ? `: ${trips} trip${trips > 1 ? 's' : ''}` : ' until stopped'}`, 'gold', 2000);
+    this.hud.dirty = true;
+    play('move');
+  }
+
+  private tradeCommands(us: Unit[]): Cmd[] {
+    const g = this.game!, r = this.renderer!, me = g.human, sel = this.trade;
+    const ids = us.map((u) => u.id), out: Cmd[] = [];
+    const tag = (t: string, c: string) => `<span class="tag" style="color:${c}">${t}</span>`;
+    const pick = (f: () => void) => () => { f(); this.hud.dirty = true; play('click'); };
+    for (const q of g.tradePartners(me)) {
+      out.push({
+        key: 'tr-' + q.id, icon: `<img src="${r.icon(`b:market:${Math.max(2, q.age)}`, q.color)}">`, name: `To ${q.name}`, on: us.every((u) => u.task?.k === 'trade' && u.task.to === q.id && !u.task.home),
+        desc: `Trade: drive to ${q.name} with the choice below. You can also tap one of their buildings.`, act: () => this.startTrade(q.id),
+      });
+    }
+    const steps = [1, 3, 5, 10, 0], n = sel.trips;
+    out.push({
+      key: 'trips' + n, icon: ICON.reseed + tag(n ? `${n}×` : '∞', '#ffe07a'), name: n ? `Trips: ${n}` : 'No limit',
+      desc: `How often each trader drives there and back before it stops${n ? ` (up to ${n * TRADE.cap} each way)` : ''}. Tap to change. Applies to the next order.`, act: pick(() => { sel.trips = steps[(steps.indexOf(n) + 1) % steps.length]; }),
+    });
+    for (const res of RES) out.push({ key: 'give-' + res, icon: ICON[res] + tag('BRING', '#7be07a'), name: `Bring ${res}`, on: sel.give === res, desc: `Take up to ${TRADE.cap} ${res} per trip to the ally. The last ${TRADE.reserve} stay with you.`, act: pick(() => { sel.give = sel.give === res ? undefined : res; if (sel.take === res) sel.take = undefined; }) });
+    for (const res of RES) out.push({ key: 'take-' + res, icon: ICON[res] + tag('FETCH', '#8fd0ff'), name: `Fetch ${res}`, on: sel.take === res, desc: `Bring back up to ${TRADE.cap} ${res} per trip. The last ${TRADE.reserve} stay with the ally.`, act: pick(() => { sel.take = sel.take === res ? undefined : res; if (sel.give === res) sel.give = undefined; }) });
+    out.push({ key: 'stop', icon: ICON.stop, name: 'Stop', desc: 'Stop right here. The cargo stays on board.', act: () => { g.cmdStop(me, ids); play('click'); } });
+    out.push({ key: 'recall', icon: ICON.home, name: 'Return Home', desc: 'Stop trading, come home and unload the cargo.', act: () => { g.cmdTradeHome(me, ids); play('move'); } });
+    return out;
+  }
+
   /** Primary tap/click on the world. touch=true uses the mobile "smart tap" scheme. */
   private holdHintShown = false;
 
@@ -757,7 +796,7 @@ export class App {
       return;
     }
     const b = this.ownBuilding();
-    if (b && b.done && buildingDef(b.t).trains.length && ground) {
+    if (b && b.done && g.trainable(b).length && ground) {
       this.setRally(b, ground.x, ground.y, hit);
       return;
     }
@@ -778,6 +817,11 @@ export class App {
       return;
     }
     const ids = units.map((u) => u.id);
+    if (hit?.k === 'b' && units.every((u) => unitDef(u.t).cls.includes('trade')) && g.tradePartners(g.human).some((q) => q.id === hit!.o)) {
+      this.startTrade(hit.o);
+      r.flash(hit.id);
+      return;
+    }
     if (hit && !(hit.k === 'u' && hit.o === g.human && !unitDef(hit.t).cargo && hit.t !== 'sheep' && !(unitDef(hit.t).cls.includes('animal')))) {
       const did = g.cmdTarget(g.human, ids, hit.id, queue);
       if (did) {
@@ -906,6 +950,11 @@ export class App {
         });
       }
       const mil = others.filter((u) => !unitDef(u.t).cls.includes('animal'));
+      if (units.every((u) => unitDef(u.t).cls.includes('trade'))) {
+        out.push(...this.tradeCommands(units));
+        out.push({ key: 'del', icon: ICON.del, name: 'Delete', desc: 'Delete the selected traders. Their cargo is lost.', act: () => { g.cmdDelete(me, units.map((u) => u.id)); this.deselect(); } });
+        return out;
+      }
       const canFight = units.some((u) => unitStats(p, u.t).atk > 0 && u.t !== 'villager');
       if (canFight) {
         out.push({ key: 'am', icon: ICON.attackmove, name: 'Attack Move', desc: 'Move and fight anything along the way.', act: () => this.setMode({ k: 'target', action: 'attackmove', label: 'Tap where to attack-move' }) });
@@ -975,6 +1024,10 @@ export class App {
           },
         });
       }
+      if (b.t === 'market' && g.canTrade(me)) {
+        const on = !p.noFetch;
+        out.push({ key: 'fetch', icon: ICON.handcart, name: on ? 'Allies may fetch: ON' : 'Allies may fetch: OFF', on, desc: `Allied traders may fetch resources from you. They always leave you ${TRADE.reserve} of each.`, act: () => { g.cmdAllowFetch(me, !on); play('click'); } });
+      }
       // queue in progress for this building's research (show as on)
       if (b.t === 'market') {
         for (const res of ['food', 'wood', 'stone'] as const) {
@@ -982,7 +1035,7 @@ export class App {
           out.push({ key: 'sell-' + res, icon: `${ICON[res]}<span class="tag" style="color:#ff8a7a">SELL</span>`, name: `Sell 100 ${res} for ${g.marketPrice(me, 'sell', res)} gold`, act: () => { if (!g.cmdMarket(me, 'sell', res)) this.notEnough({ [res]: 100 }); else play('click'); } });
         }
       }
-      if (buildingDef(b.t).trains.length || b.t === 'town_center') {
+      if (g.trainable(b).length || b.t === 'town_center') {
         out.push({ key: 'rally', icon: ICON.rally, name: 'Set Gather Point', desc: 'Tap a spot (or a resource) where new units go.', act: () => this.setMode({ k: 'target', action: 'rally', label: 'Tap the gather point' }) });
       }
       if (b.gar.length || (buildingDef(b.t).wall && g.wallLineOf(b).some((w) => w.gar.length))) out.push({ key: 'ungar', icon: ICON.ungarrison, name: 'Ungarrison All', act: () => { g.cmdUngarrison(me, b.id); play('click'); } });

@@ -333,7 +333,7 @@ export class Hud {
         const caption = document.createElement('span');
         caption.className = 'cmd-caption';
         caption.setAttribute('aria-hidden', 'true');
-        caption.textContent = ({ eco: 'Build', mil: 'Military', rally: 'Rally', bell: 'Town bell', clear: 'All clear', ungar: 'Exit', am: 'Attack', ag: 'Bombard', reseed: 'Reseed', scout: 'Auto scout', crew: 'Repair crew', autovil: 'Auto vills' } as Record<string, string>)[c.key] ?? shortName(c.name);
+        caption.textContent = ({ eco: 'Build', mil: 'Military', rally: 'Rally', bell: 'Town bell', clear: 'All clear', ungar: 'Exit', am: 'Attack', ag: 'Bombard', reseed: 'Reseed', scout: 'Auto scout', crew: 'Repair crew', autovil: 'Auto vills', fetch: 'Ally fetch' } as Record<string, string>)[c.key] ?? shortName(c.name);
         slot.append(el, caption);
         box.appendChild(slot);
         return el;
@@ -667,6 +667,13 @@ export class Hud {
       case 'unload': return 'Unloading';
       case 'follow': return `Following ${name(tgt)}`;
       case 'attackGround': return 'Bombarding';
+      case 'trade': {
+        if (t.home) return 'Returning home' + carry;
+        const trips = t.n ? ` · ${t.n} trip${t.n > 1 ? 's' : ''} left` : '';
+        const ally = g.players[t.to!].name;
+        if (u.anim !== 'walk') return `Waiting for goods${trips}`;
+        return (u.sub === 0 ? 'Going to load' : u.sub === 1 ? `Trading with ${ally}` : `Returning from ${ally}`) + carry + trips;
+      }
     }
     return '';
   }

@@ -17,6 +17,7 @@ export type UnitKey =
   | 'fishing_ship'
   | 'transport_ship'
   | 'trade_cog'
+  | 'trade_cart'
   | 'militia'
   | 'man_at_arms'
   | 'long_swordsman'
@@ -150,7 +151,9 @@ export const UNITS: Record<UnitKey, UnitDef> = {
   villager: U({ name: 'Villager', desc: 'Gathers resources, builds and repairs.', cls: ['villager'], hp: 25, speed: 0.8, atk: 3, armor: [0, 0], cost: { food: 50 }, time: 25, at: 'town_center', age: 1, radius: 0.2 }),
   fishing_ship: U({ name: 'Fishing Ship', desc: 'Catches fish and returns it to a Dock.', cls: ['ship'], hp: 60, speed: 1.26, atk: 0, armor: [0, 4], cost: { wood: 75 }, time: 40, at: 'dock', age: 1, naval: true, radius: 0.5, los: 5 }),
   transport_ship: U({ name: 'Transport Ship', desc: 'Carries up to 5 land units across water.', cls: ['ship'], hp: 100, speed: 1.45, atk: 0, armor: [4, 8], cost: { wood: 125 }, time: 46, at: 'dock', age: 1, naval: true, radius: 0.6, cargo: 5, los: 5 }),
-  trade_cog: U({ name: 'Trade Cog', desc: 'Not available in single player.', cls: ['ship', 'trade'], hp: 80, speed: 1.3, atk: 0, armor: [0, 6], cost: { wood: 100, gold: 50 }, time: 36, at: null, age: 2, naval: true, radius: 0.5 }),
+  trade_cog: U({ name: 'Trade Cog', desc: 'Carries up to 200 resources between your Dock and an ally\'s Dock. Enemies who sink it get the cargo.', cls: ['ship', 'trade'], hp: 100, speed: 1.3, atk: 0, armor: [0, 6], cost: { wood: 100, gold: 50 }, time: 36, at: 'dock', age: 2, naval: true, radius: 0.5 }),
+
+  trade_cart: U({ name: 'Trader', desc: 'Travelling merchant. Carries up to 200 resources between you and an ally. Enemies who catch it get the cargo.', cls: ['trade'], hp: 100, speed: 1.1, atk: 0, armor: [0, 1], cost: { wood: 100, gold: 50 }, time: 36, at: 'market', age: 2, radius: 0.36, los: 5 }),
 
   // ---- Infantry ----
   militia: U({ name: 'Militia', desc: 'Basic swordsman.', cls: ['infantry'], hp: 40, speed: 0.9, atk: 4, armor: [0, 1], cost: { food: 60, gold: 20 }, time: 21, at: 'barracks', age: 1, line: 'sword' }),
@@ -247,6 +250,18 @@ export const LINES: Record<string, UnitKey[]> = {
   mangonel: ['mangonel', 'onager'],
   scorpion: ['scorpion', 'heavy_scorpion'],
   galley: ['galley', 'war_galley', 'galleon'],
+};
+
+/** Trade between allies and plunder (multiplayer only). */
+export const TRADE = {
+  /** resources per trip */
+  cap: 200,
+  /** a trader never takes the last of a resource, neither from its owner nor from the ally */
+  reserve: 100,
+  /** not worth a trip below this */
+  min: 20,
+  /** part of the stock that goes to whoever destroys an enemy Town Center */
+  tcLoot: 0.25,
 };
 
 // ---------------------------------------------------------------------------
@@ -488,6 +503,7 @@ export const TECHS: TechDef[] = [
   { id: 'gunnery', name: 'Gunnery', desc: 'Gunpowder units fire 20% faster.', at: 'university', age: 5, cost: { wood: 400, gold: 350 }, time: 90, req: ['chemistry'], icon: 'target', mods: [{ stat: 'reload', mul: 0.8, c: ['gunpowder'] }] },
   { id: 'reformation', name: 'Reformation', desc: 'Monks recover 40% faster and heal 50% faster.', at: 'monastery', age: 5, cost: { gold: 400 }, time: 70, icon: 'monk', mods: [{ stat: 'monkRest', mul: 0.6 }, { stat: 'heal', mul: 1.5, u: ['monk'] }] },
   { id: 'limbers', name: 'Limbers', desc: 'Siege weapons move 25% faster.', at: 'siege_workshop', age: 5, cost: { food: 400, wood: 300 }, time: 70, icon: 'siege', mods: [{ stat: 'speed', mul: 1.25, c: ['siege'] }] },
+  { id: 'merchants', name: 'Travelling Merchants', desc: 'Unlocks the Trader at the Market and the Trade Cog at the Dock, which exchange resources with your allies.', at: 'market', age: 2, cost: { food: 150, gold: 100 }, time: 40, icon: 'handcart' },
   { id: 'banking', name: 'Banking', desc: 'Trade fees halved, banks produce 50% more gold.', at: 'market', age: 5, cost: { food: 300, gold: 300 }, time: 70, icon: 'gold', mods: [{ stat: 'tradeFee', mul: 0.5 }, { stat: 'bankGold', mul: 1.5 }] },
   { id: 'bastions', name: 'Bastions', desc: 'Castles & towers +25% HP, +2 attack.', at: 'castle', age: 5, cost: { wood: 400, stone: 500 }, time: 90, icon: 'castle', mods: [{ stat: 'bhp', mul: 1.25, b: ['castle', 'watch_tower'] }, { stat: 'batk', add: 2, b: ['castle', 'watch_tower'] }] },
   { id: 'chivalry', name: 'Chivalry', desc: 'Stables work 40% faster.', at: 'castle', age: 3, cost: { food: 400, wood: 400 }, time: 40, civ: 'franks', icon: 'unique', mods: [{ stat: 'time', mul: 0.6, c: ['cavalry'] }] },

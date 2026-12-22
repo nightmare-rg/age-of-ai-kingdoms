@@ -2,7 +2,7 @@
 
 import {
   AGE_NAMES,
-  BUILDINGS, CIVS, CIV_LIST, GATHER_RATE, GATHER_RES, LINES, NODE_DEFS, PLAYER_COLORS, RELIC_GOLD_PER_S, BANK_GOLD_PER_S, TECH_BY_ID, TRAIN_QUEUE_MAX, FISH_SHIP_CARRY, WALL_TOP,
+  BUILDINGS, CIVS, CIV_LIST, GATHER_RATE, GATHER_RES, LINES, NODE_DEFS, PLAYER_COLORS, RELIC_GOLD_PER_S, BANK_GOLD_PER_S, RES, TECH_BY_ID, TRADE, TRAIN_QUEUE_MAX, FISH_SHIP_CARRY, WALL_TOP,
   buildingDef, unitDef,
   type BuildingKey, type CivId, type Cost, type GatherKind, type NodeKind, type Res, type UnitClass, type UnitKey,
 } from '../data/defs';
@@ -926,6 +926,7 @@ export class Game {
         case 'unload': this.taskUnload(u, dt, speed); break;
         case 'follow': this.taskFollow(u, dt, speed); break;
         case 'scout': this.taskScout(u, dt, speed); break;
+        case 'trade': this.taskTrade(u, dt, speed); break;
       }
     } else {
       u.idleT += dt;
@@ -940,7 +941,7 @@ export class Game {
         if (moved < 0.08) { u.stuck++; u.path = null; }
         else u.stuck = Math.max(0, u.stuck - 1);
         u.lx = u.x; u.ly = u.y;
-        if (u.stuck > 6) { u.stuck = 0; if (u.task?.k === 'scout') { u.task.x = undefined; u.path = null; } else this.endTask(u); }
+        if (u.stuck > 6) { u.stuck = 0; if (u.task?.k === 'scout') { u.task.x = undefined; u.path = null; } else if (u.task?.k === 'trade') u.path = null; else this.endTask(u); }
       }
     }
   }
@@ -1447,6 +1448,7 @@ export class Game {
       this.players[u.o].stats.losses++;
       if (by > 0 && by !== u.o) this.players[by].stats.kills++;
     }
+    if (d.cls.includes('trade')) this.plunderTrader(u, by);
     if (u.relic) {
       const r = this.relics.get(u.relic);
       if (r) { r.carrier = undefined; r.x = u.x; r.y = u.y; }
@@ -1473,6 +1475,7 @@ export class Game {
       this.players[b.o].stats.bLost++;
       if (by > 0 && by !== b.o) this.players[by].stats.razed++;
     }
+    if (b.t === 'town_center' && b.done) this.plunderTown(b, by);
     // eject garrison
     for (const id of b.gar) {
       const u = this.units.get(id);
@@ -2145,6 +2148,7 @@ export class Game {
     u.conv -= dt;
     if (u.conv <= 0) {
       const from = tgt.o;
+      if (d.cls.includes('trade')) this.plunderTrader(tgt, u.o);
       tgt.o = u.o;
       tgt.task = null; tgt.q = []; tgt.path = null;
       const ns = unitStats(this.players[u.o], tgt.t);
@@ -2396,6 +2400,7 @@ export class Game {
     const out: UnitKey[] = [];
     const list = [...d.trains];
     if (b.t === 'castle') list.unshift(CIVS[p.civ].unique);
+    if ((b.t === 'market' || b.t === 'dock') && p.techs.includes('merchants') && this.canTrade(b.o)) list.push(b.t === 'market' ? 'trade_cart' : 'trade_cog');
     for (const base of list) {
       const ud = unitDef(base);
       let t = base;
@@ -2435,6 +2440,7 @@ export class Game {
       if (t.civ && t.civ !== p.civ) continue;
       if (t.isAge) { if (t.isAge !== p.age + 1) continue; }
       if (this.researchedOrQueued(p, t.id)) continue;
+      if (t.id === 'merchants' && !this.canTrade(b.o)) continue;
       if (t.req && !t.req.every((r) => p.techs.includes(r) || this.researchedOrQueued(p, r))) continue;
       if (t.upgrade && t.upgrade[0] && t.req === undefined) {
         // only show upgrade if previous member is available (base line)
@@ -2448,6 +2454,7 @@ export class Game {
     const p = this.players[o];
     const t = TECH_BY_ID[id];
     if (t.age > p.age) return `Requires ${AGE_NAMES[t.age]}`;
+    if (id === 'merchants' && !this.canTrade(o)) return 'Requires an ally';
     if (t.req && !t.req.every((r) => p.techs.includes(r))) return `Requires ${t.req.map((r) => TECH_BY_ID[r].name).join(', ')}`;
     if (t.isAge) {
       const need = 2;
@@ -2984,6 +2991,137 @@ export class Game {
     const fee = 0.3 * eco(this.players[o], 'tradeFee');
     const price = this.market[r];
     return action === 'buy' ? Math.round(price * (1 + fee)) : Math.round(price * (1 - fee));
+  }
+
+  // ------------------------------------------------------------------ trade between allies, plunder
+
+  /** Trade needs a network game and a team mate who is still alive. */
+  canTrade(o: number): boolean {
+    return this.tradePartners(o).length > 0;
+  }
+
+  tradePartners(o: number): Player[] {
+    if (!this.settings.multiplayer) return [];
+    return this.players.filter((q) => q.id && q.id !== o && !q.defeated && this.allied(o, q.id));
+  }
+
+  /** Send traders to an ally: bring `give`, fetch `take`, `trips` round trips (0 = until stopped). */
+  cmdTrade(o: number, ids: number[], to: number, give: Res | undefined, take: Res | undefined, trips = 1): boolean {
+    if ((!give && !take) || !this.tradePartners(o).some((q) => q.id === to)) return false;
+    const us = this.ownUnits(o, ids).filter((u) => unitDef(u.t).cls.includes('trade'));
+    for (const u of us) {
+      this.assign(u, { k: 'trade', to, give, take, n: trips || undefined }, false);
+      if (u.ca > 0 && u.ct === give) u.sub = 1; // already loaded: straight to the ally
+    }
+    return us.length > 0;
+  }
+
+  /** Call traders back: they come home and unload what they carry. */
+  cmdTradeHome(o: number, ids: number[]) {
+    for (const u of this.ownUnits(o, ids)) if (unitDef(u.t).cls.includes('trade')) this.assign(u, { k: 'trade', home: true }, false);
+  }
+
+  /** May allied traders fetch resources from this player? */
+  cmdAllowFetch(o: number, on: boolean) {
+    this.players[o].noFetch = on ? undefined : true;
+  }
+
+  /** Where a trader loads and unloads at player o: the nearest Market (else Town Center), ships at a Dock. */
+  private tradeStop(u: Unit, o: number): Building | null {
+    const naval = !!unitDef(u.t).naval;
+    let best: Building | null = null, bd = Infinity;
+    for (const b of this.buildings.values()) {
+      if (b.o !== o || !b.done || (naval ? b.t !== 'dock' : b.t !== 'market' && b.t !== 'town_center')) continue;
+      const d = this.distTo(u.x, u.y, b) + (b.t === 'town_center' ? 1e5 : 0);
+      if (d >= bd || !this.sameRegion(u.x, u.y, this.stopGoal(u, b), naval)) continue;
+      bd = d; best = b;
+    }
+    return best;
+  }
+
+  private stopGoal(u: Unit, b: Building): Goal {
+    const s = this.bsize(b);
+    return { x0: b.x, y0: b.y, x1: b.x + s, y1: b.y + s, range: 0.6 + unitDef(u.t).radius };
+  }
+
+  private taskTrade(u: Unit, dt: number, speed: number) {
+    const t = u.task!, me = this.players[u.o];
+    const say = (text: string) => this.events.push({ k: 'msg', o: u.o, to: u.o, text });
+    const quit = (text: string) => { this.endTask(u); say(text); };
+    const leave = (sub: number) => { u.sub = sub; t.id = undefined; t.tries = undefined; u.path = null; };
+    // no way on to the ally: bring the cargo back home; no way home: stop where it stands
+    const giveUp = (text: string) => { if (u.sub !== 1) { quit(text); return; } say(text); t.home = true; leave(2); };
+    const ally = this.players[t.to ?? 0];
+    if (!t.home && ally.defeated) { say(`${ally.name} is out of the game: your trader comes home.`); t.home = true; leave(2); }
+    const host = u.sub === 1 ? ally : me;
+    let b = t.id ? this.buildings.get(t.id) : undefined;
+    if (!b || !b.done || b.o !== host.id) {
+      b = this.tradeStop(u, host.id) ?? undefined;
+      const stop = unitDef(u.t).naval ? 'Dock' : 'Market or Town Center';
+      if (!b) { giveUp(host === me ? `Your trader finds no ${stop} to unload at.` : `Your trader cannot reach a ${stop} of ${host.name}.`); return; }
+      t.id = b.id;
+    }
+    const r = this.goTo(u, this.stopGoal(u, b), dt, speed);
+    if (r === 'blocked') {
+      u.stuck = 0; u.path = null;
+      t.tries = (t.tries ?? 0) + 1;
+      if (t.tries > 5) giveUp(`The way of your trader to ${host === me ? 'your market' : host.name} is blocked.`);
+      return;
+    }
+    if (r !== 'arrived') return;
+    u.anim = 'idle';
+    t.tries = undefined;
+    // unload
+    if (u.ca > 0 && u.ct) { host.res[u.ct] += u.ca; u.ca = 0; u.ct = undefined; }
+    if (t.home) { this.endTask(u); return; }
+    if (u.sub === 2) {
+      u.sub = 0;
+      if (t.n && --t.n === 0) { quit('Your trader is back from its last trip.'); return; }
+    }
+    if (u.sub === 0) {
+      // nothing to bring and nothing to fetch: wait here until there is
+      if (this.loadTrader(u, me, t.give) || t.take) leave(1);
+    } else if (t.take && ally.noFetch) {
+      say(`${ally.name} does not let allies fetch resources.`);
+      t.take = undefined;
+      if (!t.give) t.home = true;
+      leave(2);
+    } else if (this.loadTrader(u, ally, t.take) || t.give) leave(2);
+  }
+
+  private loadTrader(u: Unit, from: Player, r: Res | undefined): boolean {
+    if (!r) return false;
+    const n = Math.min(TRADE.cap, Math.floor(from.res[r] - TRADE.reserve));
+    if (n < TRADE.min) return false;
+    from.res[r] -= n;
+    u.ct = r; u.ca = n;
+    return true;
+  }
+
+  /** A trader was destroyed or converted by an enemy: the cargo is theirs. */
+  private plunderTrader(u: Unit, by: number) {
+    if (u.ca > 0 && u.ct && this.enemy(by, u.o)) {
+      const n = Math.floor(u.ca);
+      this.players[by].res[u.ct] += n;
+      this.events.push({ k: 'msg', o: by, to: by, text: `Trader of ${this.players[u.o].name} raided: +${n} ${u.ct}` });
+      this.events.push({ k: 'msg', o: u.o, to: u.o, text: `${this.players[by].name} raided your trader: ${n} ${u.ct} lost` });
+    }
+    u.ca = 0; u.ct = undefined;
+  }
+
+  /** Whoever destroys an enemy Town Center gets part of the owner's stock. */
+  private plunderTown(b: Building, by: number) {
+    if (!this.settings.multiplayer || !this.enemy(by, b.o)) return;
+    const from = this.players[b.o], to = this.players[by], got: string[] = [];
+    for (const r of RES) {
+      const n = Math.floor(from.res[r] * TRADE.tcLoot);
+      if (n <= 0) continue;
+      from.res[r] -= n; to.res[r] += n;
+      got.push(`${n} ${r}`);
+    }
+    if (!got.length) return;
+    this.events.push({ k: 'msg', o: by, to: by, text: `Town Center plundered: +${got.join(', +')}` });
+    this.events.push({ k: 'msg', o: b.o, to: b.o, text: `${to.name} plundered your Town Center: ${got.join(', ')} lost` });
   }
 
   // ------------------------------------------------------------------ cheats (the classics)
