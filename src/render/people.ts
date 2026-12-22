@@ -686,6 +686,7 @@ function cavalry(mb: MB, t: string, piv: Float32Array): number {
   if (t === 'camel_rider') return camel({ style: STYLE.ONEHAND, shirt: T, shirtTeam: true, pants: C.linen, head: 'turban', right: sword(0.3), beard: C.black });
   if (t === 'heavy_camel_rider') return camel({ style: STYLE.ONEHAND, shirt: T, shirtTeam: true, pants: C.linen, head: 'turban', chest: C.mail, right: sword(0.32), shield: { col: T, team: true, shape: 'round' } });
   if (t === 'mameluke') return camel({ style: STYLE.THROW, shirt: T, shirtTeam: true, pants: C.linen, head: 'turban', chest: C.gold, right: katana, cape: true, beard: C.black });
+  if (t === 'trade_cart') return tradeCart(mb, piv);
   if (t === 'war_elephant') {
     const col = C.ele;
     const q: QuadSpec = {
@@ -716,6 +717,64 @@ function cavalry(mb: MB, t: string, piv: Float32Array): number {
     rider(mb, { style: STYLE.SPEAR, shirt: T, shirtTeam: true, pants: C.linen, head: 'turban', right: spear(0.7), beard: C.black }, piv, 1.24);
     return STYLE.SPEAR;
   }
+  return STYLE.NONE;
+}
+
+/** Travelling merchant: a horse pulls a covered wagon, the merchant sits in front. The load (by TAG) lies behind him. */
+function tradeCart(mb: MB, piv: Float32Array): number {
+  const hx = 0.5;
+  const q = horseSpec(C.horse);
+  q.body = (m) => {
+    m.box(0.07, 0.2, 0.27, C.leather, 0.17, 0.48, 0); // collar
+    m.box(0.16, 0.02, 0.26, C.team, -0.04, 0.585, 0, { team: true });
+  };
+  mb.push(hx, 0, 0);
+  quad(mb, q, piv);
+  mb.pop();
+  for (let b: number = BN.Q_BODY; b <= BN.Q_TAIL; b++) piv[b * 3] += hx;
+  // the merchant on the driver's bench
+  human(mb, { style: STYLE.NONE, shirt: '#7a4a6a', pants: C.brown, sleeve: T, sleeveTeam: true, head: 'hood', belt: C.gold, beard: C.hair }, piv, -0.08, 0.2);
+  // wagon
+  mb.bone = BN.ROOT;
+  for (const x of [-0.78, -0.2]) for (const s of [-1, 1]) {
+    const r = x < -0.5 ? 0.19 : 0.15, z = 0.29 * s;
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      mb.box(r * 0.56, 0.03, 0.035, C.dwood, x + Math.cos(a) * r * 0.92, r + Math.sin(a) * r * 0.92, z, { rz: a + Math.PI / 2, surface: 'wood' });
+    }
+    for (let i = 0; i < 4; i++) mb.box(r * 1.8, 0.018, 0.018, C.wood, x, r, z, { rz: (i * Math.PI) / 4, surface: 'wood' });
+    mb.cyl(0.035, 0.035, 0.06, 8, C.dmetal, x, r, z, { rx: Math.PI / 2, surface: 'metal' });
+  }
+  for (const x of [-0.78, -0.2]) mb.box(0.04, 0.04, 0.56, C.dwood, x, x < -0.5 ? 0.19 : 0.15, 0, { surface: 'wood' });
+  mb.box(1.0, 0.05, 0.46, C.wood, -0.5, 0.29, 0, { surface: 'wood' });
+  for (const s of [-1, 1]) {
+    mb.box(1.0, 0.13, 0.025, C.cloth, -0.5, 0.38, 0.23 * s, { surface: 'wood' });
+    mb.box(1.02, 0.025, 0.035, C.dwood, -0.5, 0.45, 0.232 * s, { surface: 'wood' });
+    mb.box(0.75, 0.025, 0.025, C.dwood, 0.26, 0.36, 0.16 * s, { rz: 0.1, surface: 'wood' }); // shafts
+  }
+  mb.box(0.025, 0.13, 0.46, C.cloth, -1.0, 0.38, 0, { surface: 'wood' });
+  mb.box(0.12, 0.04, 0.42, C.dwood, -0.1, 0.5, 0, { surface: 'wood' }); // bench
+  mb.box(0.03, 0.2, 0.4, C.dwood, -0.02, 0.4, 0, { surface: 'wood' });
+  // canvas cover over the rear half, with a band in the owner's colour
+  const n = 9;
+  for (let i = 0; i < n; i++) {
+    const a = ((i + 0.5) / n) * Math.PI, y = 0.45 + Math.sin(a) * 0.36, z = Math.cos(a) * 0.24;
+    const rx = -Math.atan2(Math.cos(a) * 0.36, -Math.sin(a) * 0.24), w = 0.115;
+    mb.box(0.5, 0.018, w, C.linen, -0.74, y, z, { rx, surface: 'cloth' });
+    mb.box(0.14, 0.022, w + 0.006, C.team, -0.74, y + 0.003, z * 1.02, { rx, team: true });
+  }
+  // the load, only shown while carrying it
+  mb.tag = TAG.C_WOOD;
+  for (const [y, z] of [[0.38, -0.12], [0.38, 0], [0.38, 0.12], [0.48, -0.06], [0.48, 0.06]]) mb.cyl(0.055, 0.055, 0.3, 8, C.wood, -0.33, y, z, { rz: Math.PI / 2, surface: 'wood' });
+  mb.tag = TAG.C_GOLD;
+  mb.box(0.24, 0.14, 0.3, C.dwood, -0.33, 0.39, 0, { surface: 'wood' });
+  for (let i = 0; i < 7; i++) mb.ball(0.055, C.gold, -0.4 + (i % 3) * 0.07, 0.48, -0.1 + i * 0.033, { surface: 'gold' });
+  mb.tag = TAG.C_STONE;
+  for (let i = 0; i < 6; i++) mb.box(0.13, 0.1, 0.13, i % 2 ? '#aaa59b' : '#827c72', -0.4 + (i % 2) * 0.14, i < 4 ? 0.37 : 0.47, -0.11 + (i % 3) * 0.11, { ry: i * 0.5, surface: 'stone' });
+  mb.tag = TAG.C_FOOD;
+  for (const [x, y, z] of [[-0.4, 0.39, -0.1], [-0.4, 0.39, 0.1], [-0.27, 0.39, 0], [-0.34, 0.5, 0]]) mb.ball(0.095, '#c9b384', x, y, z, { surface: 'cloth' }, 0.9);
+  mb.tag = 0;
+  mb.bone = 0;
   return STYLE.NONE;
 }
 
@@ -806,9 +865,9 @@ export const RIGGED = new Set([
   'villager', 'monk', 'militia', 'man_at_arms', 'long_swordsman', 'two_handed_swordsman', 'champion', 'spearman', 'pikeman', 'halberdier',
   'archer', 'crossbowman', 'arbalester', 'skirmisher', 'elite_skirmisher', 'hand_cannoneer', 'musketeer', 'longbowman', 'throwing_axeman', 'teutonic_knight',
   'samurai', 'berserk', 'chu_ko_nu', 'scout_cavalry', 'light_cavalry', 'hussar', 'knight', 'cavalier', 'paladin', 'cuirassier', 'cataphract', 'cavalry_archer',
-  'heavy_cavalry_archer', 'mangudai', 'camel_rider', 'heavy_camel_rider', 'mameluke', 'war_elephant', 'sheep', 'deer', 'boar', 'wolf',
+  'heavy_cavalry_archer', 'mangudai', 'camel_rider', 'heavy_camel_rider', 'mameluke', 'war_elephant', 'trade_cart', 'sheep', 'deer', 'boar', 'wolf',
 ]);
-export const MOUNTED = new Set(['scout_cavalry', 'light_cavalry', 'hussar', 'knight', 'cavalier', 'paladin', 'cuirassier', 'cataphract', 'cavalry_archer', 'heavy_cavalry_archer', 'mangudai', 'camel_rider', 'heavy_camel_rider', 'mameluke', 'war_elephant']);
+export const MOUNTED = new Set(['scout_cavalry', 'light_cavalry', 'hussar', 'knight', 'cavalier', 'paladin', 'cuirassier', 'cataphract', 'cavalry_archer', 'heavy_cavalry_archer', 'mangudai', 'camel_rider', 'heavy_camel_rider', 'mameluke', 'war_elephant', 'trade_cart']);
 export const QUADS = new Set(['sheep', 'deer', 'boar', 'wolf']);
 
 /** Build a rigged unit model. Returns the rig description. */

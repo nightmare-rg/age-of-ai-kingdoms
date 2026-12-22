@@ -582,7 +582,7 @@ export class Renderer {
     const moved = Math.hypot(x - w.x, y - w.y);
     w.x = x; w.y = y;
     const speed = u.o > 0 ? unitStats(g.players[u.o], u.t).speed : d.speed;
-    const gallop = (mounted || quad) && speed > 1.15 && u.t !== 'war_elephant';
+    const gallop = (mounted || quad) && speed > 1.15 && u.t !== 'war_elephant' && u.t !== 'trade_cart';
     const stride = quad ? (u.t === 'sheep' ? 0.32 : gallop ? 0.9 : 0.5) : mounted ? (u.t === 'war_elephant' ? 1.2 : gallop ? 1.5 : 0.8) : 0.62;
     if (moved < 1) w.ph += moved / stride;
     // villager tool & load
@@ -592,6 +592,7 @@ export class Renderer {
         : job === 'hunt' || job === 'sheep' ? (u.anim === 'attack' ? TAG.SPEAR : TAG.KNIFE) : job === 'fish' ? TAG.ROD : job === 'forage' ? TAG.BASKET : 0;
       if (u.ca > 0.5 && u.ct) s1 = u.ct === 'wood' ? TAG.C_WOOD : u.ct === 'gold' ? TAG.C_GOLD : u.ct === 'stone' ? TAG.C_STONE : TAG.C_FOOD;
     }
+    if (u.t === 'trade_cart' && u.ca > 0.5 && u.ct) s1 = u.ct === 'wood' ? TAG.C_WOOD : u.ct === 'gold' ? TAG.C_GOLD : u.ct === 'stone' ? TAG.C_STONE : TAG.C_FOOD;
     if (u.t === 'monk' && u.relic) s1 = TAG.RELIC;
     if (u.dead !== undefined) {
       clip = quad ? QCLIP.DEAD : CLIP.DEAD;
@@ -602,7 +603,7 @@ export class Renderer {
     } else if (u.anim === 'walk') {
       if (quad) { clip = gallop ? QCLIP.GALLOP : QCLIP.WALK; t = w.ph; }
       else {
-        clip = s1 && s1 !== TAG.RELIC ? CLIP.CARRY : mounted ? CLIP.IDLE : CLIP.WALK;
+        clip = mounted ? CLIP.IDLE : s1 && s1 !== TAG.RELIC ? CLIP.CARRY : CLIP.WALK;
         t = mounted ? this.time * 0.3 + idPh : w.ph;
         mclip = gallop ? QCLIP.GALLOP : QCLIP.WALK;
         mt = w.ph;

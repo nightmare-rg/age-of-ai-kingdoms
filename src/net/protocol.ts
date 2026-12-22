@@ -5,7 +5,7 @@ import type { Game, SaveData } from '../sim/game';
 import type { BuildingKey, CivId } from '../data/defs';
 import type { Building, GameEvent, Player, Projectile, ResNode, Settings } from '../sim/types';
 
-export const NET_VERSION = 6;
+export const NET_VERSION = 7;
 
 // ------------------------------------------------------------------ lobby
 
@@ -62,6 +62,7 @@ export const NET_COMMANDS = [
   'cmdMove', 'cmdTarget', 'cmdAttack', 'cmdAttackGround', 'cmdAutoVillagers', 'cmdStop', 'cmdStance', 'cmdDelete',
   'cmdGarrison', 'cmdUngarrison', 'cmdUnload', 'cmdTownBell', 'cmdBuild', 'cmdBuildWall', 'cmdTrain', 'cmdResearch',
   'cmdCancel', 'cmdRally', 'cmdMarket', 'cmdScout', 'cmdRepairCrew', 'cmdReseed',
+  'cmdTrade', 'cmdTradeHome', 'cmdAllowFetch',
 ] as const;
 export type NetCommand = (typeof NET_COMMANDS)[number];
 

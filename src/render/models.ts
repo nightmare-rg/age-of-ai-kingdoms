@@ -237,6 +237,13 @@ function ship(mb: MB, t: string, pose: string) {
       sail(0.0, 0.8, 0.55);
       for (let i = 0; i < 3; i++) mb.box(0.12, 0.1, 0.12, C.plank, -0.3 + i * 0.25, 0.3, 0.12 * (i % 2 ? 1 : -1));
       break;
+    case 'trade_cog':
+      // one broad sail, deck full of barrels, crates and sacks
+      sail(0.08, 0.9, 0.7);
+      for (const [x, z] of [[0.32, 0.1], [0.32, -0.1], [-0.12, 0.13]]) mb.cylB(0.06, 0.06, 0.14, 8, C.wood, x, 0.27, z);
+      mb.boxB(0.15, 0.13, 0.15, C.plank, -0.13, 0.27, -0.1);
+      mb.ball(0.07, '#c9b384', 0.18, 0.31, 0, {}, 0.8);
+      break;
     case 'galley': case 'war_galley': case 'fire_galley':
       sail(0.05, 0.85, 0.6);
       for (let i = 0; i < 5; i++) for (const s of [-1, 1]) mb.box(0.03, 0.03, 0.32, C.wood, -0.35 + i * 0.17, 0.16, (W / 2 + 0.12) * s, { rx: 0.4 * s, ry: pose === 'walk1' ? 0.3 : pose === 'walk2' ? -0.3 : 0 });
