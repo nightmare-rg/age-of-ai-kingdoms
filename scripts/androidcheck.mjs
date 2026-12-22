@@ -32,7 +32,12 @@ try {
   const p = ctx.pages()[0] ?? await ctx.newPage();
   const errors = [];
   p.on('pageerror', (e) => errors.push(e.message));
-  await p.addInitScript(() => localStorage.setItem('aoak-prefs', JSON.stringify({ quality: 'low', muted: true })));
+  await p.addInitScript(() => {
+    localStorage.setItem('aoak-prefs', JSON.stringify({ quality: 'low', realism: false, haze: false, muted: true }));
+    // the emulator's software graphics crash on the 3D scene; the controls under test are plain HTML
+    const nop = () => {};
+    for (const f of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced', 'drawRangeElements', 'generateMipmap', 'blitFramebuffer']) WebGL2RenderingContext.prototype[f] = nop;
+  });
   await p.goto(`http://localhost:${host.port}`, { timeout: 90000 });
   await startMatch(p);
   let sent = 0;
