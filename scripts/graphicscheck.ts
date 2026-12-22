@@ -10,10 +10,10 @@ let realisticTriangles = 0;
 const keys: string[] = [];
 for (const type of Object.keys(BUILDINGS)) for (const age of [1, 2, 3, 4]) keys.push(`b:${type}:${age}`);
 for (const age of [1, 2, 3, 4]) for (const v of [1, 2]) keys.push(`b:house:${age}:${v}`);
-for (const type of Object.keys(BUILDINGS)) for (const age of [1, 2, 3, 4, 5]) for (const r of ['w', 'n', 'o', 'e']) keys.push(`b:${type}:${age}:${type === 'house' ? age % 3 : 0}:${r}`);
-for (const type of Object.keys(BUILDINGS)) keys.push(`b:${type}:5`);
+for (const type of Object.keys(BUILDINGS)) for (const age of [1, 2, 3, 4, 5, 6]) for (const r of ['w', 'n', 'o', 'e']) keys.push(`b:${type}:${age}:${type === 'house' ? age % 3 : 0}:${r}`);
+for (const type of Object.keys(BUILDINGS)) for (const age of [5, 6]) keys.push(`b:${type}:${age}`);
 for (const type of RIGGED) for (const r of ['n', 'o', 'e']) keys.push(`r:${type}:${type === 'villager' ? 'f' : ''}:${r}`, `r:${type}:${type === 'villager' ? 'm' : ''}@1:${r}`);
-for (const type of ['fishing_ship', 'transport_ship', 'galley', 'war_galley', 'fire_galley', 'galleon', 'cannon_galleon', 'frigate']) for (const r of ['n', 'o', 'e']) keys.push(`u:${type}:idle::${r}`);
+for (const type of ['fishing_ship', 'transport_ship', 'galley', 'war_galley', 'fire_galley', 'galleon', 'cannon_galleon', 'frigate', 'ironclad_ship']) for (const r of ['n', 'o', 'e']) keys.push(`u:${type}:idle::${r}`);
 keys.push('renov:main', 'renov:jib', 'renov:load', 'renov:rope');
 for (const type of Object.keys(UNITS)) {
   if (RIGGED.has(type)) keys.push(`r:${type}:${type === 'villager' ? 'm' : ''}`);
@@ -42,7 +42,7 @@ for (const key of keys) {
         assert(Array.from(attribute.array).every(Number.isFinite), `${key}: finite ${name}`);
       }
       const surface = geometry.getAttribute('aSurface');
-      for (let i = 0; i < surface.count; i++) assert(surface.getX(i) >= 0 && surface.getX(i) <= 16, `${key}: atlas slot (or foliage card) in range`);
+      for (let i = 0; i < surface.count; i++) assert(surface.getX(i) >= 0 && surface.getX(i) <= 17, `${key}: atlas slot (or foliage card, or brick) in range`);
       if (model === real) realisticTriangles += count / 3;
       else classicTriangles += count / 3;
     }
@@ -55,4 +55,10 @@ for (const key of keys) {
 }
 assert(realisticTriangles > classicTriangles * 2, 'Realism adds meaningful geometric detail');
 assert(getModel('tree:0::3', true).base.getAttribute('position').count < getModel('tree:0::0', true).base.getAttribute('position').count, 'Wide-zoom trees reduce geometry while retaining the realistic surface');
+// the Industrial Age really looks different: no building just keeps its Renaissance model, and Low stays light
+const corners = (key: string, real: boolean) => getModel(key, real).base.getAttribute('position').count;
+for (const type of ['house', 'town_center', 'barracks', 'archery_range', 'stable', 'blacksmith', 'market', 'monastery', 'university', 'bank', 'siege_workshop', 'mill', 'lumber_camp', 'mining_camp', 'dock', 'watch_tower', 'castle']) {
+  for (const r of ['w', 'n', 'o', 'e']) assert.notEqual(corners(`b:${type}:6:0:${r}`, true), corners(`b:${type}:5:0:${r}`, true), `${type} (${r}): its own Industrial Age model`);
+  assert(corners(`b:${type}:6`, false) / 3 < 9000, `${type}: few enough triangles on Low graphics`);
+}
 console.log(`Validated ${checked} models across both styles. ${Math.round(classicTriangles).toLocaleString()} classic / ${Math.round(realisticTriangles).toLocaleString()} realistic triangles.`);

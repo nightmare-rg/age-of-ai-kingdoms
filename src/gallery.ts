@@ -79,7 +79,7 @@ export function runGallery(which: string) {
     for (const t of Object.keys(BUILDINGS)) {
       x = 0;
       const s = BUILDINGS[t as keyof typeof BUILDINGS].size;
-      for (const age of [1, 2, 3, 4, 5]) { put(`b:${t}:${age}`, x, z, 0); x += s + 1.5; }
+      for (const age of [1, 2, 3, 4, 5, 6]) { put(`b:${t}:${age}`, x, z, 0); x += s + 1.5; }
       put(`found:${s}`, x, z, 0); x += s + 1.5;
       put(`scaffold:${s}:2`, x, z, 0); x += s + 1.5;
       put(`rubble:${s}`, x, z, 0);
@@ -88,10 +88,10 @@ export function runGallery(which: string) {
     }
   }
   if (which.startsWith('ages:')) {
-    // one building type through all five ages, side by side
+    // one building type through all six ages, side by side
     const t = which.split(':')[1] as keyof typeof BUILDINGS;
     const s = BUILDINGS[t].size;
-    for (let age = 1; age <= 5; age++) put(`b:${t}:${age}`, 0, (5 - age) * (s + 1.6), 0);
+    for (let age = 1; age <= 6; age++) put(`b:${t}:${age}`, 0, (6 - age) * (s + 1.6), 0);
   }
   if (which.startsWith('styles:')) {
     // one building type in the four regional styles (western, Nordic, Oriental, East Asian) for one age
@@ -109,6 +109,15 @@ export function runGallery(which: string) {
     put('u:field_cannon:idle:', 0, 8);
     put('u:field_cannon:atk2:', 2, 8);
     put('u:frigate:idle:', 6, 8);
+  }
+  if (which.startsWith('industrial')) {
+    // showcase of the sixth age in one regional style (industrial:w, :n, :o, :e): every building, then the new war machines
+    const r = which.split(':')[1] ?? 'w';
+    [['castle', 'factory', 'town_center'], ['bank', 'university', 'monastery', 'market'], ['barracks', 'archery_range', 'stable', 'siege_workshop', 'blacksmith'], ['house', 'house:1', 'house:2', 'mill', 'lumber_camp', 'mining_camp', 'watch_tower'], ['dock']].forEach((row, i) => {
+      let bz = 0;
+      for (const k of row) { const [t, v = '0'] = k.split(':'); const s = BUILDINGS[t as keyof typeof BUILDINGS].size; put(`b:${t}:6:${v}:${r}`, 16 - i * 4.4, bz + s / 2, 0); bz += s + 0.7; }
+    });
+    ['gatling_gun', 'howitzer', 'ironclad_ship'].forEach((t, i) => put(`u:${t}:idle:`, 19.5, i * 2 + 1, 0));
   }
   if (which === 'misc') {
     for (let v = 0; v < 6; v++) { put(`tree:${v}:`, v * 1.5, 0); put(`tree:${v}:palm`, v * 1.5, 2); }

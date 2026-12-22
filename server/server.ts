@@ -28,7 +28,7 @@ interface Client { ws: WebSocket; token: string; name: string; slot: number | nu
 type Arg = 'ids' | 'id' | 'id?' | 'xy' | 'bool' | 'bool?' | 'stance' | 'bkey' | 'ukey' | 'tech' | 'count' | 'qidx' | 'moveOpts' | 'buysell' | 'res3' | 'res?' | 'trips';
 const ARGS: Record<NetCommand, Arg[]> = {
   cmdMove: ['ids', 'xy', 'xy', 'moveOpts'], cmdTarget: ['ids', 'id', 'bool?'], cmdAttack: ['ids', 'id'], cmdAttackGround: ['ids', 'xy', 'xy'],
-  cmdAutoVillagers: ['id', 'bool'], cmdStop: ['ids'], cmdStance: ['ids', 'stance'], cmdDelete: ['ids'], cmdGarrison: ['ids', 'id'],
+  cmdAutoVillagers: ['id', 'bool'], cmdFactory: ['id', 'bool'], cmdStop: ['ids'], cmdStance: ['ids', 'stance'], cmdDelete: ['ids'], cmdGarrison: ['ids', 'id'],
   cmdUngarrison: ['id'], cmdUnload: ['ids', 'xy', 'xy'], cmdTownBell: ['bool'], cmdBuild: ['ids', 'bkey', 'xy', 'xy', 'bool?'],
   cmdBuildWall: ['ids', 'bkey', 'xy', 'xy', 'xy', 'xy'], cmdTrain: ['id', 'ukey', 'count'], cmdResearch: ['id', 'tech'],
   cmdCancel: ['id', 'qidx'], cmdRally: ['id', 'xy', 'xy', 'id?'], cmdMarket: ['buysell', 'res3'], cmdScout: ['ids'], cmdRepairCrew: ['ids'], cmdReseed: ['ids', 'bool'],
@@ -453,7 +453,7 @@ export async function startHost(opts: HostOptions) {
         if (p.mapType && MAP_TYPES.includes(p.mapType)) rules.mapType = p.mapType;
         if (p.mapSize && [96, 120, 144, 168, 216, 256, 320, 400, 512].includes(p.mapSize)) rules.mapSize = p.mapSize;
         if (p.startRes && ['standard', 'medium', 'high'].includes(p.startRes)) rules.startRes = p.startRes;
-        if (p.startAge && [1, 2, 3, 4, 5].includes(p.startAge)) rules.startAge = p.startAge;
+        if (p.startAge && [1, 2, 3, 4, 5, 6].includes(p.startAge)) rules.startAge = p.startAge;
         if (p.popCap && POP_CAPS.includes(p.popCap)) rules.popCap = p.popCap;
         if (p.victory && ['standard', 'conquest'].includes(p.victory)) rules.victory = p.victory;
         if (p.reveal && ['normal', 'explored', 'all'].includes(p.reveal)) rules.reveal = p.reveal;

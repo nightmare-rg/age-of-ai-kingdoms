@@ -85,7 +85,7 @@ export class MB {
     const slot = SURFACE[surface];
     const card = surface === 'foliage';
     const guv = card ? g.getAttribute('uv') : null;
-    if (this.realistic && !this.flat && !['leaf', 'skin', 'cloth', 'leather', 'wool', 'foliage'].includes(surface)) {
+    if (this.realistic && !this.flat && !['leaf', 'skin', 'cloth', 'leather', 'wool', 'foliage', 'brick'].includes(surface)) {
       // gold's scan is a grey metal plate, so its colour must come from the vertex tint
       tmpC.lerp(WHITE, surface === 'gold' ? 0.12 : surface === 'rock' ? 0.2 : surface === 'slate' ? 0.32 : surface === 'tile' ? 0.6 : surface === 'thatch' ? 0.65 : 0.8);
     }

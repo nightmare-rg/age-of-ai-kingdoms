@@ -35,6 +35,8 @@ interface AIState {
   bellT: number;
   /** Since when the army is big enough but no enemy looks beatable (0 = not waiting). */
   waitT: number;
+  /** Put aside for the Industrial Age: even in trouble only half of it is spent. */
+  chest: Cost;
   /** When a spy was sent to look at the next target (0 = none). */
   spyT: number;
   /** When we last saw each enemy's town. */
@@ -56,7 +58,7 @@ const LESSON = 900; // seconds until a lesson has worn off
 const WALL_R = 15;
 /** Earliest game time at which the AI starts a Wonder. */
 export const WONDER_FROM = 90 * 60;
-const AGES = ['', 'feudal_age', 'castle_age', 'imperial_age', 'renaissance_age'];
+const AGES = ['', 'feudal_age', 'castle_age', 'imperial_age', 'renaissance_age', 'industrial_age'];
 
 /** Fighting strength: grows with toughness and damage, adds up over a group. */
 export function unitPower(p: Player, u: Unit): number {
@@ -71,11 +73,11 @@ function buildingPower(p: Player, b: Building): number {
 }
 
 const DIFF = [
-  { name: 'Easy', vils: 24, period: 2.4, firstAttack: 1200, armyBase: 10, armyGrow: 2, feudalVils: 14, castleVils: 22, imperialVils: 28, renVils: 26, maxProd: 1 },
-  { name: 'Moderate', vils: 45, period: 1.6, firstAttack: 840, armyBase: 10, armyGrow: 3, feudalVils: 17, castleVils: 27, imperialVils: 38, renVils: 44, maxProd: 2 },
-  { name: 'Hard', vils: 65, period: 1.0, firstAttack: 600, armyBase: 9, armyGrow: 4, feudalVils: 19, castleVils: 30, imperialVils: 48, renVils: 56, maxProd: 3 },
-  { name: 'Hardest', vils: 75, period: 0.8, firstAttack: 540, armyBase: 10, armyGrow: 5, feudalVils: 20, castleVils: 32, imperialVils: 52, renVils: 60, maxProd: 4 },
-  { name: 'Extreme', vils: 90, period: 0.55, firstAttack: 450, armyBase: 12, armyGrow: 6, feudalVils: 21, castleVils: 33, imperialVils: 58, renVils: 66, maxProd: 5 },
+  { name: 'Easy', vils: 24, period: 2.4, firstAttack: 1200, armyBase: 10, armyGrow: 2, feudalVils: 14, castleVils: 22, imperialVils: 28, renVils: 26, indVils: 26, maxProd: 1 },
+  { name: 'Moderate', vils: 45, period: 1.6, firstAttack: 840, armyBase: 10, armyGrow: 3, feudalVils: 17, castleVils: 27, imperialVils: 38, renVils: 44, indVils: 45, maxProd: 2 },
+  { name: 'Hard', vils: 65, period: 1.0, firstAttack: 600, armyBase: 9, armyGrow: 4, feudalVils: 19, castleVils: 30, imperialVils: 48, renVils: 56, indVils: 60, maxProd: 3 },
+  { name: 'Hardest', vils: 75, period: 0.8, firstAttack: 540, armyBase: 10, armyGrow: 5, feudalVils: 20, castleVils: 32, imperialVils: 52, renVils: 60, indVils: 65, maxProd: 4 },
+  { name: 'Extreme', vils: 90, period: 0.55, firstAttack: 450, armyBase: 12, armyGrow: 6, feudalVils: 21, castleVils: 33, imperialVils: 58, renVils: 66, indVils: 70, maxProd: 5 },
 ];
 
 const ECO_TECHS: string[][] = [
@@ -85,6 +87,7 @@ const ECO_TECHS: string[][] = [
   ['bow_saw', 'heavy_plow', 'hand_cart', 'gold_shaft_mining', 'stone_mining', 'gillnets'],
   ['two_man_saw', 'crop_rotation', 'stone_shaft_mining'],
   ['printing_press', 'seed_drill', 'sawmill', 'blast_mining', 'banking'],
+  ['assembly_line', 'stock_exchange', 'steam_thresher', 'steam_saw', 'dynamite'],
 ];
 
 type Kind = 'food' | 'wood' | 'gold' | 'stone';
@@ -100,7 +103,7 @@ export class AIController {
     this.id = id;
     this.timer = 1 + id * 0.37;
     this.s = { wave: 0, attacking: false, launchSize: 0, launchPower: 0, targetX: 0, targetY: 0, lastAttackT: 0, belled: false, defendT: 0, rebalanceT: 0, scoutT: 0, enemy: 0, landX: -1, landY: -1, loadT: 0,
-      force: [], help: 0, helpT: 0, bellT: 0, waitT: 0, spyT: 0, seenT: {}, learned: {}, raid: null, wall: null, said: {} };
+      force: [], help: 0, helpT: 0, bellT: 0, waitT: 0, chest: {}, spyT: 0, seenT: {}, learned: {}, raid: null, wall: null, said: {} };
   }
 
   save() { return this.s; }
@@ -275,14 +278,25 @@ export class AIController {
     this.s.enemy = best;
   }
 
+  /** The Industrial Age costs a fortune: put it aside only while the army is strong enough to do without for a while. */
+  private saveUp() {
+    return this.p.age === 5 && this.army.length >= Math.min(this.armyNeed(), this.game.settings.popCap * 0.3) && this.game.time - this.s.defendT > 20 && !this.game.researchedOrQueued(this.p, 'industrial_age');
+  }
+
   private computeReserve() {
     this.reserve = {};
     const p = this.p, t = this.game.time;
     // no enemy looks beatable, or nobody has won in two hours: save for a Wonder
     if (this.wantWonder() && ((this.s.waitT && t - this.s.waitT > 240) || t > WONDER_FROM + 1800)) { this.reserve = { ...buildingStats(p, 'wonder').cost }; return; }
-    if (p.age >= 5) return;
+    if (p.age >= 6) return;
+    if (p.age === 5) {
+      const cost = techCost(p, 'industrial_age'), saving = this.saveUp();
+      if (this.game.researchedOrQueued(p, 'industrial_age')) return;
+      for (const k in cost) { const r = k as Res; if (saving) this.s.chest[r] = Math.max(this.s.chest[r] ?? 0, Math.min(cost[r]!, p.res[r]) / 2); }
+      if (!saving) { this.reserve = { ...this.s.chest }; return; }
+    }
     const next = AGES[p.age];
-    const needV = [0, this.diff.feudalVils, this.diff.castleVils, this.diff.imperialVils, this.diff.renVils][p.age];
+    const needV = [0, this.diff.feudalVils, this.diff.castleVils, this.diff.imperialVils, this.diff.renVils, this.diff.indVils][p.age];
     if (this.vils.length >= needV - 4 && !this.game.researchedOrQueued(p, next)) {
       this.reserve = { ...techCost(p, next) };
     }
@@ -417,9 +431,9 @@ export class AIController {
     if (this.isle && this.p.pop + this.queuedPop() >= g.settings.popCap - 4) return; // keep room for ships
     // while saving up for the next age, pause villagers once the click-up count is reached
     const p = this.p;
-    if (p.age < 5) {
+    if (p.age < 6) {
       const next = AGES[p.age];
-      const needV = [0, this.diff.feudalVils, this.diff.castleVils, this.diff.imperialVils, this.diff.renVils][p.age];
+      const needV = [0, this.diff.feudalVils, this.diff.castleVils, this.diff.imperialVils, this.diff.renVils, this.diff.indVils][p.age];
       if (!g.researchedOrQueued(p, next) && this.vils.length >= needV + 1 && !canAfford(p, techCost(p, next)) && p.age <= 2) target = Math.min(target, this.vils.length);
     }
     let have = this.vils.length + this.queued('villager');
@@ -442,6 +456,13 @@ export class AIController {
     if (this.isle && a >= 2) d = { ...d, wood: d.wood + 0.12 }; // ships are wood
     // adjust toward what we're short on
     const r = this.p.res;
+    if (this.saveUp()) {
+      // the fortune for the Industrial Age: most hands where most is missing
+      const c = techCost(this.p, 'industrial_age');
+      for (const k of ['food', 'wood', 'gold', 'stone'] as const) d[k] = 0.05 + Math.max(0, (c[k] ?? 0) - r[k]) / (c[k] || 1);
+      const sum = d.food + d.wood + d.gold + d.stone;
+      return { food: d.food / sum, wood: d.wood / sum, gold: d.gold / sum, stone: d.stone / sum };
+    }
     if (r.wood > 1500) d.wood *= 0.6;
     if (r.food > 2000) d.food *= 0.6;
     if (r.gold > 1500) d.gold *= 0.6;
@@ -716,6 +737,8 @@ export class AIController {
       this.tryBuild('wonder', 8, undefined, 5, 40);
     }
     if (p.age >= 5 && this.count('market') && this.count('bank') < 2 && p.res.wood > 350 && p.res.stone > 250) this.tryBuild('bank', 1);
+    if (p.age >= 6 && this.count('factory') < 2 && p.res.wood > 600 && p.res.stone > 300) this.tryBuild('factory', 3, undefined, 8, 32);
+    for (const b of this.blds) if (b.t === 'factory' && (b.make === 'gold') !== p.res.gold < p.res.food) this.game.cmdFactory(this.id, b.id, p.res.gold < p.res.food);
   }
 
   private wantWonder() {
@@ -754,7 +777,7 @@ export class AIController {
     sites = sites.filter((b) => g.buildings.has(b.id));
     // towers: where we were attacked last, then behind the gates
     const spots = [...(this.s.raid ? [this.s.raid] : []), ...this.blds.filter((b) => buildingDef(b.t).gate && b.done).map((b): [number, number] => [b.x, b.y])];
-    const spot = this.count('watch_tower') < [0, 0, 1, 2, 4, 6][p.age] && !this.building('watch_tower')
+    const spot = this.count('watch_tower') < [0, 0, 1, 2, 4, 6, 6][p.age] && !this.building('watch_tower')
       ? spots.find(([x, y]) => !this.blds.some((b) => b.t === 'watch_tower' && Math.hypot(b.x - x, b.y - y) < 9)) : undefined;
     if (spot) {
       const { x, y } = this.s.wall, L = Math.hypot(x - spot[0], y - spot[1]) || 1;
@@ -957,11 +980,11 @@ export class AIController {
   private ageUp() {
     const g = this.game;
     const p = this.p;
-    if (p.age >= 5 || !this.tc) return;
+    if (p.age >= 6 || !this.tc) return;
     const next = AGES[p.age];
-    const needV = [0, this.diff.feudalVils, this.diff.castleVils, this.diff.imperialVils, this.diff.renVils][p.age];
+    const needV = [0, this.diff.feudalVils, this.diff.castleVils, this.diff.imperialVils, this.diff.renVils, this.diff.indVils][p.age];
     if (this.vils.length < needV) return;
-    if (p.diff === 0 && g.time < [0, 720, 1500, 2400, 3600][p.age]) return;
+    if (p.diff === 0 && g.time < [0, 720, 1500, 2400, 3600, 7200][p.age]) return;
     if (g.researchedOrQueued(p, next)) return;
     if (g.techBlock(this.id, next)) {
       // build what's needed for the requirement
@@ -973,6 +996,13 @@ export class AIController {
         if (!this.count('blacksmith')) this.tryBuild('blacksmith', 1);
         if (!this.count('archery_range')) this.tryBuild('archery_range', 1);
         if (!this.count('market')) this.tryBuild('market', 1);
+      } else if (p.age === 5) {
+        // these two come before the savings
+        const keep = this.reserve;
+        this.reserve = {};
+        if (!this.count('bank')) this.tryBuild('bank', 1);
+        if (!this.count('university')) this.tryBuild('university', 1);
+        this.reserve = keep;
       } else if (p.age >= 3) {
         if (!this.count('university')) this.tryBuild('university', 1);
         if (!this.count('monastery')) this.tryBuild('monastery', 1);
@@ -1017,6 +1047,15 @@ export class AIController {
         if (has('archer')) list.push('paper_cartridges');
         if (has('siege')) list.push('limbers');
         if (this.isle) list.push('copper_sheathing');
+      }
+      if (p.age >= 6) {
+        if (types.has('musketeer')) list.push('rifleman_up');
+        if (types.has('bombard_cannon')) list.push('howitzer_up');
+        list.push('interchangeable_parts', 'smokeless_powder', 'bessemer_steel', 'gun_batteries', 'reinforced_concrete', 'guard_regiments', 'telegraph');
+        if (has('cavalry')) list.push('veterinary_corps');
+        if (has('siege')) list.push('breech_loading');
+        if (this.isle) list.push('steam_engines');
+        if (this.units.some((u) => u.t === 'monk')) list.push('field_hospital');
       }
       if (p.age >= 3 && this.count('castle')) {
         const ut = Object.values(TECH_BY_ID).find((t) => t.civ === p.civ);
@@ -1066,7 +1105,7 @@ export class AIController {
     const comp = this.enemyComp();
     const fav = new Set(CIVS[p.civ].favour);
     const unique = CIVS[p.civ].unique;
-    const sieges = this.army.filter((u) => unitDef(u.t).cls.includes('siege')).length + this.queued('battering_ram') + this.queued('capped_ram') + this.queued('mangonel') + this.queued('onager') + this.queued('trebuchet') + this.queued('field_cannon');
+    const sieges = this.army.filter((u) => unitDef(u.t).cls.includes('siege')).length + this.queued('battering_ram') + this.queued('capped_ram') + this.queued('mangonel') + this.queued('onager') + this.queued('trebuchet') + this.queued('field_cannon') + this.queued('gatling_gun') + this.queued('howitzer');
     for (const b of this.blds) {
       if (!b.done || b.q.length >= 2) continue;
       const d = buildingDef(b.t);
@@ -1089,8 +1128,9 @@ export class AIController {
         if (t === 'knight' || t === 'cavalier' || t === 'paladin') score += comp.archer * 0.3 + 1;
         if (t === 'militia') score -= 2;
         if (this.needRiders && g.canScout({ t } as Unit)) score += 6;
-        if (t === 'musketeer') score += 1.5 + comp.cavalry * 0.3;
+        if (t === 'musketeer' || t === 'rifleman') score += 1.5 + comp.cavalry * 0.3;
         if (t === 'cuirassier') score += 1.5 + comp.archer * 0.3;
+        if (t === 'dragoon') score += 1.5 + comp.siege * 0.6;
         if (ud.cls.includes('gunpowder') && !ud.cls.includes('siege')) score += comp.infantry * 0.2 - 0.5;
         if (ud.cls.includes('siege')) {
           const cap = p.age >= 4 ? 5 : 3;
@@ -1100,6 +1140,8 @@ export class AIController {
           if (t === 'scorpion' || t === 'heavy_scorpion') score -= 2;
           if (t === 'bombard_cannon') score -= 1;
           if (t === 'trebuchet') score += 1;
+          if (t === 'gatling_gun') score += 1.5 + comp.infantry * 0.25;
+          if (t === 'howitzer') score += 1.5;
           if (t === 'field_cannon') score += 1 + comp.infantry * 0.15 + comp.archer * 0.1;
         }
         void base;
@@ -1170,9 +1212,9 @@ export class AIController {
         if (this.isle && (foeWar <= war || ferries === 0) && this.p.age >= 2 && military >= 4 && ferries < Math.min(5, Math.ceil(this.armyNeed() / unitStats(this.p, 'transport_ship').cargo))) {
           if (this.afford(unitStats(this.p, 'transport_ship').cost)) g.cmdTrain(this.id, d.id, 'transport_ship', 1);
         } else if (((this.isle ? foeWar : comp.ship) > war || (this.isle && war < Math.min(10, 3 + this.s.wave * 2))) && this.p.age >= 2) {
-          // frigates first; otherwise mostly galleys, with fire ships and a few cannon galleons among them
+          // ironclads and frigates first; otherwise mostly galleys, with fire ships and a few cannon galleons among them
           const guns = this.units.filter((u) => u.t === 'cannon_galleon').length;
-          const rank = (x: UnitKey) => (x === 'frigate' ? 9 : unitDef(x).line === 'galley' ? 1 : x === 'cannon_galleon' && guns < 3 ? 0.9 : x === 'fire_galley' ? 0.6 : -9) + g.rnd();
+          const rank = (x: UnitKey) => (x === 'ironclad_ship' ? 11 : x === 'frigate' ? 9 : unitDef(x).line === 'galley' ? 1 : x === 'cannon_galleon' && guns < 3 ? 0.9 : x === 'fire_galley' ? 0.6 : -9) + g.rnd();
           const t = g.trainable(d).filter((x) => unitDef(x).atk > 0 && !g.trainBlock(d, x)).sort((a, b) => rank(b) - rank(a))[0];
           if (t && !g.trainBlock(d, t) && this.afford(unitStats(this.p, t).cost)) g.cmdTrain(this.id, d.id, t, 1);
         }
@@ -1534,6 +1576,11 @@ export class AIController {
     if (!this.count('market', false)) return;
     const want = (r: Res) => Math.max(this.reserve[r] ?? 0, 200);
     const goods = ['food', 'wood', 'stone'] as const;
+    if (this.saveUp() && this.reserve.gold) {
+      // saving a fortune: turn gold into whatever lags furthest behind it
+      const lag = [...goods].sort((a, b) => p.res[a] / want(a) - p.res[b] / want(b))[0];
+      if (p.res[lag] < want(lag) && p.res[lag] / want(lag) + 0.1 < p.res.gold / want('gold') && g.marketPrice(this.id, 'buy', lag) <= 300) { g.cmdMarket(this.id, 'buy', lag); return; }
+    }
     const short = goods.some((k) => p.res[k] < (k === 'stone' ? this.reserve.stone ?? 0 : want(k)));
     if (p.res.gold < want('gold') + (short ? 300 : 0)) {
       const r = goods.filter((k) => p.res[k] > want(k) + 500 && g.marketPrice(this.id, 'sell', k) >= 30).sort((a, b) => p.res[b] - want(b) - p.res[a] + want(a))[0];

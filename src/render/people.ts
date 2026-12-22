@@ -46,6 +46,8 @@ export interface Spec {
   quiver?: boolean;
   tunicTeam?: boolean;
   female?: boolean;
+  /** Industrial uniform: long tunic, crossed white belts, brass buttons and a knapsack. */
+  uniform?: boolean;
   /** Open leather jerkin worn over the shirt (villagers). */
   vest?: Col;
 }
@@ -109,6 +111,8 @@ const crossbow: Hand = tagged('crossbow', (m: MB) => {
   m.box(0.002, 0.004, 0.27, C.linen, 0.16, 0.0, 0);
 });
 const gun: Hand = tagged('gun', (m: MB) => { m.cyl(0.016, 0.018, 0.42, 6, C.dmetal, 0.18, -0.005, 0, { rz: Math.PI / 2 }); m.box(0.16, 0.045, 0.035, C.wood, -0.04, -0.015, 0); });
+const rifle: Hand = tagged('rifle', (m: MB) => { m.cyl(0.013, 0.015, 0.5, 6, C.dmetal, 0.24, 0.0, 0, { rz: Math.PI / 2 }); m.box(0.44, 0.03, 0.03, C.wood, 0.06, -0.016, 0); m.box(0.13, 0.016, 0.008, C.metal, 0.55, -0.004, 0); });
+const carbine: Hand = tagged('carbine', (m: MB) => { m.cyl(0.014, 0.016, 0.3, 6, C.dmetal, 0.17, 0.0, 0, { rz: Math.PI / 2 }); m.box(0.26, 0.032, 0.03, C.wood, 0.0, -0.014, 0); });
 const bow = (big = false): Hand => tagged('bow', (m: MB) => {
   const L = big ? 0.27 : 0.21;
   // vertical bow, curved toward +X, string toward -X
@@ -267,6 +271,28 @@ function head(mb: MB, s: Spec, skin: Col) {
       mb.box(0.05, 0.08, 0.14, C.metal, -0.07, y - 0.04, 0, { rz: 0.4 });
       mb.box(0.012, 0.06, 0.012, C.dmetal, 0.09, y - 0.005, 0);
       break;
+    case 'kepi':
+      mb.cyl(0.082, 0.095, 0.08, 10, C.team, -0.01, y + 0.075, 0, { team: true, rz: 0.12 });
+      mb.cyl(0.097, 0.097, 0.02, 10, C.black, -0.005, y + 0.035, 0);
+      mb.box(0.07, 0.012, 0.13, C.black, 0.095, y + 0.03, 0, { rz: -0.25 });
+      mb.ball(0.015, C.gold, 0.088, y + 0.075, 0);
+      break;
+    case 'pickel':
+      cap(C.black, 0.8, 0.035, 0.094);
+      mb.box(0.07, 0.012, 0.13, C.black, 0.09, y + 0.03, 0, { rz: -0.25 });
+      mb.box(0.012, 0.05, 0.06, C.gold, 0.088, y + 0.07, 0);
+      mb.cone(0.018, 0.1, 6, C.gold, 0, y + 0.16, 0);
+      break;
+    case 'fez':
+      mb.cyl(0.066, 0.09, 0.1, 10, '#a8281e', -0.005, y + 0.08, 0);
+      mb.box(0.012, 0.08, 0.012, C.team, -0.07, y + 0.1, 0.03, { team: true });
+      break;
+    case 'crest':
+      cap(C.gold, 0.8, 0.035, 0.094);
+      mb.box(0.07, 0.012, 0.13, C.black, 0.09, y + 0.03, 0, { rz: -0.25 });
+      mb.box(0.18, 0.07, 0.025, C.team, -0.03, y + 0.15, 0, { team: true });
+      mb.box(0.03, 0.16, 0.05, C.team, -0.12, y + 0.04, 0, { team: true, rz: -0.2 });
+      break;
     case 'samurai':
       cap(C.black, 0.7, 0.04, 0.092);
       mb.box(0.03, 0.06, 0.2, '#3a2a2a', -0.02, y + 0.0, 0, { ry: 0 });
@@ -309,9 +335,9 @@ function head(mb: MB, s: Spec, skin: Col) {
 let PR = 'w', PT = '';
 const UNIQUE = new Set(['longbowman', 'throwing_axeman', 'teutonic_knight', 'mangudai', 'cataphract', 'samurai', 'berserk', 'mameluke', 'war_elephant', 'chu_ko_nu']);
 const HEADS: Record<string, Record<string, string>> = {
-  n: { helmet: 'viking', kettle: 'viking', great: 'nasal', coif: 'nasal', feather: 'viking', lobster: 'viking', cap: 'fur', cavalier: 'fur', straw: 'fur' },
-  o: { helmet: 'spiked', nasal: 'spiked', kettle: 'spiked', great: 'spiked', coif: 'spiked', lobster: 'spiked', cap: 'turban', hair: 'turban', hood: 'turban', feather: 'turban', cavalier: 'turban', straw: 'turban' },
-  e: { helmet: 'samurai', nasal: 'samurai', kettle: 'samurai', great: 'samurai', coif: 'samurai', lobster: 'samurai', cap: 'kasa', hair: 'kasa', hood: 'kasa', feather: 'kasa', cavalier: 'kasa', straw: 'kasa' },
+  n: { helmet: 'viking', kettle: 'viking', great: 'nasal', coif: 'nasal', feather: 'viking', lobster: 'viking', cap: 'fur', cavalier: 'fur', kepi: 'pickel', crest: 'pickel', straw: 'fur' },
+  o: { helmet: 'spiked', nasal: 'spiked', kettle: 'spiked', great: 'spiked', coif: 'spiked', lobster: 'spiked', cap: 'turban', hair: 'turban', hood: 'turban', feather: 'turban', cavalier: 'turban', kepi: 'fez', crest: 'fez', straw: 'turban' },
+  e: { helmet: 'samurai', nasal: 'samurai', kettle: 'samurai', great: 'samurai', coif: 'samurai', lobster: 'samurai', cap: 'kasa', hair: 'kasa', hood: 'kasa', feather: 'kasa', cavalier: 'kasa', kepi: 'kasa', crest: 'kasa', straw: 'kasa' },
 };
 /** Re-dress a spec in the regional style: headgear, shields, blades and armour colours. Unique units keep their own look. */
 function regionSpec(s: Spec): Spec {
@@ -405,6 +431,11 @@ export function human(mb: MB, s: Spec, piv: Float32Array, ox = 0, oy = 0) {
     for (let i = 0; i < 3; i++) mb.ball(0.004, '#5c594d', 0.089, 0.53 - i * 0.025, 0, { surface: 'cloth' });
   }
   if (s.quiver) { mb.cyl(0.032, 0.028, 0.24, 7, C.leather, -0.09, 0.53, 0.04, { rx: 0.35 }); for (let i = 0; i < 3; i++) mb.box(0.006, 0.06, 0.006, C.white, -0.09 + i * 0.01, 0.67, 0.08 - i * 0.012, { rx: 0.35 }); }
+  if (s.uniform) {
+    for (const side of [-1, 1]) { mb.box(0.012, 0.19, 0.022, C.white, 0.092, 0.505, 0, { rx: side * 0.6 }); mb.box(0.05, 0.02, 0.05, C.gold, 0, 0.585, 0.12 * side * b); }
+    mb.box(0.07, 0.12, 0.15, '#4a3a2a', -0.12, 0.51, 0);
+    mb.cyl(0.026, 0.026, 0.17, 7, '#8c8a7c', -0.12, 0.59, 0, { rx: Math.PI / 2 });
+  }
   if (s.cape) {
     mb.bone = BN.CAPE;
     mb.box(0.02, 0.36, 0.2 * b, C.team, -0.095, 0.38, 0, { team: true });
@@ -539,6 +570,7 @@ export function specFor(t: string): Spec {
     case 'elite_skirmisher': return { style: STYLE.THROW, shirt: '#9b8a62', pants: C.brown, sleeve: T, sleeveTeam: true, head: 'helmet', right: javelin, shield: { col: T, team: true, shape: 'round' }, chest: '#8d7a5e', quiver: true };
     case 'hand_cannoneer': return { style: STYLE.GUN, shirt: T, shirtTeam: true, pants: C.brown, head: 'feather', chest: '#7a3a2a', right: gun, belt: C.leather, forearm: C.leather };
     case 'musketeer': return { style: STYLE.GUN, shirt: T, shirtTeam: true, pants: '#2f2f3a', head: 'cavalier', chest: '#b89a6a', sleeve: T, sleeveTeam: true, right: gun, cape: true, belt: C.gold, forearm: C.leather, boots: C.leather };
+    case 'rifleman': return { style: STYLE.GUN, shirt: T, shirtTeam: true, pants: '#33343f', head: 'kepi', sleeve: T, sleeveTeam: true, right: rifle, uniform: true, belt: C.white, boots: C.black };
     case 'longbowman': return { style: STYLE.BOW, shirt: '#3d6b35', pants: C.brown, sleeve: T, sleeveTeam: true, head: 'feather', left: bow(true), cape: true, belt: C.leather, quiver: true, forearm: C.leather };
     case 'throwing_axeman': return { style: STYLE.THROW, shirt: T, shirtTeam: true, pants: C.brown, head: 'hair', hair: C.blond, beard: C.blond, right: throwingAxe, shield: { col: T, team: true, shape: 'round' }, belt: C.leather };
     case 'teutonic_knight': return { style: STYLE.TWOHAND, shirt: C.white, pants: C.dmetal, head: 'great', chain: C.mail, chest: C.metal, pauldron: C.metal, right: bigSword, cape: true, bulk: 1.15, belt: C.black, forearm: C.metal, boots: C.dmetal };
@@ -654,6 +686,7 @@ function cavalry(mb: MB, t: string, piv: Float32Array): number {
     case 'cavalier': return make(C.horse4, { style: STYLE.SPEAR, shirt: T, shirtTeam: true, pants: C.dmetal, head: 'great', chain: C.mail, chest: C.metal, pauldron: C.metal, right: lance, shield: { col: T, team: true, shape: 'kite' }, forearm: C.metal }, { barding: true, armor: C.metal });
     case 'paladin': return make('#ebe5d8', { style: STYLE.SPEAR, shirt: T, shirtTeam: true, pants: C.dmetal, head: 'great', chain: C.mail, chest: '#dce1e6', pauldron: C.gold, right: lance, cape: true, shield: { col: T, team: true, shape: 'kite' }, forearm: C.metal }, { barding: true, armor: C.gold, mane: '#cfc6b4' });
     case 'cuirassier': return make('#4a3022', { style: STYLE.ONEHAND, shirt: T, shirtTeam: true, pants: '#2f2f3a', head: 'lobster', chest: '#c6ccd2', pauldron: '#c6ccd2', right: sword(0.36), cape: true, forearm: C.metal, boots: C.leather }, { mane: C.black });
+    case 'dragoon': return make('#6e4326', { style: STYLE.GUN, shirt: T, shirtTeam: true, pants: '#e4dcc8', head: 'crest', sleeve: T, sleeveTeam: true, right: carbine, uniform: true, belt: C.white, boots: C.black }, { mane: C.black });
     case 'cataphract': return make('#4a3426', { style: STYLE.SPEAR, shirt: T, shirtTeam: true, pants: C.dmetal, head: 'nasal', chain: C.mail, chest: C.gold, right: lance, cape: true, forearm: C.gold }, { barding: true, armor: C.gold });
     case 'cavalry_archer': return make(C.horse, { style: STYLE.BOW, shirt: T, shirtTeam: true, pants: C.brown, head: 'hood', left: bow(), quiver: true });
     case 'heavy_cavalry_archer': return make(C.horse2, { style: STYLE.BOW, shirt: T, shirtTeam: true, pants: C.brown, head: 'helmet', chest: C.mail, left: bow(), quiver: true }, { barding: true });
@@ -863,11 +896,11 @@ function animal(mb: MB, t: string, piv: Float32Array) {
 
 export const RIGGED = new Set([
   'villager', 'monk', 'militia', 'man_at_arms', 'long_swordsman', 'two_handed_swordsman', 'champion', 'spearman', 'pikeman', 'halberdier',
-  'archer', 'crossbowman', 'arbalester', 'skirmisher', 'elite_skirmisher', 'hand_cannoneer', 'musketeer', 'longbowman', 'throwing_axeman', 'teutonic_knight',
-  'samurai', 'berserk', 'chu_ko_nu', 'scout_cavalry', 'light_cavalry', 'hussar', 'knight', 'cavalier', 'paladin', 'cuirassier', 'cataphract', 'cavalry_archer',
+  'archer', 'crossbowman', 'arbalester', 'skirmisher', 'elite_skirmisher', 'hand_cannoneer', 'musketeer', 'rifleman', 'longbowman', 'throwing_axeman', 'teutonic_knight',
+  'samurai', 'berserk', 'chu_ko_nu', 'scout_cavalry', 'light_cavalry', 'hussar', 'knight', 'cavalier', 'paladin', 'cuirassier', 'dragoon', 'cataphract', 'cavalry_archer',
   'heavy_cavalry_archer', 'mangudai', 'camel_rider', 'heavy_camel_rider', 'mameluke', 'war_elephant', 'trade_cart', 'sheep', 'deer', 'boar', 'wolf',
 ]);
-export const MOUNTED = new Set(['scout_cavalry', 'light_cavalry', 'hussar', 'knight', 'cavalier', 'paladin', 'cuirassier', 'cataphract', 'cavalry_archer', 'heavy_cavalry_archer', 'mangudai', 'camel_rider', 'heavy_camel_rider', 'mameluke', 'war_elephant', 'trade_cart']);
+export const MOUNTED = new Set(['scout_cavalry', 'light_cavalry', 'hussar', 'knight', 'cavalier', 'paladin', 'cuirassier', 'dragoon', 'cataphract', 'cavalry_archer', 'heavy_cavalry_archer', 'mangudai', 'camel_rider', 'heavy_camel_rider', 'mameluke', 'war_elephant', 'trade_cart']);
 export const QUADS = new Set(['sheep', 'deer', 'boar', 'wolf']);
 
 /** Build a rigged unit model. Returns the rig description. */

@@ -207,6 +207,18 @@ function hdItem(mb: MB, item: HandFn) {
       cy(mb, 0.019, 0.019, 0.02, 10, P.brass, 0.41, g + 0.006, 0, { rz: Math.PI / 2, surface: 'gold' });
       return true;
     }
+    case 'rifle': case 'carbine': {
+      // walnut stock to the muzzle, brass bands, percussion lock; the rifle carries a sword bayonet
+      const L = k === 'rifle' ? 0.5 : 0.3;
+      cy(mb, 0.009, 0.012, L, 10, P.dsteel, L / 2 - 0.01, g + 0.012, 0, { rz: Math.PI / 2, surface: 'metal' });
+      mb.box(L * 0.86, 0.022, 0.026, P.wood, L * 0.4 - 0.02, g - 0.002, 0, { surface: 'wood' });
+      mb.box(0.13, 0.042, 0.028, P.wood, -0.075, g - 0.014, 0, { rz: 0.16, surface: 'wood' });
+      mb.box(0.006, 0.05, 0.03, P.brass, -0.14, g - 0.025, 0, { rz: 0.16, surface: 'gold' });
+      for (const k of [0.45, 0.75]) mb.box(0.01, 0.032, 0.032, P.brass, L * k, g + 0.002, 0, { surface: 'gold' });
+      mb.box(0.03, 0.022, 0.008, P.steel, 0.01, g + 0.012, 0.016, { surface: 'metal' });
+      if (k === 'rifle') { mb.box(0.16, 0.014, 0.005, P.steel, L + 0.06, g + 0.002, 0, { surface: 'metal' }); mb.box(0.008, 0.035, 0.01, P.brass, L - 0.02, g + 0.002, 0, { surface: 'gold' }); }
+      return true;
+    }
     case 'staff': {
       cy(mb, 0.012, 0.014, 0.7, 8, P.wood, 0.16, g, 0, { rz: Math.PI / 2, surface: 'wood' });
       mb.add(TORUS, P.dwood, 0.51, g, 0, { ry: Math.PI / 2, surface: 'wood' }, 0.03, 0.03, 0.03);
@@ -390,6 +402,37 @@ function headHD(mb: MB, s: Spec, skin: Col) {
       for (let i = 0; i < 3; i++) mb.box(0.03, 0.014, 0.1 - i * 0.008, P.steel, -0.055 - i * 0.008, y - 0.03 - i * 0.016, 0, { rz: 0.5, surface: 'metal' });
       for (const s2 of [-1, 1]) mb.box(0.05, 0.05, 0.006, P.steel, 0.01, y - 0.03, 0.058 * s2, { surface: 'metal' });
       break;
+    case 'kepi':
+      // soft forage cap leaning forward, black band and peak, brass badge
+      capHair(0.7);
+      cy(mb, 0.05, 0.06, 0.055, 20, P.team, 0.004, y + 0.052, 0, { team: true, surface: 'cloth', rz: -0.16 });
+      cy(mb, 0.0615, 0.0615, 0.014, 20, '#1d1b1c', -0.002, y + 0.022, 0, { surface: 'leather' });
+      mb.add(ELL(), '#1d1b1c', 0.058, y + 0.015, 0, { surface: 'leather', rz: -0.3 }, 0.034, 0.005, 0.046);
+      bead(mb, 0.009, P.brass, 0.062, y + 0.046, 0, { surface: 'gold' });
+      break;
+    case 'pickel':
+      // Nordic spiked leather helmet with brass plate
+      mb.add(DOM(), '#201d1e', -0.002, y + 0.008, 0, { surface: 'leather' }, 0.061, 0.068, 0.058);
+      mb.add(ELL(), '#201d1e', 0.058, y + 0.01, 0, { surface: 'leather', rz: -0.3 }, 0.032, 0.005, 0.044);
+      mb.add(ELL(), '#201d1e', -0.06, y + 0.002, 0, { surface: 'leather', rz: 0.4 }, 0.026, 0.005, 0.04);
+      mb.box(0.006, 0.034, 0.04, P.brass, 0.056, y + 0.04, 0, { rz: 0.25, surface: 'gold' });
+      cy(mb, 0.016, 0.018, 0.012, 12, P.brass, -0.002, y + 0.078, 0, { surface: 'gold' });
+      cy(mb, 0.001, 0.009, 0.055, 10, P.brass, -0.002, y + 0.11, 0, { surface: 'gold' });
+      break;
+    case 'fez':
+      capHair(0.6);
+      cy(mb, 0.044, 0.059, 0.068, 20, '#a8281e', -0.004, y + 0.05, 0, { surface: 'wool' });
+      cy(mb, 0.003, 0.003, 0.05, 6, P.team, -0.05, y + 0.066, 0.01, { team: true, surface: 'cloth', rz: -0.15 });
+      mb.add(ELL(), P.team, -0.058, y + 0.036, 0.01, { team: true, surface: 'cloth' }, 0.01, 0.02, 0.01);
+      break;
+    case 'crest':
+      // dragoon helmet: polished brass, turban band, comb with a long horsehair tail in the team colour
+      mb.add(DOM(), P.brass, -0.002, y + 0.008, 0, { surface: 'gold' }, 0.06, 0.068, 0.057);
+      cy(mb, 0.061, 0.061, 0.018, 20, '#2a2220', -0.002, y + 0.016, 0, { surface: 'wool' });
+      mb.add(ELL(), '#1d1b1c', 0.058, y + 0.01, 0, { surface: 'leather', rz: -0.3 }, 0.032, 0.005, 0.044);
+      mb.add(ELL(), P.team, -0.004, y + 0.085, 0, { team: true, surface: 'wool' }, 0.058, 0.028, 0.012);
+      mb.add(ELL(), P.team, -0.07, y + 0.03, 0, { team: true, surface: 'wool', rz: -0.35 }, 0.018, 0.075, 0.016);
+      break;
     case 'samurai':
       mb.add(DOM(), '#2a2424', -0.004, y + 0.01, 0, { surface: 'metal' }, 0.062, 0.062, 0.06);
       cy(mb, 0.075, 0.09, 0.03, 20, '#3a2424', -0.01, y - 0.01, 0, { surface: 'leather' });
@@ -463,7 +506,7 @@ export function humanHD(mb: MB, s: Spec, piv: Float32Array, ox = 0, oy = 0) {
   // ---- hips and lower garment
   mb.bone = BN.PELVIS;
   if (!s.robe) mb.add(ELL(), s.pants, 0, Y.pelvis, 0, { surface: pantsSurf }, 0.062, 0.05, 0.088 * b);
-  const hem = s.robe ? 0.02 : s.skirt ? 0.12 : s.chain ? 0.235 : 0.285;
+  const hem = s.robe ? 0.02 : s.skirt ? 0.12 : s.uniform ? 0.24 : s.chain ? 0.235 : 0.285;
   const skirtTop = Y.waist + 0.005;
   const skirtH = skirtTop - hem;
   if (s.robe) {
@@ -522,6 +565,16 @@ export function humanHD(mb: MB, s: Spec, piv: Float32Array, ox = 0, oy = 0) {
   // collar/neck
   mb.add(turned([0.024, 0.023, 0.022], 0.05, 9, false, false), skin, 0, Y.neck - 0.03, 0, { surface: 'skin' });
   if (!s.chain && !s.robe) mb.add(TORUS, s.shirtTeam ? P.team : P.linen, 0, Y.neck - 0.025, 0, { rx: Math.PI / 2, team: !!s.shirtTeam, surface: 'cloth' }, 0.035, 0.035, 0.25);
+  if (s.uniform) {
+    for (const side of [-1, 1]) {
+      mb.box(0.005, 0.19, 0.016, P.white, 0.069, (Y.waist + Y.shoulder) / 2, 0, { rx: side * 0.55, surface: 'leather' });
+      mb.add(ELL(), P.brass, 0, Y.shoulder + 0.016, (Z.shoulder - 0.004) * side * b, { surface: 'gold' }, 0.03, 0.008, 0.026);
+    }
+    for (let i = 0; i < 4; i++) bead(mb, 0.0045, P.brass, 0.072, Y.waist + 0.025 + i * 0.03, 0, { surface: 'gold' });
+    mb.box(0.05, 0.1, 0.12, '#4a3624', -0.095, Y.shoulder - 0.055, 0, { surface: 'leather' });
+    cy(mb, 0.021, 0.021, 0.14, 12, '#8c8a7c', -0.095, Y.shoulder + 0.015, 0, { rx: Math.PI / 2, surface: 'wool' });
+    for (const side of [-1, 1]) mb.box(0.006, 0.12, 0.01, P.dleather, -0.122, Y.shoulder - 0.045, 0.035 * side, { surface: 'leather' });
+  }
   if (s.quiver) {
     mb.add(turned([0.022, 0.026, 0.028], 0.2, 9, true, false), P.leather, -0.072, Y.waist - 0.05, 0.035, { rx: 0.4, surface: 'leather' });
     for (let i = 0; i < 4; i++) cy(mb, 0.0035, 0.0035, 0.07, 4, P.wood, -0.072 - (i % 2) * 0.008, Y.waist + 0.155, 0.11 + (i - 1.5) * 0.008, { rx: 0.4, surface: 'wood' });

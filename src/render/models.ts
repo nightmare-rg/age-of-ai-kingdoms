@@ -145,6 +145,42 @@ function siege(mb: MB, t: string, pose: string, variant: string) {
       if (pose === 'atk2') mb.ball(0.1, '#d9d4c8', 0.8, 0.38, 0);
       break;
     }
+    case 'gatling_gun': {
+      // ring of brass barrels with crank and hopper on a light carriage
+      wheels(mb, [0], 0.25, 0.19);
+      mb.box(0.7, 0.05, 0.06, C.dwood, -0.32, 0.13, 0, { rz: 0.17 });
+      mb.cyl(0.018, 0.018, 0.46, 6, C.dmetal, 0, 0.19, 0, { rx: Math.PI / 2 });
+      mb.boxB(0.12, 0.13, 0.09, C.dmetal, 0, 0.2, 0);
+      const spin = pose === 'atk2' ? 0.5 : 0;
+      for (let i = 0; i < 6; i++) { const a = spin + i * Math.PI / 3; mb.cyl(0.015, 0.015, 0.52, 6, C.dmetal, 0.3, 0.38 + Math.sin(a) * 0.036, Math.cos(a) * 0.036, { rz: Math.PI / 2, surface: 'metal' }); }
+      for (const x of [0.1, 0.33, 0.53]) mb.cyl(0.058, 0.058, 0.02, 12, '#b8893a', x, 0.38, 0, { rz: Math.PI / 2, surface: 'gold' });
+      mb.cyl(0.066, 0.066, 0.24, 12, '#b8893a', -0.06, 0.38, 0, { rz: Math.PI / 2, surface: 'gold' });
+      mb.box(0.05, 0.17, 0.035, C.dmetal, -0.05, 0.52, 0);
+      mb.box(0.014, 0.1, 0.014, C.dmetal, -0.2, 0.38 + (spin ? 0.03 : -0.03), 0.07, { rx: spin }); mb.cyl(0.012, 0.012, 0.06, 6, C.wood, -0.2, 0.34, 0.1, { rx: Math.PI / 2 });
+      for (const s of [-1, 1]) mb.box(0.02, 0.26, 0.15, C.team, 0.1, 0.36, 0.145 * s, { team: true, rz: 0.12 });
+      for (const s of [-1, 1]) mb.box(0.12, 0.09, 0.09, '#6b5a34', -0.12, 0.2, 0.13 * s);
+      if (pose === 'atk2') mb.ball(0.055, '#ffd27a', 0.6, 0.39, 0);
+      break;
+    }
+    case 'howitzer': {
+      // rifled steel breech-loader: big wheels, box trail with spade, gun shield, recoil cylinder
+      wheels(mb, [0], 0.3, 0.25);
+      mb.box(0.95, 0.09, 0.14, '#4d5648', -0.42, 0.18, 0, { rz: 0.2, surface: 'metal' });
+      mb.box(0.05, 0.16, 0.24, C.dmetal, -0.88, 0.08, 0, { rz: -0.3 });
+      mb.cyl(0.03, 0.03, 0.56, 8, C.dmetal, 0, 0.25, 0, { rx: Math.PI / 2 });
+      const kick = pose === 'atk2' ? -0.16 : 0, up = 0.42;
+      for (const s of [-1, 1]) mb.box(0.03, 0.34, 0.17, C.team, 0.12, 0.44, 0.15 * s, { team: true, rz: 0.15 });
+      mb.push(0, 0.42, 0, 0, 0, up);
+      mb.cyl(0.055, 0.085, 0.9, 14, '#3d4247', 0.32 + kick, 0, 0, { rz: -Math.PI / 2, surface: 'metal' });
+      mb.cyl(0.07, 0.07, 0.07, 14, '#3d4247', 0.76 + kick, 0, 0, { rz: Math.PI / 2, surface: 'metal' });
+      mb.cyl(0.042, 0.042, 0.01, 12, '#141414', 0.798 + kick, 0, 0, { rz: Math.PI / 2, surface: 'cloth' });
+      mb.box(0.15, 0.17, 0.17, '#6c747d', -0.16 + kick, 0, 0, { surface: 'metal' });
+      mb.cyl(0.032, 0.032, 0.55, 10, '#b8893a', 0.16, -0.1, 0, { rz: Math.PI / 2, surface: 'gold' });
+      if (pose === 'atk2') mb.ball(0.12, '#d9d4c8', 0.92, 0, 0);
+      mb.pop();
+      for (let i = 0; i < 3; i++) mb.cyl(0.028, 0.028, 0.13, 8, '#b8893a', -0.5, 0.235, -0.05 + i * 0.05, { rz: Math.PI / 2, surface: 'gold' });
+      break;
+    }
     case 'bombard_cannon': {
       wheels(mb, [0], 0.24, 0.17);
       mb.box(0.7, 0.06, 0.16, C.dwood, -0.15, 0.14, 0, { rz: 0.15 });
@@ -172,7 +208,49 @@ function hullGeo(L: number, W: number, h: number, taper: number, segments = 4): 
   return g;
 }
 
+/** Armoured steamship: ram bow, riveted belt, two gun turrets, bridge and funnel(s); no sails. */
+function ironclad(mb: MB, pose: string) {
+  const L = 1.95, W = 0.56, n = mb.realistic ? 16 : 4;
+  const [hull, band, deckhouse, funnels] = ({ w: ['#2e3338', '#a8463a', '#d8cba8', 1], n: ['#3b4650', '#c9ccc8', '#8d959b', 2], o: ['#25323a', '#c9a13b', '#e9dfc6', 2], e: ['#33302f', '#a8281e', '#c2572f', 1] } as const)[R];
+  const M = { surface: 'metal' } as const;
+  mb.add(hullGeo(L * 0.96, W, 0.14, 0.8, n), band, 0, -0.07, 0, M);
+  mb.add(hullGeo(L, W, 0.17, 1, n), hull, 0, 0.06, 0, M);
+  mb.add(hullGeo(L * 1.01, W, 0.035, 1.03, n), C.team, 0, 0.16, 0, { team: true });
+  mb.add(hullGeo(L * 0.97, W, 0.02, 0.95, n), '#8a7050', 0, 0.225, 0, { surface: 'wood' });
+  mb.cone(0.05, 0.3, 8, hull, L * 0.53, 0.0, 0, { rz: -Math.PI / 2, ...M });
+  // armoured casemate with broadside guns
+  mb.boxB(L * 0.44, 0.13, W * 0.74, hull, -0.04, 0.24, 0, M);
+  mb.boxB(L * 0.45, 0.02, W * 0.78, '#6c747d', -0.04, 0.37, 0, M);
+  for (const s of [-1, 1]) for (let i = 0; i < 3; i++) mb.cyl(0.02, 0.026, 0.17, 8, '#17191b', -0.3 + i * 0.27, 0.31, s * (W * 0.37 + 0.05), { rx: Math.PI / 2, ...M });
+  for (const s of [-1, 1]) for (let i = 0; i < 9; i++) mb.ball(0.009, '#9aa2a8', -L * 0.36 + i * L * 0.075, 0.12, s * (W / 2 + 0.004), M);
+  // turrets fore and aft
+  const kick = pose === 'atk2' ? -0.05 : 0;
+  for (const s of [1, -1]) {
+    const x = s * 0.6;
+    mb.cylB(0.125, 0.135, 0.12, 14, '#565d63', x, 0.24, 0, M);
+    mb.cylB(0.09, 0.125, 0.03, 14, '#6c747d', x, 0.36, 0, M);
+    for (const z of [-0.04, 0.04]) mb.cyl(0.02, 0.025, 0.28, 8, '#1f2224', x + s * (0.2 + kick), 0.31, z, { rz: Math.PI / 2, ...M });
+    if (pose === 'atk2') mb.ball(0.07, '#d9d4c8', x + s * 0.4, 0.32, 0);
+  }
+  // bridge, funnels, signal mast
+  mb.boxB(0.2, 0.13, 0.3, deckhouse, 0.27, 0.38, 0, { surface: 'plaster' });
+  mb.box(0.205, 0.04, 0.26, '#26344a', 0.27, 0.46, 0, { surface: 'skin' });
+  if (R === 'e') { mb.pyramid(0.34, 0.44, 0.11, '#3f454b', 0.27, 0.51, 0, { surface: 'slate' }); } else mb.boxB(0.24, 0.02, 0.36, C.dmetal, 0.27, 0.51, 0, M);
+  for (let i = 0; i < funnels; i++) {
+    const x = -0.06 - i * 0.22;
+    mb.cylB(0.062, 0.07, 0.42, 14, hull, x, 0.38, 0, M);
+    mb.cylB(0.066, 0.067, 0.07, 14, C.team, x, 0.64, 0, { team: true });
+    mb.cylB(0.07, 0.066, 0.03, 14, '#17191b', x, 0.78, 0, M);
+  }
+  mb.cyl(0.012, 0.018, 0.75, 6, C.dwood, -0.46, 0.7, 0);
+  mb.box(0.015, 0.015, 0.26, C.dwood, -0.46, 0.92, 0);
+  mb.box(0.24, 0.15, 0.008, C.team, -0.59, 0.98, 0, { team: true });
+  for (const s of [-1, 1]) mb.box(0.24, 0.05, 0.07, C.white, -0.3, 0.42, s * 0.17);
+  if (R === 'n') { mb.box(0.1, 0.05, 0.05, C.gold, L * 0.5, 0.27, 0, { rz: 0.5 }); mb.box(0.07, 0.04, 0.05, C.gold, L * 0.54, 0.33, 0); }
+}
+
 function ship(mb: MB, t: string, pose: string) {
+  if (t === 'ironclad_ship') return ironclad(mb, pose);
   const L = t === 'fishing_ship' ? 1.0 : t === 'transport_ship' ? 1.3 : t === 'frigate' ? 1.75 : t === 'galleon' || t === 'cannon_galleon' ? 1.6 : 1.4;
   const W = t === 'transport_ship' ? 0.62 : t === 'fishing_ship' ? 0.42 : t === 'frigate' ? 0.56 : 0.5;
   const hullC = t === 'galleon' || t === 'cannon_galleon' ? '#5a3a22' : t === 'frigate' ? '#3b2a1e' : C.wood;
@@ -286,7 +364,7 @@ function ship(mb: MB, t: string, pose: string) {
 }
 
 function buildUnit(mb: MB, t: string, pose: string, variant: string) {
-  const naval = ['fishing_ship', 'transport_ship', 'galley', 'war_galley', 'galleon', 'fire_galley', 'cannon_galleon', 'trade_cog', 'frigate'];
+  const naval = ['fishing_ship', 'transport_ship', 'galley', 'war_galley', 'galleon', 'fire_galley', 'cannon_galleon', 'trade_cog', 'frigate', 'ironclad_ship'];
   if (naval.includes(t)) {
     if (pose === 'dead') { mb.push(0, -0.25, 0, 0.6, 0, 0.3); ship(mb, t, 'idle'); mb.pop(); return; }
     return ship(mb, t, pose);
@@ -305,6 +383,7 @@ const STYLES: Style[] = [
   { wall: '#d4ccb9', wall2: '#9d968a', roof: '#b0503a', roof2: '#8f3d2c', trim: '#6b625a', base: '#8a8378', win: '#30353f' },
   { wall: '#ece6da', wall2: '#b0a898', roof: '#3f5f8a', roof2: '#2f4a6e', trim: '#d4a83a', base: '#9a9284', win: '#2e3f5a' },
   { wall: '#f2dfb4', wall2: '#d8c39a', roof: '#b5532e', roof2: '#8f3f22', trim: '#c9a13b', base: '#b9ad98', win: '#26344a' },
+  { wall: '#a5452f', wall2: '#8c8478', roof: '#46566a', roof2: '#30363e', trim: '#eadfc6', base: '#958d7f', win: '#a8ccd2' },
 ];
 
 /** Regional style of the civilisation being drawn (see CIV_STYLE): w western, n Nordic, o Oriental, e East Asian. */
@@ -454,7 +533,7 @@ function tower(mb: MB, r: number, h: number, st: Style, tier: number, x = 0, z =
 }
 
 function buildBuilding(mb: MB, t: string, tier: number, variant = 0, reg: Region = 'w') {
-  if (mb.realistic && hdBuilding(mb, t, tier, variant, reg)) return;
+  if ((mb.realistic || tier >= 6 || t === 'factory') && hdBuilding(mb, t, tier, variant, reg)) return;
   R = reg;
   try { buildBuildingIn(mb, t, tier); } finally { R = 'w'; }
 }

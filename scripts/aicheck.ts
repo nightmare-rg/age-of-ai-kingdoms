@@ -171,4 +171,24 @@ const show = (g: Game, o: number, [x, y]: [number, number], r = 12) => {
   run(o, 60);
   ok(o.exploredOf(2)!.some((v) => v === 1), 'old save: the AI starts exploring');
 }
+// 8. Industrial Age: the AI saves for it, keeps half of the savings in an emergency, gets there and builds a factory
+{
+  const g = make([P('Ann', true), P('Bot', false)], { startAge: 5, startRes: 'high', seed: 7 });
+  const a = ai(g, 2) as unknown as { reserve: Record<string, number>; saveUp(): boolean; s: { defendT: number }; findSpot: AIController['findSpot'] }, home = tcOf(g, 2);
+  show(g, 2, home, 30);
+  for (const t of ['university', 'market'] as const) g.addBuilding(t, 2, ...(a.findSpot(t, ...home, 5, 26)!), true);
+  for (let k = 0; k < 70; k++) g.spawnUnit('villager', 2, ...home);
+  army(g, 2, 'champion', 62, home);
+  for (const t of ['pike_and_shot', 'gunnery']) g.players[2].techs.push(t);
+  run(g, 25);
+  g.players[2].res = { food: 6000, wood: 6000, gold: 6000, stone: 6000 };
+  run(g, 3);
+  ok(a.saveUp() && a.reserve.gold === 10000, 'with a strong army it saves for the Industrial Age');
+  a.s.defendT = g.time + 5;
+  run(g, 3);
+  ok(!a.saveUp() && a.reserve.gold >= 2900 && a.reserve.gold <= 3200, `under attack half of the savings stay untouched (${a.reserve.gold})`);
+  const rich = () => { g.players[2].res = { food: 12000, wood: 12000, gold: 12000, stone: 12000 }; };
+  ok(until(g, () => { if (g.tickCount % 50 === 0) rich(); return g.players[2].age === 6; }, 900), 'it builds the bank and advances');
+  ok(until(g, () => { if (g.tickCount % 50 === 0) rich(); return [...g.buildings.values()].some((b) => b.o === 2 && b.t === 'factory' && b.done); }, 600), 'and builds a factory');
+}
 console.log(`aicheck: ${checks} checks passed`);

@@ -5,7 +5,7 @@ import type { Game, SaveData } from '../sim/game';
 import type { BuildingKey, CivId } from '../data/defs';
 import type { Building, GameEvent, Player, Projectile, ResNode, Settings } from '../sim/types';
 
-export const NET_VERSION = 8;
+export const NET_VERSION = 9;
 
 // ------------------------------------------------------------------ lobby
 
@@ -59,7 +59,7 @@ export interface SaveInfo { file: string; name: string; t: number; time: number;
 
 /** Commands a client may send. `o` (the player) is never sent: the server takes it from the connection. */
 export const NET_COMMANDS = [
-  'cmdMove', 'cmdTarget', 'cmdAttack', 'cmdAttackGround', 'cmdAutoVillagers', 'cmdStop', 'cmdStance', 'cmdDelete',
+  'cmdMove', 'cmdTarget', 'cmdAttack', 'cmdAttackGround', 'cmdAutoVillagers', 'cmdFactory', 'cmdStop', 'cmdStance', 'cmdDelete',
   'cmdGarrison', 'cmdUngarrison', 'cmdUnload', 'cmdTownBell', 'cmdBuild', 'cmdBuildWall', 'cmdTrain', 'cmdResearch',
   'cmdCancel', 'cmdRally', 'cmdMarket', 'cmdScout', 'cmdRepairCrew', 'cmdReseed',
   'cmdTrade', 'cmdTradeHome', 'cmdAllowFetch',

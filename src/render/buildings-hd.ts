@@ -5,18 +5,19 @@
 import * as THREE from 'three';
 import type { MB, Col } from './mb';
 import type { Surface } from './surfaces';
+import { industrialBuilding } from './buildings-industrial';
 
-const K = {
+export const K = {
   plaster: '#e8dfc8', timber: '#4f3624', log: '#7a5a3c', logEnd: '#b08a5e', stone: '#bdb5a5', dstone: '#958d7f', quoin: '#d2cab8',
   thatch: '#c8a556', shingle: '#7f5b3b', tile: '#ad5a3d', slate: '#5a6878', gold: '#d9aa3a', iron: '#5d6168',
   door: '#5a3a24', glass: '#2a2a2e', straw: '#d8b862', sack: '#cdbb94', crate: '#9a7a52', leaf: '#4d6a30', soil: '#6d4a2e',
   white: '#efe8da', team: '#ffffff', glow: '#ff9a3a', water: '#4a6a78',
 };
 
-interface Tier { wall: Col; wallS: Surface; roof: Col; roofS: Surface; frame: boolean; stone: boolean; logs: boolean; trim: Col }
+export interface Tier { wall: Col; wallS: Surface; roof: Col; roofS: Surface; frame: boolean; stone: boolean; logs: boolean; trim: Col }
 /** Regional building style of the civilisation being drawn: w western Europe, n Nordic, o Oriental, e East Asian. */
 export type Region = 'w' | 'n' | 'o' | 'e';
-let REG: Region = 'w';
+export let REG: Region = 'w';
 
 function tierStyle(t: number): Tier {
   if (REG === 'n') {
@@ -45,7 +46,7 @@ function tierStyle(t: number): Tier {
 
 // ---------------------------------------------------------------- geometry
 
-const TRI = (() => {
+export const TRI = (() => {
   // unit gable infill: triangle in the YZ plane (z ∈ [-.5,.5], y ∈ [0,1]), thickness 1 along X
   const s = new THREE.Shape();
   s.moveTo(-0.5, 0); s.lineTo(0.5, 0); s.lineTo(0, 1); s.lineTo(-0.5, 0);
@@ -63,14 +64,14 @@ function cylG(rt: number, rb: number, seg: number) {
 }
 
 type O = { team?: boolean; rx?: number; ry?: number; rz?: number; surface?: Surface };
-const box = (mb: MB, w: number, h: number, d: number, c: Col, x: number, y: number, z: number, o: O = {}) => mb.box(w, h, d, c, x, y, z, o);
-const boxB = (mb: MB, w: number, h: number, d: number, c: Col, x: number, y: number, z: number, o: O = {}) => mb.box(w, h, d, c, x, y + h / 2, z, o);
-const cyl = (mb: MB, rt: number, rb: number, h: number, seg: number, c: Col, x: number, y: number, z: number, o: O = {}) => mb.add(cylG(rt, rb, seg), c, x, y, z, o, 1, h, 1);
-const cylB = (mb: MB, rt: number, rb: number, h: number, seg: number, c: Col, x: number, y: number, z: number, o: O = {}) => cyl(mb, rt, rb, h, seg, c, x, y + h / 2, z, o);
+export const box = (mb: MB, w: number, h: number, d: number, c: Col, x: number, y: number, z: number, o: O = {}) => mb.box(w, h, d, c, x, y, z, o);
+export const boxB = (mb: MB, w: number, h: number, d: number, c: Col, x: number, y: number, z: number, o: O = {}) => mb.box(w, h, d, c, x, y + h / 2, z, o);
+export const cyl = (mb: MB, rt: number, rb: number, h: number, seg: number, c: Col, x: number, y: number, z: number, o: O = {}) => mb.add(cylG(rt, rb, seg), c, x, y, z, o, 1, h, 1);
+export const cylB = (mb: MB, rt: number, rb: number, h: number, seg: number, c: Col, x: number, y: number, z: number, o: O = {}) => cyl(mb, rt, rb, h, seg, c, x, y + h / 2, z, o);
 
 // ---------------------------------------------------------------- kit
 
-function plinth(mb: MB, w: number, d: number, h = 0.1) {
+export function plinth(mb: MB, w: number, d: number, h = 0.1) {
   // deep footing: on slopes the downhill side shows a built-up stone foundation
   boxB(mb, w - 0.12, h + 1.6, d - 0.12, K.dstone, 0, -1.6, 0, { surface: 'stone' });
   // a low bank of trodden earth instead of a hard square slab
@@ -172,7 +173,7 @@ function roof(mb: MB, st: Tier, w: number, d: number, h: number, x: number, z: n
 }
 
 /** Flat terrace roof with a crenellated parapet; bigger roofs carry a small tiled dome. */
-function flatRoof(mb: MB, st: Tier, w: number, d: number, x: number, z: number, y0: number) {
+export function flatRoof(mb: MB, st: Tier, w: number, d: number, x: number, z: number, y0: number) {
   boxB(mb, w + 0.04, 0.06, d + 0.04, st.wall, x, y0, z, { surface: 'plaster' });
   for (const [L, D, ax] of [[w, d, 'x'], [d, w, 'z']] as const) {
     const n = Math.max(2, Math.round(L / 0.16));
@@ -191,7 +192,7 @@ function flatRoof(mb: MB, st: Tier, w: number, d: number, x: number, z: number, 
 }
 
 /** Hipped tile roof with upswept eaves, red bracket beam and ridge ornaments. */
-function asianRoof(mb: MB, st: Tier, w: number, d: number, h: number, x: number, z: number, y0: number, axis: 'x' | 'z' = 'x', ov = 0.16) {
+export function asianRoof(mb: MB, st: Tier, w: number, d: number, h: number, x: number, z: number, y0: number, axis: 'x' | 'z' = 'x', ov = 0.16) {
   const W = w + ov * 2, D = d + ov * 2;
   box(mb, w + 0.06, 0.06, d + 0.06, '#8e2a1e', x, y0 + 0.02, z, { surface: 'wood' });
   hipShape(mb, W * 0.92, D * 0.92, h, x, z, y0 + 0.05, st.roof, st.roofS, axis);
@@ -212,7 +213,7 @@ function asianRoof(mb: MB, st: Tier, w: number, d: number, h: number, x: number,
   } else mb.bead(0.05, st.trim === K.gold ? K.gold : '#2e3236', x, ry + 0.03, z, { surface: 'gold' });
 }
 
-function hipShape(mb: MB, w: number, d: number, h: number, x: number, z: number, y0: number, col: Col, surf: Surface, axis: 'x' | 'z') {
+export function hipShape(mb: MB, w: number, d: number, h: number, x: number, z: number, y0: number, col: Col, surf: Surface, axis: 'x' | 'z') {
   void axis;
   mb.pyramid(w, d, h, col, x, y0, z, { surface: surf });
   const ridge = Math.abs(w - d) * 0.5;
@@ -236,7 +237,7 @@ function nordicRoof(mb: MB, st: Tier, w: number, d: number, h: number, x: number
   }
 }
 
-function gableRoof(mb: MB, st: Tier, w: number, d: number, h: number, x: number, z: number, y0: number, axis: 'x' | 'z' = 'x', ov = 0.09, endWall: Col | null = null) {
+export function gableRoof(mb: MB, st: Tier, w: number, d: number, h: number, x: number, z: number, y0: number, axis: 'x' | 'z' = 'x', ov = 0.09, endWall: Col | null = null) {
   const L = axis === 'x' ? w : d, D = axis === 'x' ? d : w;
   const pitch = Math.atan2(h, D / 2);
   const slope = Math.hypot(h, D / 2) + ov;
@@ -345,7 +346,7 @@ function chimney(mb: MB, x: number, z: number, y0: number, h: number) {
   boxB(mb, 0.1, 0.05, 0.1, '#3a3430', x, y0 + h + 0.04, z, { surface: 'stone' });
 }
 
-function banner(mb: MB, x: number, y: number, z: number, h = 1.1, w = 0.32) {
+export function banner(mb: MB, x: number, y: number, z: number, h = 1.1, w = 0.32) {
   cylB(mb, 0.018, 0.024, h, 8, K.timber, x, y, z, { surface: 'wood' });
   box(mb, 0.02, 0.02, w + 0.06, K.timber, x + 0.02, y + h - 0.04, z, { surface: 'wood' });
   box(mb, 0.012, w * 1.25, w, K.team, x + 0.025, y + h - 0.06 - w * 0.62, z, { team: true, surface: 'cloth' });
@@ -355,24 +356,24 @@ function banner(mb: MB, x: number, y: number, z: number, h = 1.1, w = 0.32) {
 }
 
 /** Long cloth banner hanging flat on a wall facing +X. */
-function wallBanner(mb: MB, x: number, y: number, z: number, h = 0.5, w = 0.2) {
+export function wallBanner(mb: MB, x: number, y: number, z: number, h = 0.5, w = 0.2) {
   box(mb, 0.01, h, w, K.team, x, y - h / 2, z, { team: true, surface: 'cloth' });
   box(mb, 0.012, 0.025, w + 0.04, K.gold, x + 0.002, y, z, { surface: 'gold' });
   box(mb, 0.012, 0.06, 0.03, K.gold, x + 0.004, y - h * 0.45, z, { surface: 'gold' });
 }
 
-function barrel(mb: MB, x: number, z: number, y0 = 0.1, r = 0.075) {
+export function barrel(mb: MB, x: number, z: number, y0 = 0.1, r = 0.075) {
   cylB(mb, r, r * 0.92, r * 2.4, 12, '#8e7353', x, y0, z, { surface: 'wood' });
   for (const k of [0.25, 0.75]) cylB(mb, r * 1.02, r * 1.02, 0.014, 12, K.iron, x, y0 + r * 2.4 * k, z, { surface: 'metal' });
 }
-function crate(mb: MB, x: number, z: number, y0 = 0.1, s = 0.14, ry = 0) {
+export function crate(mb: MB, x: number, z: number, y0 = 0.1, s = 0.14, ry = 0) {
   boxB(mb, s, s, s, K.crate, x, y0, z, { ry, surface: 'wood' });
   box(mb, s * 1.3, 0.014, 0.014, K.timber, x, y0 + s / 2, z + s / 2 + 0.004, { ry, rz: 0.75, surface: 'wood' });
 }
-function sack(mb: MB, x: number, z: number, y0 = 0.1) {
+export function sack(mb: MB, x: number, z: number, y0 = 0.1) {
   mb.bead(0.06, K.sack, x, y0 + 0.05, z, { surface: 'cloth' }, 1.1);
 }
-function woodpile(mb: MB, x: number, z: number, y0 = 0.1, len = 0.5, axis: 'x' | 'z' = 'z') {
+export function woodpile(mb: MB, x: number, z: number, y0 = 0.1, len = 0.5, axis: 'x' | 'z' = 'z') {
   for (let r = 0; r < 3; r++) for (let i = 0; i < 4 - r; i++) {
     const p = (i - (3 - r) / 2) * 0.07;
     if (axis === 'z') cyl(mb, 0.035, 0.035, len, 7, K.log, x + p, y0 + 0.035 + r * 0.06, z, { rx: Math.PI / 2, surface: 'bark' });
@@ -385,7 +386,7 @@ function fence(mb: MB, x0: number, z0: number, x1: number, z1: number, y0 = 0.1)
   for (let i = 0; i <= n; i++) cylB(mb, 0.016, 0.018, 0.24, 6, K.timber, x0 + ((x1 - x0) * i) / n, y0, z0 + ((z1 - z0) * i) / n, { surface: 'wood' });
   for (const h of [0.1, 0.2]) box(mb, len, 0.025, 0.018, '#6a4a30', (x0 + x1) / 2, y0 + h, (z0 + z1) / 2, { ry: ang, surface: 'wood' });
 }
-function cart(mb: MB, x: number, z: number, y0 = 0.1, ry = 0) {
+export function cart(mb: MB, x: number, z: number, y0 = 0.1, ry = 0) {
   mb.push(x, y0, z, 0, ry, 0);
   boxB(mb, 0.34, 0.1, 0.22, '#8a6a46', 0, 0.1, 0, { surface: 'wood' });
   for (const s of [-1, 1]) {
@@ -395,7 +396,7 @@ function cart(mb: MB, x: number, z: number, y0 = 0.1, ry = 0) {
   sack(mb, -0.05, 0, 0.2); sack(mb, 0.07, 0.03, 0.2);
   mb.pop();
 }
-function hay(mb: MB, x: number, z: number, y0 = 0.1) {
+export function hay(mb: MB, x: number, z: number, y0 = 0.1) {
   cyl(mb, 0.1, 0.1, 0.18, 12, K.straw, x, y0 + 0.1, z, { rx: Math.PI / 2, surface: 'thatch' });
 }
 function well(mb: MB, x: number, z: number, y0 = 0.1) {
@@ -808,8 +809,8 @@ const RN_REG: Record<Region, Partial<typeof RN_W>> = {
 };
 /** Tier record for the tier-5 kit, so regional roof helpers can be reused. */
 const rst = (): Tier => ({ wall: RN.stucco, wallS: RN.stuccoS, roof: RN.roof, roofS: RN.roofS, frame: false, stone: true, logs: false, trim: K.gold });
-const CORNERS = [[1, 1], [1, -1], [-1, 1], [-1, -1]] as const;
-const HEMI = new THREE.SphereGeometry(1, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2);
+export const CORNERS = [[1, 1], [1, -1], [-1, 1], [-1, -1]] as const;
+export const HEMI = new THREE.SphereGeometry(1, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2);
 const RIBS = Array.from({ length: 8 }, (_, i) => new THREE.SphereGeometry(1, 2, 10, i * Math.PI / 4 - 0.035, 0.07, 0.04, Math.PI / 2 - 0.04));
 
 /** Low hip roof: a short ridge along the longer side, all four slopes. */
@@ -1268,6 +1269,7 @@ export function hdBuilding(mb: MB, t: string, tier: number, variant: number, reg
 }
 
 function hdBuild(mb: MB, t: string, tier: number, variant: number): boolean {
+  if ((tier >= 6 || t === 'factory') && industrialBuilding(mb, t, variant % 3)) return true;
   if (tier >= 5) switch (t) {
     case 'house': renHouse(mb, variant % 3); return true;
     case 'town_center': renTownCenter(mb); return true;
