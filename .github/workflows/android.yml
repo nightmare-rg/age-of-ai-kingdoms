@@ -1,0 +1,47 @@
+name: Android check
+
+on:
+  push:
+    branches: [claude/android-emulator]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: git worktree add /tmp/old 0adba3c && cd /tmp/old && npm ci && npm run build
+      - run: npm i --no-save playwright
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_tablet
+          ram-size: 4096M
+          cores: 4
+          script: |
+            SHOTS=shots/new npm run check:android; echo "NEW exit $?"
+            SHOTS=shots/old DIST=/tmp/old/dist npm run check:android; echo "OLD exit $?"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-screenshots
+          path: shots
+          if-no-files-found: ignore
