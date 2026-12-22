@@ -22,7 +22,7 @@ const MAX_SLOTS = 6;
 const MAP_TYPES: Settings['mapType'][] = ['arabia', 'black_forest', 'lakes', 'coastal', 'highland', 'oasis', 'islands'];
 
 /** `gate`: connected through the internet port. `guest`: got in with an invite code (not with the host key). */
-interface Client { ws: WebSocket; token: string; name: string; slot: number | null; lastPong: number; gate?: { ip: string; rate: RateLimit }; guest: boolean }
+interface Client { ws: WebSocket; token: string; name: string; slot: number | null; lastPong: number; gate?: { ip: string; rate: RateLimit }; guest: boolean; chatTimes: number[] }
 
 // Argument shapes of every network command (after the player id, which the server adds).
 type Arg = 'ids' | 'id' | 'id?' | 'xy' | 'bool' | 'bool?' | 'stance' | 'bkey' | 'ukey' | 'tech' | 'count' | 'qidx' | 'moveOpts' | 'buysell' | 'res3';
@@ -217,7 +217,7 @@ export async function startHost(opts: HostOptions) {
     const paused = isPaused();
     const justPaused = paused && !wasPaused;
     if (paused !== wasPaused) { wasPaused = paused; broadcastLobby(); }
-    // paused or over: no tick, but chat and other events still go out
+    // paused or over: no tick, but events (game saved) still go out
     if ((paused || game.over) && !game.events.length && !justPaused) return;
     try {
       if (!paused && !game.over) game.tick();
@@ -518,9 +518,15 @@ export async function startHost(opts: HostOptions) {
         return;
       }
       case 'chat': {
-        if (!game || c.slot === null) return;
-        const text = String(m.text).trim().slice(0, 120);
-        if (text) game.events.push({ k: 'msg', text: `${slots[c.slot]?.name ?? c.name}: ${text}` });
+        if (!game || c.slot === null || typeof m.text !== 'string') return;
+        // no control or text-direction characters; clients show the text as plain text, never as HTML
+        const text = m.text.replace(/[\u0000-\u001f\u007f-\u009f\u2028-\u202e\u2066-\u2069]+/g, ' ').trim().slice(0, 120);
+        if (!text) return;
+        const at = Date.now();
+        c.chatTimes = c.chatTimes.filter((t) => at - t < 3000);
+        if (c.chatTimes.length >= 5) { send(c, { t: 'err', text: 'You are writing too fast.' }); return; }
+        c.chatTimes.push(at);
+        for (const o of clients) if (o.slot !== null) send(o, { t: 'chat', o: slotPlayer[c.slot], text, at });
         return;
       }
     }
@@ -600,7 +606,7 @@ export async function startHost(opts: HostOptions) {
   }
 
   const onConnection = (ws: WebSocket, gate?: Client['gate']) => {
-    const c: Client = { ws, token: '', name: 'Player', slot: null, lastPong: Date.now(), gate, guest: false };
+    const c: Client = { ws, token: '', name: 'Player', slot: null, lastPong: Date.now(), gate, guest: false, chatTimes: [] };
     clients.add(c);
     ws.on('error', () => { /* oversized or broken frame: ws closes the connection */ });
     if (gate) setTimeout(() => { if (!c.token) ws.terminate(); }, net?.helloMs ?? 10_000).unref();

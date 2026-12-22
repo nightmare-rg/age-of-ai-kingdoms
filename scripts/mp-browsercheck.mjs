@@ -164,7 +164,7 @@ try {
 
   // chat
   await ipad.evaluate(() => window.app.game.cheat(0, 'hello from the iPad'));
-  const chat = await mac.waitForFunction(() => [...document.querySelectorAll('#toasts *, .toast')].some((e) => e.textContent.includes('hello from the iPad')), null, { timeout: 5000 }).then(() => true, () => false);
+  const chat = await mac.waitForFunction(() => [...document.querySelectorAll('#chat-list > div')].some((e) => e.textContent.includes('hello from the iPad')), null, { timeout: 5000 }).then(() => true, () => false);
   ok(chat, 'chat message shows on the Mac');
 
   // back to the lobby for everyone

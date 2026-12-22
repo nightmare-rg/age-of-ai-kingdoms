@@ -9,7 +9,7 @@ Beta. Für das eigene Netzwerk, über das Internet siehe [internet-multiplayer.m
 3. Teams, Volk und Farbe am eigenen Platz einstellen, mit **+ Add AI player** KI-Gegner dazunehmen. Karte, Regeln, Spieltempo und KI-Gegner stellt nur der Lobby-Besitzer ein (der erste Spieler).
 4. **Start Game** (Lobby-Besitzer) startet für alle.
 
-Im Spiel gilt: Pause (Knopf oder Taste P) hält das Spiel für alle an, fortsetzen darf nur, wer pausiert hat, oder der Lobby-Besitzer. Im Pausenmenü gibt es Chat, Aufgeben, **Back to Lobby** (beendet die Partie für alle) und **Leave**. Der Host speichert jede Minute und beim Beenden, dazu gibt es **Save Game (on the host)** im Pausenmenü. Spielstände lädt der Besitzer in der Lobby. Cheats gibt es im Netzwerkspiel nicht.
+Im Spiel gilt: Pause (Knopf oder Taste P) hält das Spiel für alle an, fortsetzen darf nur, wer pausiert hat, oder der Lobby-Besitzer. Chat: **Enter** oder der Knopf unten links öffnet das Eingabefeld, Enter schickt ab, Esc schließt. Nachrichten stehen unten links mit Name und Uhrzeit und verblassen nach zwei Minuten, bei offenem Chat ist der ganze Verlauf zu sehen. Im Pausenmenü gibt es Chat, Aufgeben, **Back to Lobby** (beendet die Partie für alle) und **Leave**. Der Host speichert jede Minute und beim Beenden, dazu gibt es **Save Game (on the host)** im Pausenmenü. Spielstände lädt der Besitzer in der Lobby. Cheats gibt es im Netzwerkspiel nicht.
 
 Verliert ein Gerät die Verbindung (iPad gesperrt, WLAN weg), pausiert das Spiel mit „Waiting for …“. Das Gerät kommt über **LAN Multiplayer** wieder auf seinen Platz. Hat das Gerät seinen Speicher verloren (anderer Browser, privates Fenster), bietet die Lobby **Play as …** für den freien Platz an.
 

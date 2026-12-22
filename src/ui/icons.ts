@@ -34,6 +34,7 @@ export const ICON: Record<string, string> = {
   army: S('<path d="M5 19L17 7M14 5l4 0 0 4" stroke="#e0e6ee" stroke-width="2.6" fill="none"/><path d="M19 19L7 7M10 5L6 5 6 9" stroke="#e0e6ee" stroke-width="2.6" fill="none"/><circle cx="12" cy="20" r="2" fill="#c0392b"/>'),
   home: S('<path d="M3 12l9-8 9 8v9H3z" fill="#d8b070"/><path d="M1 12l11-10 11 10" stroke="#a5432e" stroke-width="2.4" fill="none"/><rect x="10" y="14" width="4" height="7" fill="#5a3a1e"/>'),
   box: S('<rect x="4" y="4" width="16" height="16" rx="1" fill="#7be07a22" stroke="#7be07a" stroke-width="2" stroke-dasharray="3 2"/>'),
+  chat: S('<path d="M4 4h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9l-5 4.5V17H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z" fill="#f0c860"/><path d="M6 8.5h12M6 12.5h8" stroke="#3a2a12" stroke-width="1.8" stroke-linecap="round"/>'),
   close: S('<path d="M6 6l12 12M18 6L6 18" stroke="#f4ecd8" stroke-width="3" stroke-linecap="round"/>'),
   speed: S('<path d="M3 5l8 7-8 7zM12 5l8 7-8 7z" fill="#f0c860"/>'),
   pause: S('<rect x="6" y="4" width="4" height="16" fill="#f0c860"/><rect x="14" y="4" width="4" height="16" fill="#f0c860"/>'),
