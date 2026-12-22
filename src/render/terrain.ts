@@ -244,9 +244,11 @@ export class Terrain {
     for (let y = at(y0); y <= at(y1); y++) for (let x = at(x0); x <= at(x1); x++) yield* this.decos[y * this.decoW + x];
   }
 
-  updateFog(explored: Uint8Array, visible: Uint8Array) {
+  /** worn: tiles with trodden earth around buildings (kept in the green channel). */
+  updateFog(explored: Uint8Array, visible: Uint8Array, worn: Iterable<number> = []) {
     const d = new Uint32Array(this.fogData.buffer);
-    for (let i = 0; i < d.length; i++) d[i] = visible[i] ? 0xffffffff : explored[i] ? 0xff7d7d7d : 0xff000000;
+    for (let i = 0; i < d.length; i++) d[i] = visible[i] ? 0xffffffff : explored[i] ? 0xff7dff7d : 0xff00ff00;
+    for (const i of worn) this.fogData[i * 4 + 1] = 0;
     this.fogTex.needsUpdate = true;
   }
 

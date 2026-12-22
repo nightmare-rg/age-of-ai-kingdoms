@@ -374,6 +374,17 @@ export class Renderer {
     this.updateCamera();
   }
 
+  /** Tiles under and right around the buildings the player knows. */
+  private *wornTiles() {
+    const g = this.game, S = g.grid.size;
+    for (const b of g.buildings.values()) {
+      if (b.t === 'farm' || b.t === 'dock' || !g.canSee(b)) continue;
+      const n = g.bsize(b);
+      if (n < 2) continue;
+      for (let y = Math.max(0, b.y); y < Math.min(S, b.y + n); y++) for (let x = Math.max(0, b.x); x < Math.min(S, b.x + n); x++) yield y * S + x;
+    }
+  }
+
   /** Ground point (sim x,y) under a screen pixel. */
   groundAt(sx: number, sy: number, fixedH?: number): { x: number; y: number } | null {
     const ndc = new THREE.Vector2((sx / this.width) * 2 - 1, -(sy / this.height) * 2 + 1);
@@ -731,7 +742,7 @@ export class Renderer {
     this.fog.cloudT.value = this.time;
     if (this.lastFog !== g.visVersion) {
       this.lastFog = g.visVersion;
-      this.terrain.updateFog(g.explored, g.visible);
+      this.terrain.updateFog(g.explored, g.visible, this.wornTiles());
     }
     B.begin();
     const sel = this.view.selection;

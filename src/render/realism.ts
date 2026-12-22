@@ -131,6 +131,8 @@ export function applyModelScans(shader: Shader, atlas: ScanAtlas, wind?: { value
         scanAlbedo = vec4(foliageTexel.rgb * 1.12, 1.0);
         scanProperties = vec3(1.0, 1.05, 0.0);
       }
+      // the plaster scan is green with moss: use its relief only, the wall keeps its own colour
+      if (abs(vSurface - 2.0) < 0.5) scanAlbedo.rgb = vec3(0.72, 0.68, 0.6) * (0.45 + 3.2 * dot(scanAlbedo.rgb, vec3(0.333)));
       diffuseColor.rgb *= scanAlbedo.rgb;
       diffuseColor.rgb *= mix(0.65, 1.0, scanProperties.r);
     `)
@@ -215,6 +217,11 @@ export function makeGroundMaterial(atlas: ScanAtlas, mask: THREE.Texture, fog: F
         float totalWeight = dot(weights, vec4(1.0));
         float snow = 1.0 - smoothstep(0.05, 0.4, totalWeight);
         weights /= max(totalWeight, 0.001);
+        // worn earth around buildings (green channel of the fog map), frayed by a little noise
+        float worn = 1.0 - texture2D(fogMap, vGroundPos.xz / worldSize).g;
+        float fray = sin(vGroundPos.x * 5.1 + sin(vGroundPos.z * 3.7) * 1.9) * sin(vGroundPos.z * 4.3 + sin(vGroundPos.x * 2.9) * 1.7);
+        worn = smoothstep(0.25, 0.8, worn + fray * 0.16) * 0.8 * (1.0 - snow);
+        weights = mix(weights, vec4(0.0, 1.0, 0.0, 0.0), worn);
         float slope = 1.0 - abs(normalize(vNormal).y);
         // vNormal is in view space: derive the actual terrain slope from position derivatives.
         vec3 gn = normalize(cross(dFdx(vGroundPos), dFdy(vGroundPos)));
@@ -246,6 +253,6 @@ export function makeGroundMaterial(atlas: ScanAtlas, mask: THREE.Texture, fog: F
       `);
     applyFogToShader(shader, fog);
   };
-  material.customProgramCacheKey = () => 'realism-ground-v4';
+  material.customProgramCacheKey = () => 'realism-ground-v5';
   return material;
 }

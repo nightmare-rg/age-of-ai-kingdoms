@@ -71,8 +71,9 @@ const cylB = (mb: MB, rt: number, rb: number, h: number, seg: number, c: Col, x:
 
 function plinth(mb: MB, w: number, d: number, h = 0.1) {
   // deep footing: on slopes the downhill side shows a built-up stone foundation
-  boxB(mb, w, h + 1.6, d, K.dstone, 0, -1.6, 0, { surface: 'stone' });
-  boxB(mb, w - 0.06, 0.025, d - 0.06, '#9a8a6c', 0, h, 0, { surface: 'soil' });
+  boxB(mb, w - 0.12, h + 1.6, d - 0.12, K.dstone, 0, -1.6, 0, { surface: 'stone' });
+  // a low bank of trodden earth instead of a hard square slab
+  cylB(mb, (w - 0.16) * Math.SQRT1_2, (w + 0.24) * Math.SQRT1_2, h + 0.045, 4, '#a89878', 0, -0.02, 0, { surface: 'soil', ry: Math.PI / 4 });
 }
 
 /** Walls of a block (centre x,z; footprint w×d; from y0 up h). */

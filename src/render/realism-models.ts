@@ -204,13 +204,13 @@ export function realisticDeco(mb: MB, type: string, variant: number): boolean {
   }
   if (type === 'grass' || type === 'flower') {
     // painted grass cards (true colour in the texture, gentle per-variant tint)
-    const tint = ['#eceedc', '#e2e8cf', '#efe8d2', '#dce3c8'][variant % 4];
-    grassTuft(mb, 0.34 + rnd() * 0.12, 0.19 + rnd() * 0.07, tint, type === 'flower' ? 1 : 0, rnd() * 3, 3 + (variant % 2));
+    const tint = ['#d9dbc4', '#ced4b8', '#dbd3bb', '#c8cfb2'][variant % 4];
+    grassTuft(mb, 0.27 + rnd() * 0.1, 0.14 + rnd() * 0.06, tint, type === 'flower' ? 1 : 0, rnd() * 3, 3 + (variant % 2));
     return true;
   }
   if (type === 'drygrass') {
     // Arabia: sun-dried tussocks, a little taller and sparser than meadow grass
-    grassTuft(mb, 0.4 + rnd() * 0.14, 0.22 + rnd() * 0.08, ['#f2eadc', '#e8e0cc', '#f4ecd4', '#e2d8c0'][variant % 4], 2, rnd() * 3, 3 + (variant % 2));
+    grassTuft(mb, 0.3 + rnd() * 0.12, 0.15 + rnd() * 0.07, ['#d6cab0', '#c8bca2', '#dccfb4', '#beb298'][variant % 4], 2, rnd() * 3, 3 + (variant % 2));
     return true;
   }
   if (type === 'scrub') {
