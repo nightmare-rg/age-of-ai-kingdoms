@@ -1,0 +1,100 @@
+// The chat in Chrome on an Android emulator or a connected device, with the real on-screen keyboard:
+//   npm run build && npm run check:android     (one device in "adb devices", Playwright installed)
+// DIST: another build to check, SHOTS: folder for screenshots.
+import { execFileSync } from 'node:child_process';
+import { mkdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { startHost } from '../server/server.ts';
+import { closedProblems, openProblems, startMatch } from './chat-in-page.mjs';
+const { _android } = createRequire(import.meta.url)('playwright');
+
+const adb = (...a) => execFileSync('adb', a, { encoding: 'utf8' }).trim();
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const SHOTS = process.env.SHOTS ?? 'shots';
+mkdirSync(SHOTS, { recursive: true });
+let failed = 0;
+const report = (what, problems) => { if (problems.length) failed++; console.log(`${problems.length ? 'FAIL' : 'PASS'}  ${what}${problems.length ? ': ' + problems.join('; ') : ''}`); };
+async function until(f, what, ms = 20000) {
+  for (const t0 = Date.now(); !(await f());) { if (Date.now() - t0 > ms) throw new Error('timeout: ' + what); await sleep(300); }
+}
+
+const host = await startHost({ port: 0, log: () => {}, dist: process.env.DIST ?? new URL('../dist', import.meta.url).pathname });
+adb('reverse', `tcp:${host.port}`, `tcp:${host.port}`);
+adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '1');
+adb('shell', 'settings', 'put', 'system', 'accelerometer_rotation', '0');
+adb('shell', 'settings', 'put', 'system', 'user_rotation', '0');
+adb('shell', 'pm', 'grant', 'com.android.chrome', 'android.permission.POST_NOTIFICATIONS'); // otherwise Chrome covers the page with a question
+const [device] = await _android.devices();
+console.log(`${device.model()}, Android ${adb('shell', 'getprop', 'ro.build.version.release')}, Chrome ${/versionName=(\S+)/.exec(adb('shell', 'dumpsys', 'package', 'com.android.chrome'))?.[1]}`);
+/** A finger tap by Android itself: taps from the test driver do not open the keyboard. */
+async function osTap(p, selector) {
+  // where the page starts on the screen: tap once without effect and compare
+  const [w, h] = await p.evaluate(() => {
+    window.addEventListener('pointerdown', (e) => { window.tapAt = [e.clientX, e.clientY]; e.stopImmediatePropagation(); e.preventDefault(); }, { capture: true, once: true });
+    window.tapAt = null;
+    return [screen.width * devicePixelRatio, screen.height * devicePixelRatio];
+  });
+  const probe = [Math.round(w * 0.5), Math.round(h * 0.4)];
+  adb('shell', 'input', 'tap', ...probe.map(String));
+  await until(() => p.evaluate(() => !!window.tapAt), 'probe tap');
+  const [x, y] = await p.evaluate(([px, py, sel]) => {
+    const d = devicePixelRatio, r = document.querySelector(sel).getBoundingClientRect();
+    return [px + (r.x + r.width / 2 - window.tapAt[0]) * d, py + (r.y + r.height / 2 - window.tapAt[1]) * d];
+  }, [...probe, selector]);
+  adb('shell', 'input', 'tap', String(Math.round(x)), String(Math.round(y)));
+}
+
+let ctx;
+try {
+  await device.shell('am force-stop com.android.chrome');
+  ctx = await device.launchBrowser({ hasTouch: true });
+  const p = ctx.pages()[0] ?? await ctx.newPage();
+  const errors = [];
+  p.on('pageerror', (e) => errors.push(e.message));
+  await p.addInitScript(() => {
+    localStorage.setItem('aoak-prefs', JSON.stringify({ quality: 'low', realism: false, haze: false, muted: true }));
+    // the emulator's software graphics crash on the 3D scene; the controls under test are plain HTML
+    const nop = () => {};
+    for (const f of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced', 'drawRangeElements', 'generateMipmap', 'blitFramebuffer']) WebGL2RenderingContext.prototype[f] = nop;
+  });
+  await p.goto(`http://localhost:${host.port}`, { timeout: 90000 });
+  await startMatch(p);
+  let sent = 0;
+  for (const rotation of ['0', '1']) {
+    adb('shell', 'settings', 'put', 'system', 'user_rotation', rotation);
+    await sleep(3000);
+    const turn = await p.evaluate(() => (innerWidth > innerHeight ? 'landscape' : 'portrait'));
+    const full = await p.evaluate(() => visualViewport.height);
+    const keyboardUp = async () => (await p.evaluate(() => visualViewport.height)) < full - 100;
+    await osTap(p, '#chat-btn');
+    await until(keyboardUp, 'on-screen keyboard');
+    adb('shell', 'input', 'text', 'need%shelp%sat%sthe%sriver');
+    await p.evaluate(() => window.app.net.send({ t: 'chat', text: 'A long message from another player that needs more than one line on a small screen' }));
+    sent++;
+    await sleep(2500); // keyboard animation
+    const m = await p.evaluate(() => {
+      const v = visualViewport, r = document.getElementById('chat-form').getBoundingClientRect();
+      return { page: `${innerWidth}x${innerHeight}`, layout: document.documentElement.clientHeight, top: v.offsetTop, bottom: v.offsetTop + v.height, form: [r.top, r.bottom], kb: document.getElementById('chat').style.getPropertyValue('--kb'), typed: document.getElementById('chat-input').value };
+    });
+    console.log('      ' + JSON.stringify(m));
+    adb('shell', 'screencap', '-p', '/sdcard/s.png');
+    adb('pull', '/sdcard/s.png', `${SHOTS}/android-${turn}.png`);
+    const problems = await p.evaluate(openProblems, { top: m.top, bottom: m.bottom });
+    if (m.typed !== 'need help at the river') problems.push(`typed text arrived as "${m.typed}"`);
+    report(`${turn}, keyboard up`, problems);
+    await osTap(p, '#chat-form button');
+    await p.waitForFunction((n) => document.querySelectorAll('#chat-list > div').length >= n, ++sent);
+    await until(async () => !(await keyboardUp()), 'keyboard closes after sending');
+    await sleep(1500);
+    report(`${turn}, chat closed again`, await p.evaluate(closedProblems));
+  }
+  report('no script errors', errors);
+} catch (e) {
+  report('run', [e.message.split('\n').slice(0, 3).join(' ')]);
+  try { adb('shell', 'screencap', '-p', '/sdcard/s.png'); adb('pull', '/sdcard/s.png', `${SHOTS}/android-fail.png`); } catch { /* device gone */ }
+}
+await ctx?.close().catch(() => {});
+await device.close();
+await host.close();
+console.log(failed ? `\n${failed} check(s) failed` : '\nall Android checks passed');
+process.exit(failed ? 1 : 0);
