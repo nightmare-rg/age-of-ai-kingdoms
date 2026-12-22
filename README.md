@@ -76,6 +76,7 @@ npm run check:viewport  # rotation, camera proportions and canvas sizing regress
 npm run check:interaction  # mobile sheep commands and food harvesting regression checks
 npm run check:mp   # multiplayer server with two headless clients, repair crew
 npm run check:wishes  # fish, moving on, regrowth, wall archers, Islands and team islands
+npm run check:perf    # path search, ships meeting head-on, size of saves on the biggest map
 node --import tsx scripts/simtest.ts 30 arabia 42   # headless AI-vs-AI soak test
 ```
 
