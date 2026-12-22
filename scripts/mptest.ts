@@ -291,6 +291,7 @@ try {
   // save on the host, abort, load: everyone gets the same seat and the same state back
   a.send({ t: 'pause', on: true });
   await until(() => !!a.lobby?.paused, 3000, 'paused for save');
+  g.updateVisibility(true); // loading does this at once; in a running game it's due every few ticks
   const savedHash = stateHash(g);
   a.send({ t: 'save', name: 'Test Save' });
   await until(() => !!a.lobby?.saves?.some((x) => x.name === 'Test Save'), 3000, 'save listed');

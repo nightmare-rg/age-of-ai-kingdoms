@@ -3016,7 +3016,7 @@ export class Game {
       players: this.players.map((p) => ({ ...p })),
       units: [...this.units.values()].map((u) => ({ ...u, path: null })),
       buildings: [...this.buildings.values()],
-      nodes: [...this.nodes.values()],
+      nodes: packNodes([...this.nodes.values()]),
       relics: [...this.relics.values()],
       explored: rleEncode(this.explored),
       exploredBy: [...this.exploredBy.entries()].map(([o, e]) => [o, rleEncode(e)] as [number, number[]]),
@@ -3035,7 +3035,7 @@ export class Game {
     this.players = s.players;
     // map nodes: clear generated occupancy and re-apply saved state
     this.grid.occ.fill(0); this.grid.block.fill(0); this.grid.wblock.fill(0);
-    for (const n of s.nodes) {
+    for (const n of unpackNodes(s.nodes)) {
       this.nodes.set(n.id, n);
       const i = n.y * this.grid.size + n.x;
       this.grid.occ[i] = n.id;
@@ -3067,7 +3067,8 @@ export interface SaveData {
   players: Player[];
   units: Unit[];
   buildings: Building[];
-  nodes: ResNode[];
+  /** Column by column (see packNodes); older saves have the plain list. */
+  nodes: string[] | ResNode[];
   relics: Relic[];
   explored: number[];
   /** Explored tiles per human player (network games); older saves only have `explored`. */
@@ -3079,6 +3080,41 @@ export interface SaveData {
   /** Trees and shoals waiting to grow back (older saves have none). */
   regrow?: Regrow[];
   ferries?: Ferry[];
+}
+
+/** Columns of a packed node list; the first three as the step from the node before. */
+const NODE_COLS = ['id', 'x', 'y', 't', 'amt', 'max', 'v', 'seen'] as const;
+
+/** A 512 map has 60,000 trees: as plain objects they alone fill the browser's storage. "3*5" is five times 3. */
+function packNodes(list: ResNode[]): string[] {
+  return NODE_COLS.map((c, k) => {
+    const out: string[] = [];
+    let last = '', n = 0;
+    list.forEach((node, i) => {
+      const v = String(k < 3 ? +node[c] - (i ? +list[i - 1][c] : 0) : node[c]);
+      if (v === last) { n++; return; }
+      if (n) out.push(n > 1 ? `${last}*${n}` : last);
+      last = v; n = 1;
+    });
+    if (n) out.push(n > 1 ? `${last}*${n}` : last);
+    return out.join(',');
+  });
+}
+
+function unpackNodes(cols: string[] | ResNode[]): ResNode[] {
+  if (typeof cols[0] !== 'string') return cols as ResNode[];
+  const list: ResNode[] = [];
+  (cols as string[]).forEach((col, k) => {
+    let i = 0, sum = 0;
+    for (const run of col ? col.split(',') : []) {
+      const [v, n = 1] = run.split('*');
+      for (let j = 0; j < +n; j++, i++) {
+        const node = (list[i] ??= { k: 'r' } as ResNode) as unknown as Record<string, number | string>;
+        node[NODE_COLS[k]] = k < 3 ? (sum += +v) : NODE_COLS[k] === 't' ? v : +v;
+      }
+    }
+  });
+  return list;
 }
 
 function rleEncode(a: Uint8Array): number[] {

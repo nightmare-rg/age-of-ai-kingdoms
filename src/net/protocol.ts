@@ -5,7 +5,7 @@ import type { Game, SaveData } from '../sim/game';
 import type { BuildingKey, CivId } from '../data/defs';
 import type { Building, GameEvent, Player, Projectile, ResNode, Settings } from '../sim/types';
 
-export const NET_VERSION = 2;
+export const NET_VERSION = 3;
 
 // ------------------------------------------------------------------ lobby
 

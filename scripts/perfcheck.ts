@@ -71,4 +71,16 @@ const ok = (cond: unknown, msg: string) => { assert(cond, msg); checks++; };
   ok(worked * TICK > 8, `The villager harvests it (${(worked * TICK).toFixed(1)} of 20 s)`);
 }
 
+// 4. A save of the biggest map: the browser keeps about 5 million characters for the autosave and three slots together
+{
+  const g = new Game(settings(512)); g.ais = [];
+  [...g.nodes.values()].slice(0, 500).forEach((n, i) => { n.amt -= i * 0.37; n.seen |= i % 7; });
+  const save = g.save(), json = JSON.stringify(save);
+  ok(json.length < 1.2e6, `Four saves of a 512 map fit (${(json.length / 1e6).toFixed(2)} million characters each)`);
+  const nodes = [...g.nodes.values()];
+  assert.deepEqual([...new Game(save.settings, JSON.parse(json)).nodes.values()], nodes); checks++;
+  // saves written before the short form still load
+  assert.deepEqual([...new Game(save.settings, JSON.parse(JSON.stringify({ ...save, nodes }))).nodes.values()], nodes); checks++;
+}
+
 console.log(`Performance checks passed (${checks}).`);

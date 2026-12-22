@@ -89,6 +89,7 @@ export class App {
   private netTick = 0;
   private lastT = 0;
   private autosaveT = 0;
+  private saveWarned = false;
   private running = false;
   private overShown = false;
   private battleT = 0;
@@ -252,7 +253,10 @@ export class App {
       }
       if (n >= 10) this.acc = 0;
       this.autosaveT += dt;
-      if (this.autosaveT > 60) { this.autosaveT = 0; this.saveTo(SAVE_KEYS[0]); }
+      if (this.autosaveT > 60) {
+        this.autosaveT = 0;
+        if (!this.saveTo(SAVE_KEYS[0]) && !this.saveWarned) { this.saveWarned = true; this.hud.toast('Autosave failed: the storage of this browser is full.', 'bad', 6000); }
+      }
     }
     this.processEvents();
     this.ambientSounds(dt);
