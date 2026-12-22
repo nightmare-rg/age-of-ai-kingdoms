@@ -17,6 +17,7 @@ export interface NetHandlers {
   delta(d: Delta): void;
   chat(o: number, text: string, at: number): void;
   error(text: string): void;
+  denied(text: string): void;
   closed(quiet?: boolean): void;
 }
 
@@ -32,13 +33,16 @@ function defaultName() {
   return /iPad|iPhone/.test(navigator.userAgent) ? 'iPad' : /Macintosh/.test(navigator.userAgent) ? 'Mac' : 'Player';
 }
 
+/** For browsers without storage: the same token for as long as the page is open. */
+const pageToken = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
+
 function token(): string {
   try {
     let t = localStorage.getItem(TOKEN_KEY);
-    if (!t) { t = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join(''); localStorage.setItem(TOKEN_KEY, t); }
+    if (!t) { t = pageToken; localStorage.setItem(TOKEN_KEY, t); }
     return t;
   } catch {
-    return 'tmp-' + Math.random().toString(36).slice(2);
+    return pageToken;
   }
 }
 
@@ -52,17 +56,24 @@ export class NetClient {
   private retry = 0;
   private claim?: number;
 
-  constructor(private h: NetHandlers) {}
+  /** `code`: invite code or host key, needed on the host's internet port */
+  constructor(private h: NetHandlers, readonly code?: string) {}
 
   static url() {
     return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/mp`;
   }
 
+  /** set by available(): did this page come from the host's internet port? */
+  static internet = false;
+
   /** Is this page served by the multiplayer host? */
-  static async available(): Promise<boolean> {
+  static async available(): Promise<false | 'lan' | 'internet'> {
     try {
       const r = await fetch('/mp/info', { cache: 'no-store' });
-      return r.ok && (await r.json()).v === NET_VERSION;
+      if (!r.ok) return false;
+      const i = await r.json();
+      NetClient.internet = !!i.internet;
+      return i.v === NET_VERSION && (i.internet ? 'internet' : 'lan');
     } catch { return false; }
   }
 
@@ -71,7 +82,7 @@ export class NetClient {
     this.closedByUs = false;
     const ws = new WebSocket(NetClient.url());
     this.ws = ws;
-    ws.onopen = () => { this.retry = 0; this.send({ t: 'hello', v: NET_VERSION, token: token(), name: netName(), claim: this.claim }); };
+    ws.onopen = () => { this.retry = 0; this.send({ t: 'hello', v: NET_VERSION, token: token(), name: netName(), claim: this.claim, code: this.code }); };
     ws.onmessage = (e) => this.onMessage(JSON.parse(String(e.data)) as ServerMsg);
     ws.onclose = () => {
       if (this.ws !== ws) return;
@@ -102,6 +113,7 @@ export class NetClient {
       case 'welcome': this.slot = m.you; this.claim = undefined; this.lobby = m.lobby; this.h.lobby(m.lobby); break;
       case 'lobby': this.lobby = m.lobby; this.slot = m.you; if (m.lobby.phase === 'lobby') this.game = null; this.h.lobby(m.lobby); break;
       case 'err': if (m.text.startsWith('Version mismatch')) this.closedByUs = true; this.h.error(m.text); break;
+      case 'denied': this.closedByUs = true; this.h.denied(m.text); break;
       case 'chat': this.h.chat(m.o, m.text, m.at); break;
       case 'kicked':
         this.closedByUs = true;

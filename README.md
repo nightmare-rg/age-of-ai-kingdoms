@@ -7,7 +7,7 @@ Single player against computer opponents — no install, no server.
 
 **▶ Play (single player):** https://nightmare-rg.github.io/age-of-ai-kingdoms/
 
-> **LAN multiplayer (beta):** this fork adds multiplayer for several devices **in your own network only**. It needs the small host server from this repo running on a computer or NAS in that network, so it is not available on the GitHub Pages version above. The mode is in beta; expect rough edges. See [LAN multiplayer](#lan-multiplayer-beta).
+> **LAN multiplayer (beta):** this fork adds multiplayer for several devices in your own network, or [over the internet with an invite code](docs/internet-multiplayer.md). It needs the small host server from this repo running on a computer, NAS or server, so it is not available on the GitHub Pages version above. The mode is in beta; expect rough edges. See [LAN multiplayer](#lan-multiplayer-beta).
 
 This is a fork of [robjos1-coder/age-of-ai-kingdoms](https://github.com/robjos1-coder/age-of-ai-kingdoms). See [What this fork adds](#what-this-fork-adds).
 
@@ -29,7 +29,7 @@ This is a fork of [robjos1-coder/age-of-ai-kingdoms](https://github.com/robjos1-
 
 ## LAN multiplayer (beta)
 
-Works **only inside your own network** and is in **beta**. One machine runs the host, every device opens it in the browser:
+Works inside your own network and is in **beta**. One machine runs the host, every device opens it in the browser:
 
 ```bash
 npm install
@@ -44,7 +44,9 @@ Then open `http://<host-ip>:5300` on each device (Mac, iPad, phone) and choose *
 - **Pause**: the game stops for all with an overlay showing who paused. Only that player or the lobby owner can resume.
 - **Saving**: the host saves every minute and when it stops. The pause menu has a save button, the lobby lists the saved games, and a loaded game starts paused.
 
-Details in [docs/lan-multiplayer.md](docs/lan-multiplayer.md). There is no internet play, no accounts and no encryption: use it in a trusted home network only.
+Details in [docs/lan-multiplayer.md](docs/lan-multiplayer.md). This port has no access control and no encryption: use it in a trusted home network only.
+
+**Over the internet**: the host can open a second, separate port where friends need a random invite code. It is off by default and belongs behind HTTPS. Setup and security notes: [docs/internet-multiplayer.md](docs/internet-multiplayer.md).
 
 ## Features
 
@@ -68,6 +70,7 @@ Details in [docs/lan-multiplayer.md](docs/lan-multiplayer.md). There is no inter
 All additions are by [nightmare-rg](https://github.com/nightmare-rg) on top of the original project:
 
 - **LAN multiplayer (beta)**: host-authoritative Node server (`server/`), lobby with teams, AI players you add or remove yourself, pause for all with an overlay, saving and loading, chat, rejoin after a lost connection, compressed state updates. Docker image for a home server or NAS.
+- **Internet multiplayer (beta)**: the lobby owner creates an invite code or link; guests join through a separate port and cannot change the game setup.
 - **Repair crew**: a villager command (own icon) that keeps repairing damaged own buildings while idle.
 - **Bigger maps**: Huge (216), Giant (256), Enormous (320), Colossal (400) and Ludicrous (512).
 - **Higher population limits**: 250, 300, 400 and 500 in addition to the original 75 to 200.

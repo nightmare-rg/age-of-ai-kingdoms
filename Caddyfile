@@ -1,0 +1,5 @@
+# HTTPS certificate and renewal are automatic. WebSockets need no extra setting.
+{$DOMAIN} {
+	header Strict-Transport-Security "max-age=31536000"
+	reverse_proxy kingdoms:5301
+}

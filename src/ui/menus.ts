@@ -3,6 +3,7 @@ import type { Settings } from '../sim/types';
 import { applyAudioSettings, audioSettings, music, play } from '../audio/sfx';
 import { SAVE_KEYS, type App } from './app';
 import { NetClient, netName, setNetName } from '../net/client';
+import type { LobbyState } from '../net/protocol';
 
 interface SetupPlayer { civ: CivId | 'random'; human: boolean; team: number; diff: number; color: number; name: string }
 
@@ -83,13 +84,18 @@ export class Menus {
         <button class="btn" id="m-civs">Civilizations</button>
         <button class="btn" id="m-help">How to Play</button>
         <button class="btn" id="m-settings">Settings</button>
-        <div class="sub hidden" id="m-lan-info" style="font-size:12px;opacity:.75;max-width:340px">LAN multiplayer (beta) only works in your own network, with the host server from the project running there.</div>
+        <div class="sub hidden" id="m-lan-info" style="font-size:12px;opacity:.75;max-width:340px">Multiplayer (beta) needs the host server from the project, in your own network or on a server of yours.</div>
       </div>
       <div class="version">Single player vs AI · Built with Three.js · Inspired by Age of Empires II and <a style="color:#c8a060" href="https://github.com/alexvilelabah/age-of-ai" target="_blank" rel="noopener">Age of AI</a></div>`);
     this.on('#m-continue', () => this.app.loadFrom(SAVE_KEYS[0]));
     this.on('#m-new', () => this.showSetup());
     this.on('#m-lan', () => this.app.openNet());
-    void NetClient.available().then((yes) => { this.root.querySelector(yes ? '#m-lan' : '#m-lan-info')?.classList.remove('hidden'); });
+    void NetClient.available().then((where) => {
+      const btn = this.root.querySelector(where ? '#m-lan' : '#m-lan-info');
+      if (!btn) return; // the menu was left in the meantime
+      if (where === 'internet') btn.firstChild!.textContent = 'Internet Multiplayer ';
+      btn.classList.remove('hidden');
+    });
     this.on('#m-load', () => this.showLoad(() => this.showMain()));
     this.on('#m-civs', () => this.showCivs());
     this.on('#m-help', () => this.showHelp(() => this.showMain()));
@@ -213,20 +219,25 @@ export class Menus {
     const app = this.app;
     if (!app.game) return;
     const net = !!app.net;
+    const l = app.net?.lobby, mine = app.net?.slot ?? -1;
+    // invited guests cannot save or end the game; the owner can remove them
+    const guest = !!l?.slots[mine]?.net;
+    const kicks = l && l.host === mine ? l.slots.map((s, i) => (s.net && !app.game!.players[i + 1]?.resigned ? `<button class="btn" data-kick="${i}">Remove ${esc(s.name)} from the game</button>` : '')).join('') : '';
     if (!net) app.paused = true;
     app.hud.hideTip();
     this.open(`
       <h2 style="text-align:center">Paused</h2>
       <div class="menu-btns">
         <button class="btn primary" id="p-resume">${net ? 'Back to the Game' : 'Resume'}</button>
-        ${net ? `<button class="btn" id="p-netpause">${app.paused ? 'Resume for Everyone' : 'Pause for Everyone'}</button><button class="btn" id="p-netsave">Save Game (on the host)</button>` : `<button class="btn" id="p-save">Save Game</button>
+        ${net ? `<button class="btn" id="p-netpause">${app.paused ? 'Resume for Everyone' : 'Pause for Everyone'}</button>${guest ? '' : '<button class="btn" id="p-netsave">Save Game (on the host)</button>'}` : `<button class="btn" id="p-save">Save Game</button>
         <button class="btn" id="p-load">Load Game</button>`}
         <button class="btn" id="p-obj">Objectives &amp; Scores</button>
         <button class="btn" id="p-settings">Settings</button>
         <button class="btn" id="p-help">How to Play</button>
         <div class="row" style="flex-wrap:nowrap"><input type="text" id="p-cheat" placeholder="${net ? 'Chat message' : 'Chat / cheat code'}" style="flex:1;min-width:0" autocomplete="off" autocapitalize="off"><button class="btn small" id="p-cheat-go">Send</button></div>
         <button class="btn danger" id="p-resign">Resign</button>
-        ${net ? '<button class="btn" id="p-lobby">Back to Lobby (ends the game for everyone)</button><button class="btn" id="p-quit">Leave (others wait for you)</button>' : '<button class="btn" id="p-quit">Save &amp; Quit to Menu</button>'}
+        ${kicks}
+        ${net ? (guest ? '' : '<button class="btn" id="p-lobby">Back to Lobby (ends the game for everyone)</button>') + '<button class="btn" id="p-quit">Leave (others wait for you)</button>' : '<button class="btn" id="p-quit">Save &amp; Quit to Menu</button>'}
       </div>`, true);
     this.on('#p-resume', () => this.resume());
     const sendCheat = () => {
@@ -252,6 +263,12 @@ export class Menus {
       this.resume();
     });
     this.on('#p-lobby', () => { if (confirm('End this game for all players and return to the lobby?')) app.net?.send({ t: 'abort' }); });
+    this.on('[data-kick]', (el) => {
+      const i = +el.dataset.kick!;
+      if (!confirm(`Remove ${l!.slots[i].name}? Their nation resigns and the game goes on.`)) return;
+      app.net?.send({ t: 'kick', slot: i });
+      this.resume();
+    });
     this.on('#p-resign', () => {
       if (!confirm('Resign this game?')) return;
       const g = app.game!;
@@ -442,7 +459,30 @@ export class Menus {
     this.showScores(true);
   }
 
-  // ------------------------------------------------------------------ LAN multiplayer lobby
+  // ------------------------------------------------------------------ multiplayer lobby
+
+  /** Internet port: ask for the name and the invite code (the owner enters the host key instead). */
+  showJoin(code = '', error = '') {
+    this.open(`
+      <h2>Join a Game <small style="opacity:.6">beta</small></h2>
+      ${error ? `<div class="civinfo" id="j-err" style="color:#e06a5a">${esc(error)}</div>` : ''}
+      <label class="f">Your name<input type="text" id="j-name" maxlength="16" value="${esc(netName())}" autocomplete="off"></label>
+      <label class="f" style="margin-top:10px">Invite code<input type="text" id="j-code" maxlength="128" value="${esc(code)}" placeholder="XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+      <div class="row" style="margin-top:16px;justify-content:space-between"><button class="btn" id="j-back">Back</button><button class="btn primary" id="j-go">Join ▶</button></div>`);
+    const val = (id: string) => this.root.querySelector<HTMLInputElement>(id)!.value.trim();
+    const go = () => { if (val('#j-name')) setNetName(val('#j-name')); this.app.openNet(undefined, val('#j-code')); };
+    this.root.querySelectorAll('input').forEach((el) => el.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') go(); }));
+    this.on('#j-go', go);
+    this.on('#j-back', () => this.showMain());
+  }
+
+  /** Lobby owner: the invite code for friends outside the own network. */
+  private inviteHtml(n: NonNullable<LobbyState['internet']>) {
+    if (!n.code) return '<h3>Invite over the Internet</h3><div class="row"><button class="btn small" id="n-invite">Create invite code</button></div>';
+    return `<h3>Invite over the Internet</h3>
+      <div class="civinfo">Code <b id="n-code" style="color:var(--gold);font-size:18px;letter-spacing:1px;user-select:all">${esc(n.code)}</b> · valid until ${new Date(n.expires!).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}<br>Anyone who has it can join. Send it only to friends.</div>
+      <div class="row"><button class="btn small" id="n-copy">Copy link</button><button class="btn small" id="n-invite">New code</button><button class="btn small" id="n-invite-off">Turn off</button></div>`;
+  }
 
   showNetLobby() {
     const app = this.app;
@@ -458,7 +498,7 @@ export class Menus {
     this.lobbyKey = key;
     const link = `http://${location.host}`;
     if (!l) {
-      this.open(`<h2>LAN Multiplayer <small style="opacity:.6">beta</small></h2><div class="sub">Connecting to ${esc(location.host)}…</div>
+      this.open(`<h2>Multiplayer <small style="opacity:.6">beta</small></h2><div class="sub">Connecting to ${esc(location.host)}…</div>
         <div class="row" style="margin-top:16px"><button class="btn" id="n-back">Back</button></div>`);
       this.on('#n-back', () => app.leaveNet());
       return;
@@ -474,25 +514,26 @@ export class Menus {
       const dis = edit ? '' : ' disabled';
       const who = s.kind === 'ai'
         ? `<select data-f="diff"${dis}>${DIFFS.map((d, k) => `<option value="${k}"${k === s.diff ? ' selected' : ''}>${d}</option>`).join('')}</select>`
-        : `<div style="font-size:12px;text-align:center;color:${s.connected ? 'var(--gold)' : '#e06a5a'}">${i === mine ? 'You' : 'Human'}${s.connected ? '' : ' · offline'}</div>`;
+        : `<div style="font-size:12px;text-align:center;color:${s.connected ? 'var(--gold)' : '#e06a5a'}">${i === mine ? 'You' : 'Human'}${s.connected ? '' : ' · offline'}${s.net ? ' · internet' : ''}</div>`;
       return `<div class="prow" data-i="${i}">
         <div class="sw" style="background:${PLAYER_COLORS[s.color]}" ${edit ? 'data-act="color"' : ''} title="${PLAYER_COLOR_NAMES[s.color]}"></div>
         ${i === mine && !inGame ? `<input type="text" id="n-name" value="${esc(s.name)}" maxlength="16">` : `<div style="padding:0 6px">${esc(s.name)}</div>`}
         <select data-f="civ"${dis}>${civOpts(s.civ)}</select>
         ${who}
         <select data-f="team"${dis}>${teamOpts(s.team)}</select>
-        ${(s.kind === 'ai' || !s.connected) && !inGame && owner ? `<button class="x" data-act="del" aria-label="${s.kind === 'ai' ? 'Remove AI' : 'Remove offline player'}">✕</button>` : '<span class="xs"></span>'}
+        ${(s.kind === 'ai' || !s.connected) && !inGame && owner ? `<button class="x" data-act="del" aria-label="${s.kind === 'ai' ? 'Remove AI' : 'Remove offline player'}">✕</button>` : s.net && owner && !inGame ? '<button class="x" data-act="kick" aria-label="Remove player">✕</button>' : '<span class="xs"></span>'}
       </div>`;
     }).join('');
     const sel = (id: string, opts: [string | number, string][], v: string | number) => `<select id="${id}"${inGame || !owner ? ' disabled' : ''}>${opts.map(([k, n]) => `<option value="${k}"${String(k) === String(v) ? ' selected' : ''}>${n}</option>`).join('')}</select>`;
     const takeover = inGame && mine === null ? l.slots.map((s, i) => (s.kind === 'human' && !s.connected ? `<button class="btn" data-claim="${i}">Play as ${esc(s.name)}</button>` : '')).join('') : '';
     this.open(`
-      <h2>LAN Multiplayer <small style="opacity:.6">beta</small></h2>
-      <div class="sub">Other players open <b style="color:var(--gold)">${esc(link)}</b> on the same network.</div>
+      <h2>Multiplayer <small style="opacity:.6">beta</small></h2>
+      ${!NetClient.internet ? `<div class="sub">Other players open <b style="color:var(--gold)">${esc(link)}</b> on the same network.</div>` : ''}
       ${inGame ? `<div class="civinfo">A game is running${l.paused ? ` (${esc(l.pauseReason ?? 'paused')})` : ''}.${mine !== null ? ' Rejoining…' : takeover ? ' Pick your seat:' : ' Every seat is taken.'}</div><div class="menu-btns">${takeover}</div>` : ''}
       <h3>Players</h3>
       ${rows}
       ${inGame ? '' : owner ? `<div class="row"><button class="btn small" id="n-add" ${l.slots.length >= 6 ? 'disabled' : ''}>+ Add AI player</button></div>` : `<div class="help">${esc(l.slots[l.host ?? -1]?.name ?? 'The lobby owner')} sets up the map, the rules and the AI players. You choose your nation and team.</div>`}
+      ${!inGame && l.internet ? this.inviteHtml(l.internet) : ''}
       ${!inGame && l.saves?.length ? `<h3>Saved Games</h3><div class="menu-btns">${l.saves.map((sv) => `<button class="btn" data-load="${esc(sv.file)}" ${owner ? '' : 'disabled'}>${esc(sv.name)} · ${fmtTime(sv.time)} · ${new Date(sv.t).toLocaleString()}<br><small style="opacity:.7">${esc(sv.players)}</small></button>`).join('')}</div>` : ''}
       <h3>Map &amp; Rules</h3>
       <div class="grid2">
@@ -525,6 +566,7 @@ export class Menus {
         send({ t: 'slot', slot: i, patch: { color: c } });
       });
       row.querySelector('[data-act=del]')?.addEventListener('click', () => send({ t: 'removeSlot', slot: i }));
+      row.querySelector('[data-act=kick]')?.addEventListener('click', () => { if (confirm(`Remove ${s.name}? The invite code changes too.`)) send({ t: 'kick', slot: i }); });
     });
     const name = this.root.querySelector<HTMLInputElement>('#n-name');
     name?.addEventListener('change', () => { const v = name.value.trim(); if (v && mine !== null) { setNetName(v); send({ t: 'slot', slot: mine, patch: { name: v } }); } });
@@ -536,6 +578,14 @@ export class Menus {
     rule('n-map', 'mapType', false); rule('n-size', 'mapSize', true); rule('n-res', 'startRes', false); rule('n-age', 'startAge', true);
     rule('n-pop', 'popCap', true); rule('n-vic', 'victory', false); rule('n-rev', 'reveal', false); rule('n-speed', 'speed', true);
     this.root.querySelector<HTMLSelectElement>('#n-isle')?.addEventListener('change', (e) => send({ t: 'rules', patch: { teamIslands: (e.target as HTMLSelectElement).value === '1' } }));
+    this.on('#n-invite', () => send({ t: 'invite', on: true }));
+    this.on('#n-invite-off', () => send({ t: 'invite', on: false }));
+    this.on('#n-copy', (el) => {
+      const url = `${(l.internet!.url ?? location.origin).replace(/\/$/, '')}/#join=${l.internet!.code}`;
+      // the clipboard only works on https pages; the lobby in the own network runs on http
+      if (navigator.clipboard) void navigator.clipboard.writeText(url).then(() => { el.textContent = 'Copied ✓'; }, () => prompt('Copy this link:', url));
+      else prompt('Copy this link:', url);
+    });
     this.on('#n-add', () => send({ t: 'addAi' }));
     this.on('#n-start', () => {
       const teams = new Set(l.slots.map((p, k) => (p.team ? 't' + p.team : 'p' + k)));
@@ -545,7 +595,7 @@ export class Menus {
     });
     this.on('[data-load]', (el) => { if (confirm('Load this saved game for everyone? Players get their nations back by device or by name.')) send({ t: 'load', file: el.dataset.load! }); });
     this.on('#n-abort', () => { if (confirm('End the running game for everyone?')) send({ t: 'abort' }); });
-    this.on('[data-claim]', (el) => { net.close(); app.net = null; app.openNetClaim(+el.dataset.claim!); });
+    this.on('[data-claim]', (el) => { net.close(); app.net = null; app.openNetClaim(+el.dataset.claim!, net.code); });
     this.on('#n-back', () => app.leaveNet());
     void netName;
   }

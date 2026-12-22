@@ -1,5 +1,6 @@
-// LAN multiplayer host: serves the built game (dist/) and runs the authoritative simulation.
+// Multiplayer host: serves the built game (dist/) and runs the authoritative simulation.
 // Start: node --import tsx server/server.ts   (PORT, DIST env vars; default 5300, ./dist)
+// PORT is for the own network. INTERNET_PORT (off by default) opens a second port that asks for an invite code: docs/internet-multiplayer.md
 
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises';
@@ -7,6 +8,7 @@ import { writeFileSync, renameSync, mkdirSync } from 'node:fs';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { networkInterfaces } from 'node:os';
 import { WebSocketServer, type WebSocket } from 'ws';
+import { AttemptLimiter, clientIp, makeCode, normalizeCode, RateLimit, sameSecret } from './gate';
 import { Game, TICK, type SaveData } from '../src/sim/game';
 import type { Settings } from '../src/sim/types';
 import { BUILDINGS, CIV_LIST, POP_CAPS, TECH_BY_ID, UNITS } from '../src/data/defs';
@@ -19,7 +21,8 @@ const AI_NAMES = ['Charlemagne', 'Joan of Arc', 'Saladin', 'Genghis Khan', 'Barb
 const MAX_SLOTS = 6;
 const MAP_TYPES: Settings['mapType'][] = ['arabia', 'black_forest', 'lakes', 'coastal', 'highland', 'oasis', 'islands'];
 
-interface Client { ws: WebSocket; token: string; name: string; slot: number | null; lastPong: number; chatTimes: number[] }
+/** `gate`: connected through the internet port. `guest`: got in with an invite code (not with the host key). */
+interface Client { ws: WebSocket; token: string; name: string; slot: number | null; lastPong: number; gate?: { ip: string; rate: RateLimit }; guest: boolean; chatTimes: number[] }
 
 // Argument shapes of every network command (after the player id, which the server adds).
 type Arg = 'ids' | 'id' | 'id?' | 'xy' | 'bool' | 'bool?' | 'stance' | 'bkey' | 'ukey' | 'tech' | 'count' | 'qidx' | 'moveOpts' | 'buysell' | 'res3';
@@ -30,8 +33,8 @@ const ARGS: Record<NetCommand, Arg[]> = {
   cmdBuildWall: ['ids', 'bkey', 'xy', 'xy', 'xy', 'xy'], cmdTrain: ['id', 'ukey', 'count'], cmdResearch: ['id', 'tech'],
   cmdCancel: ['id', 'qidx'], cmdRally: ['id', 'xy', 'xy', 'id?'], cmdMarket: ['buysell', 'res3'], cmdScout: ['ids'], cmdRepairCrew: ['ids'], cmdReseed: ['ids', 'bool'],
 };
-/** Player names end up in HTML on the other devices: no markup characters. */
-const cleanName = (v: unknown) => (typeof v === 'string' ? v.replace(/[<>&"']/g, '').trim().slice(0, 16) : '');
+/** Player names end up in HTML on the other devices and in the log: no markup or control characters. */
+const cleanName = (v: unknown) => (typeof v === 'string' ? v.replace(/[<>&"'\p{C}]/gu, '').trim().slice(0, 16) : '');
 const isId = (v: unknown) => Number.isInteger(v) && (v as number) > 0 && (v as number) < 2 ** 31;
 /** Returns cleaned arguments, or null when the message does not fit the command. */
 export function checkArgs(c: NetCommand, a: unknown[], mapSize: number): unknown[] | null {
@@ -68,12 +71,17 @@ export function checkArgs(c: NetCommand, a: unknown[], mapSize: number): unknown
 }
 interface SlotState extends LobbySlot { token?: string; offlineSince?: number }
 
-export interface HostOptions { port: number; dist?: string; log?: (s: string) => void; heartbeatMs?: number; seatGraceMs?: number; saveDir?: string; autosaveMs?: number }
+export interface HostOptions { port: number; /** address the LAN port listens on (default: all) */ bind?: string; dist?: string; log?: (s: string) => void; heartbeatMs?: number; seatGraceMs?: number; saveDir?: string; autosaveMs?: number; internet?: InternetOptions }
+/** The internet port. `key`: lets the owner in without an invite. `trustProxy`: take addresses from X-Forwarded-For. */
+export interface InternetOptions { port: number; publicUrl?: string; key?: string; trustProxy?: boolean; inviteMs?: number; helloMs?: number }
+const MAX_INTERNET_CLIENTS = 60, MAX_PER_IP = 12;
+/** What a message costs a connection from the internet (default 1, see RateLimit): expensive or noisy ones more. */
+const COST: Partial<Record<ClientMsg['t'], number>> = { hello: 40, chat: 10, invite: 10, save: 40, load: 40 };
 
 /** A multiplayer save file: the game plus the lobby seats, so players get their own nations back. */
 interface SaveFile { v: 1; name: string; t: number; rules: LobbyRules; slots: SlotState[]; slotPlayer: number[]; data: SaveData }
 
-export function startHost(opts: HostOptions) {
+export async function startHost(opts: HostOptions) {
   const log = opts.log ?? ((s: string) => console.log(s));
   const dist = opts.dist ? resolve(opts.dist) : null;
   const clients = new Set<Client>();
@@ -90,30 +98,36 @@ export function startHost(opts: HostOptions) {
   let timer: ReturnType<typeof setInterval> | null = null;
   const saveDir = opts.saveDir ? resolve(opts.saveDir) : null;
   let saves: SaveInfo[] = [];
+  const net = opts.internet;
+  if (net?.key && net.key.length < 16) throw new Error('HOST_KEY is too short: use at least 16 random characters.');
+  let invite: { code: string; expires: number } | null = null;
+  const attempts = new AttemptLimiter();
 
   // ---------------------------------------------------------------- lobby helpers
 
-  /** The lobby owner: the first human seat (whoever opened the lobby; the next one if they leave). Only they set up the game. */
-  const hostSlot = () => slots.findIndex((s) => s.kind === 'human');
+  /** The lobby owner: the first human seat (whoever opened the lobby; the next one if they leave). Only they set up the game. Never an invited guest. */
+  const hostSlot = () => slots.findIndex((s) => s.kind === 'human' && !s.net);
   const isHost = (c: Client) => c.slot !== null && c.slot === hostSlot();
 
-  const lobby = (): LobbyState => {
+  const lobby = (c: Client): LobbyState => {
     const st: LobbyState = {
       phase: game ? 'game' : 'lobby',
       rules,
       slots: slots.map(({ token, ...s }) => ({ ...s, connected: s.kind === 'human' ? [...clients].some((c) => c.token === token) : undefined })),
     };
     if (game) { st.paused = isPaused(); st.pauseReason = pauseReason(); st.over = game.over; if (userPaused && pausedBy >= 0) st.pausedBy = pausedBy; }
-    if (saves.length) st.saves = saves;
+    if (saves.length && !c.guest) st.saves = saves;
     const h = hostSlot();
     if (h >= 0) st.host = h;
+    if (net && isHost(c)) st.internet = { url: net.publicUrl, ...invite };
     return st;
   };
   const send = (c: Client, m: ServerMsg) => { if (c.ws.readyState === c.ws.OPEN) c.ws.send(JSON.stringify(m)); };
-  const broadcastLobby = () => { const l = lobby(); for (const c of clients) send(c, { t: 'lobby', lobby: l, you: c.slot }); };
+  const broadcastLobby = () => { for (const c of clients) if (c.token) send(c, { t: 'lobby', lobby: lobby(c), you: c.slot }); };
   const freeColor = () => { const used = new Set(slots.map((s) => s.color)); let c = 1; while (used.has(c) && c < 8) c++; return c; };
   const online = (s: SlotState) => [...clients].some((c) => c.token === s.token);
-  const missingHumans = () => (game ? slots.filter((s) => s.kind === 'human' && !game!.players[slotPlayer[slots.indexOf(s)]]?.defeated && ![...clients].some((c) => c.token === s.token)) : []);
+  const isOut = (s: SlotState) => { const p = game?.players[slotPlayer[slots.indexOf(s)]]; return !!p?.defeated || !!p?.resigned; };
+  const missingHumans = () => (game ? slots.filter((s) => s.kind === 'human' && !isOut(s) && ![...clients].some((c) => c.token === s.token)) : []);
   const pauseReason = () => { const m = missingHumans(); return m.length ? `Waiting for ${m.map((s) => s.name).join(', ')}` : errorPause || (userPaused ? `Paused by ${slots[pausedBy]?.name ?? 'a player'}` : ''); };
   const isPaused = () => !!pauseReason();
 
@@ -130,6 +144,25 @@ export function startHost(opts: HostOptions) {
     const snap = snapshot(game);
     send(c, { t: 'init', you: slotPlayer[c.slot], ...snap });
   };
+
+  // ---------------------------------------------------------------- internet port
+
+  const newInvite = () => { invite = { code: makeCode(), expires: Date.now() + (net?.inviteMs ?? 2 * 3600_000) }; };
+  /** Decides whether a connection on the internet port gets in: its seat, the invite code or the host key. Returns why not. */
+  const refuse = (c: Client, token: string, code: unknown): string | null => {
+    if (!/^[0-9a-f]{24}$/.test(token)) return 'This browser sent no valid device id: reload the page.';
+    const seat = slots.find((s) => s.kind === 'human' && s.token === token);
+    if (seat) { c.guest = !!seat.net; return null; }
+    if (typeof code !== 'string' || !code.trim()) return 'Enter the invite code you got from the host.';
+    const ip = c.gate!.ip;
+    if (attempts.blocked(ip)) return 'Too many wrong codes. Try again in 10 minutes.';
+    if (net?.key && sameSecret(code.trim(), net.key)) { c.guest = false; return null; }
+    if (invite && invite.expires > Date.now() && sameSecret(normalizeCode(code), normalizeCode(invite.code))) { c.guest = true; return null; }
+    attempts.fail(ip);
+    log(`wrong invite code from ${ip}`);
+    return 'This invite code is wrong or no longer valid.';
+  };
+  const deny = (c: Client, text: string) => { send(c, { t: 'denied', text }); c.token = ''; c.slot = null; c.ws.close(); };
 
   // ---------------------------------------------------------------- game
 
@@ -296,8 +329,8 @@ export function startHost(opts: HostOptions) {
     const taken = new Set(slots.filter((x) => x.kind === 'human' && [...clients].some((c) => c.token === x.token)).map((x) => x.token));
     for (const x of slots) {
       if (x.kind !== 'human' || taken.has(x.token)) continue;
-      const c = [...clients].find((k) => k.token && !taken.has(k.token) && k.name.toLowerCase() === x.name.toLowerCase());
-      if (c) { x.token = c.token; taken.add(c.token); }
+      const c = [...clients].find((k) => k.token && !taken.has(k.token) && (!k.guest || x.net) && k.name.toLowerCase() === x.name.toLowerCase());
+      if (c) { x.token = c.token; x.net = c.guest || undefined; taken.add(c.token); }
     }
     for (const x of slots) if (x.kind === 'human' && !taken.has(x.token)) x.offlineSince = Date.now();
     reindex();
@@ -320,17 +353,22 @@ export function startHost(opts: HostOptions) {
     switch (m.t) {
       case 'hello': {
         if (m.v !== NET_VERSION) { send(c, { t: 'err', text: 'Version mismatch: reload the page.' }); c.ws.close(); return; }
-        c.token = String(m.token).slice(0, 64);
+        const tok = String(m.token).slice(0, 64);
+        const no = c.gate ? refuse(c, tok, m.code) : null;
+        if (no) { deny(c, no); return; }
+        c.token = tok;
         c.name = cleanName(m.name) || 'Player';
         // the same device again (reload, lock screen) or a second tab: the newest connection gets the seat
         for (const o of clients) if (o !== c && o.token === c.token) { send(o, { t: 'kicked' }); o.token = ''; o.slot = null; o.ws.close(); }
         let idx = slots.findIndex((s) => s.kind === 'human' && s.token === c.token);
         if (idx < 0 && m.claim !== undefined && game) {
           // a device that lost its token takes over a disconnected human slot
-          const s = slots[m.claim];
-          if (s && s.kind === 'human' && missingHumans().includes(s)) { s.token = c.token; idx = m.claim; }
+          const s = Number.isInteger(m.claim) ? slots[m.claim] : undefined;
+          // (guests only take over seats of other guests, never the owner's)
+          if (s && s.kind === 'human' && (!c.guest || s.net) && missingHumans().includes(s)) { s.token = c.token; s.net = c.guest || undefined; idx = m.claim; }
         }
         if (idx < 0 && !game) {
+          if (slots.length >= MAX_SLOTS && c.guest) { deny(c, 'The lobby is full.'); return; }
           if (slots.length >= MAX_SLOTS) {
             // make room: an offline human seat first, then an AI
             let k = slots.findIndex((s) => s.kind === 'human' && !online(s));
@@ -338,20 +376,20 @@ export function startHost(opts: HostOptions) {
             if (k >= 0) { slots.splice(k, 1); reindex(); }
           }
           if (slots.length < MAX_SLOTS) {
-            slots.push({ kind: 'human', name: c.name, civ: 'random', team: 0, diff: 1, color: freeColor(), token: c.token });
+            slots.push({ kind: 'human', name: c.name, civ: 'random', team: 0, diff: 1, color: freeColor(), token: c.token, net: c.guest || undefined });
             idx = slots.length - 1;
           }
         }
         c.slot = idx >= 0 ? idx : null;
         log(`${c.name} joined${c.slot !== null ? ` as slot ${c.slot + 1}` : ' (watching the lobby)'}`);
-        send(c, { t: 'welcome', you: c.slot, lobby: lobby() });
+        send(c, { t: 'welcome', you: c.slot, lobby: lobby(c) });
         if (game && c.slot !== null) sendInit(c);
         broadcastLobby();
         return;
       }
       case 'slot': {
         if (game) return;
-        const s = slots[m.slot];
+        const s = Number.isInteger(m.slot) ? slots[m.slot] : undefined;
         if (!s || typeof m.patch !== 'object' || m.patch === null) return;
         if (s.kind === 'human' && s.token !== c.token) return; // only your own human slot
         if (s.kind === 'ai' && !isHost(c)) return; // AI seats belong to the lobby owner
@@ -372,10 +410,35 @@ export function startHost(opts: HostOptions) {
         return;
       }
       case 'removeSlot': {
-        const s = slots[m.slot];
+        const s = Number.isInteger(m.slot) ? slots[m.slot] : undefined;
         // AI seats, and seats of players who went offline in the lobby
         if (game || !s || !isHost(c) || (s.kind === 'human' && online(s))) return;
         slots.splice(m.slot, 1);
+        reindex();
+        broadcastLobby();
+        return;
+      }
+      case 'invite': {
+        if (!net || !isHost(c)) return;
+        if (m.on) newInvite(); else invite = null;
+        log(`${c.name} ${m.on ? 'created an invite code' : 'turned the invite code off'}`);
+        broadcastLobby();
+        return;
+      }
+      case 'kick': {
+        const s = Number.isInteger(m.slot) ? slots[m.slot] : undefined;
+        if (!s?.net || !isHost(c)) return;
+        log(`${c.name} removed ${s.name}`);
+        const gone = [...clients].filter((o) => o.token && o.token === s.token);
+        if (game) {
+          // the game goes on without them: their nation resigns and nobody waits for them
+          const p = game.players[slotPlayer[m.slot]];
+          if (p) p.resigned = true;
+          s.token = undefined;
+          if (pausedBy === m.slot) pausedBy = c.slot!;
+        } else slots.splice(m.slot, 1);
+        for (const o of gone) deny(o, 'The lobby owner removed you from the game.');
+        if (invite) newInvite(); // they know the old code
         reindex();
         broadcastLobby();
         return;
@@ -402,7 +465,10 @@ export function startHost(opts: HostOptions) {
         if (err) send(c, { t: 'err', text: err });
         return;
       }
-      case 'abort': if (game && c.slot !== null) { log(`${c.name} ended the game`); stopGame(); } return;
+      case 'abort':
+        if (c.guest && game && !game.over) { send(c, { t: 'err', text: 'Only the lobby owner can end the game for everyone.' }); return; }
+        if (game && c.slot !== null) { log(`${c.name} ended the game`); stopGame(); }
+        return;
       case 'cmd': runCommand(c, m); return;
       case 'pause': {
         if (!game || c.slot === null) return;
@@ -428,6 +494,7 @@ export function startHost(opts: HostOptions) {
       }
       case 'save': {
         if (!game || c.slot === null) return;
+        if (c.guest) { send(c, { t: 'err', text: 'Only the lobby owner can save the game.' }); return; }
         const name = cleanName(m.name) || 'Game';
         saveGame(name).then((ok) => {
           if (!game) return;
@@ -446,6 +513,7 @@ export function startHost(opts: HostOptions) {
         // explicit leave from the lobby frees the seat (a dropped connection keeps it)
         if (!game) { slots = slots.filter((s) => !(s.kind === 'human' && s.token === c.token)); reindex(); }
         c.token = ''; c.slot = null;
+        if (c.gate) c.ws.close();
         broadcastLobby();
         return;
       }
@@ -472,12 +540,15 @@ export function startHost(opts: HostOptions) {
     '.ogg': 'audio/ogg', '.wav': 'audio/wav', '.hdr': 'application/octet-stream', '.ktx2': 'application/octet-stream',
   };
   const fileCache = new Map<string, Buffer>(); // dist/ does not change while the host runs
-  const serveFile = async (req: IncomingMessage, res: ServerResponse) => {
+  const serveFile = async (req: IncomingMessage, res: ServerResponse, internet: boolean) => {
+    res.setHeader('x-content-type-options', 'nosniff');
+    if (internet) { res.setHeader('x-frame-options', 'DENY'); res.setHeader('referrer-policy', 'no-referrer'); }
     const url = new URL(req.url ?? '/', 'http://x');
     if (url.pathname === '/healthz') { res.writeHead(200, { 'content-type': 'text/plain' }); res.end('ok'); return; }
     if (url.pathname === '/mp/info') {
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-      res.end(JSON.stringify({ v: NET_VERSION, phase: game ? 'game' : 'lobby', players: slots.length }));
+      // the internet port says nothing about the lobby to people without a code
+      res.end(JSON.stringify(internet ? { v: NET_VERSION, internet } : { v: NET_VERSION, phase: game ? 'game' : 'lobby', players: slots.length }));
       return;
     }
     if (!dist) { res.writeHead(404); res.end(); return; }
@@ -511,19 +582,41 @@ export function startHost(opts: HostOptions) {
     }
   };
 
-  const http = createServer((req, res) => {
-    serveFile(req, res).catch((e) => { log(`http error: ${(e as Error).message}`); if (!res.headersSent) res.writeHead(500); res.end(); });
+  const serve = (internet: boolean) => createServer((req, res) => {
+    serveFile(req, res, internet).catch((e) => { log(`http error: ${(e as Error).message}`); if (!res.headersSent) res.writeHead(500); res.end(); });
   });
-  const wss = new WebSocketServer({ server: http, path: '/mp', maxPayload: 64 * 1024, perMessageDeflate: { threshold: 1024 } });
-  wss.on('connection', (ws) => {
-    const c: Client = { ws, token: '', name: 'Player', slot: null, lastPong: Date.now(), chatTimes: [] };
+  const http = serve(false);
+  const wsOpts = { path: '/mp', maxPayload: 64 * 1024, perMessageDeflate: { threshold: 1024 } };
+  const wss = new WebSocketServer({ ...wsOpts, server: http });
+  wss.on('connection', (ws) => onConnection(ws));
+
+  const netHttp = net ? serve(true) : null;
+  if (net && netHttp) {
+    const origin = net.publicUrl ? new URL(net.publicUrl).origin : null;
+    const netWss = new WebSocketServer({
+      ...wsOpts, server: netHttp,
+      verifyClient: ({ req }: { req: IncomingMessage }) => {
+        if (origin && req.headers.origin && req.headers.origin !== origin) return false; // another website using a visitor's browser
+        const ip = clientIp(req, !!net.trustProxy);
+        const all = [...clients].filter((c) => c.gate);
+        return all.length < MAX_INTERNET_CLIENTS && all.filter((c) => c.gate!.ip === ip).length < MAX_PER_IP;
+      },
+    });
+    netWss.on('connection', (ws, req) => onConnection(ws, { ip: clientIp(req, !!net.trustProxy), rate: new RateLimit() }));
+  }
+
+  const onConnection = (ws: WebSocket, gate?: Client['gate']) => {
+    const c: Client = { ws, token: '', name: 'Player', slot: null, lastPong: Date.now(), gate, guest: false, chatTimes: [] };
     clients.add(c);
+    ws.on('error', () => { /* oversized or broken frame: ws closes the connection */ });
+    if (gate) setTimeout(() => { if (!c.token) ws.terminate(); }, net?.helloMs ?? 10_000).unref();
     ws.on('pong', () => { c.lastPong = Date.now(); });
     ws.on('message', () => { c.lastPong = Date.now(); });
     ws.on('message', (raw) => {
       let m: ClientMsg;
       try { m = JSON.parse(String(raw)); } catch { return; }
       if (!m || typeof m !== 'object') return;
+      if (c.gate && !c.gate.rate.take(Object.hasOwn(COST, m.t) ? COST[m.t] : 1)) { log(`${c.name}: too many messages, dropping`); ws.close(1008); return; }
       if (m.t !== 'hello' && !c.token) return;
       try { onMessage(c, m); } catch (e) { log(`message ${String(m.t)} from ${c.name} failed: ${(e as Error).message}`); }
     });
@@ -536,12 +629,13 @@ export function startHost(opts: HostOptions) {
       for (const s of slots) if (s.kind === 'human' && s.token === c.token && !online(s)) s.offlineSince = Date.now();
       broadcastLobby();
     });
-  });
+  };
 
   // heartbeat: a device that vanished without closing the socket (Wi-Fi gone, iOS suspended) is dropped
   // (a busy page can be slow to answer, so only several missed answers in a row count)
   const beat = opts.heartbeatMs ?? 5000;
   const heartbeat = setInterval(() => {
+    if (invite && invite.expires <= Date.now()) { invite = null; broadcastLobby(); }
     // lobby seats of devices that never came back are freed after a while
     if (!game) {
       const before = slots.length;
@@ -560,15 +654,19 @@ export function startHost(opts: HostOptions) {
   }, opts.autosaveMs ?? 60_000);
   void refreshSaves();
 
-  return new Promise<{ port: number; close: () => Promise<void>; game: () => Game | null; saveNow: () => void }>((res) => {
-    http.listen(opts.port, () => {
+  if (net && netHttp) await new Promise<void>((r) => { netHttp.listen(net.port, r); });
+
+  return new Promise<{ port: number; internetPort?: number; close: () => Promise<void>; game: () => Game | null; saveNow: () => void }>((res) => {
+    http.listen(opts.port, opts.bind, () => {
       const addr = http.address();
       const port = typeof addr === 'object' && addr ? addr.port : opts.port;
+      const na = netHttp?.address();
       res({
         port,
+        internetPort: typeof na === 'object' && na ? na.port : undefined,
         game: () => game,
         saveNow: () => { try { saveGameSync('Autosave'); } catch (e) { log(`final save failed: ${(e as Error).message}`); } },
-        close: () => new Promise((r) => { if (timer) clearInterval(timer); clearInterval(heartbeat); clearInterval(autosave); for (const c of clients) c.ws.terminate(); wss.close(); http.close(() => r()); }),
+        close: () => new Promise((r) => { if (timer) clearInterval(timer); clearInterval(heartbeat); clearInterval(autosave); for (const c of clients) c.ws.terminate(); wss.close(); netHttp?.close(); http.close(() => r()); }),
       });
     });
   });
@@ -579,11 +677,15 @@ if (process.argv[1] && /server\.ts$/.test(process.argv[1])) {
   const port = +(process.env.PORT ?? 5300);
   const dist = process.env.DIST ?? join(process.cwd(), 'dist');
   const saveDir = process.env.SAVE_DIR ?? join(process.cwd(), 'saves');
-  void startHost({ port, dist, saveDir }).then(({ port: p, saveNow }) => {
+  const { LAN_BIND, INTERNET_PORT, PUBLIC_URL, HOST_KEY, TRUST_PROXY } = process.env;
+  const internet = INTERNET_PORT ? { port: +INTERNET_PORT, publicUrl: PUBLIC_URL || undefined, key: HOST_KEY || undefined, trustProxy: TRUST_PROXY === '1' } : undefined;
+  if (internet && !internet.publicUrl?.startsWith('https://')) console.warn('PUBLIC_URL is not an https:// address: codes and the host key would travel unencrypted. See docs/internet-multiplayer.md');
+  void startHost({ port, bind: LAN_BIND || undefined, dist, saveDir, internet }).then(({ port: p, internetPort, saveNow }) => {
     // docker stop / Ctrl+C: keep the running game
     for (const sig of ['SIGTERM', 'SIGINT'] as const) process.on(sig, () => { saveNow(); process.exit(0); });
     const ips = Object.values(networkInterfaces()).flat().filter((i) => i && i.family === 'IPv4' && !i.internal).map((i) => i!.address);
     console.log(`Age of AI: Kingdoms LAN host on port ${p}`);
     for (const ip of ips) console.log(`  http://${ip}:${p}`);
+    if (internetPort) console.log(`Internet port ${internetPort} (invite code needed)${internet?.publicUrl ? `: ${internet.publicUrl}` : ''}`);
   });
 }
