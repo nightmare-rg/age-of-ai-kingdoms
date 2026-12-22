@@ -25,7 +25,7 @@ class TestClient {
   bytes = 0; deltas = 0; leaked = new Set<string>();
   errors: string[] = [];
   lobbies = 0;
-  chats: { o: number; text: string; at: number }[] = [];
+  chats: { name: string; color: number; text: string; at: number }[] = [];
   constructor(public url: string, public token: string, public name: string) {}
   connect(claim?: number) {
     return new Promise<void>((res, rej) => {
@@ -123,6 +123,13 @@ try {
   ok(b.lobby!.slots[0].name === 'Mac', 'lobby: a player cannot rename another human');
   ok(b.lobby!.slots[0].team === 1 && b.lobby!.slots[1].team === 1, 'lobby: both humans on team 1');
 
+  // chat in the lobby: everyone may write, not only the owner
+  b.send({ t: 'chat', text: 'bigger map please' });
+  await until(() => a.chats.length > 0 && b.chats.length > 0, 3000, 'lobby chat');
+  ok(a.chats[0].text === 'bigger map please' && a.chats[0].name === 'iPad' && a.chats[0].color === a.lobby!.slots[b.slotIndex()].color && Math.abs(Date.now() - a.chats[0].at) < 5000,
+    'lobby chat reaches the others with name, color and time');
+  a.chats.length = 0; b.chats.length = 0;
+
   // robustness: malformed messages must not take the host down
   a.ws.send('{"t":"rules"}'); a.ws.send('{"t":"slot","slot":0}'); a.ws.send('not json'); a.ws.send('{"t":"cmd","c":"cmdMove","a":null}');
   const r400 = await fetch(`http://127.0.0.1:${host.port}/%E0%A4%A`);
@@ -212,7 +219,7 @@ try {
   // chat
   a.send({ t: 'chat', text: 'hello team' });
   await until(() => b.chats.length > 0 && a.chats.length > 0, 3000, 'chat');
-  ok(b.chats[0].text === 'hello team' && b.chats[0].o === a.you, 'chat reaches the other player with the sender');
+  ok(b.chats[0].text === 'hello team' && b.chats[0].name === 'Mac', 'chat reaches the other player with the sender');
   ok(Math.abs(Date.now() - b.chats[0].at) < 5000, 'chat carries the time it was sent');
   ok(a.chats[0].text === 'hello team', 'the sender sees their own message');
   b.chats.length = 0;
@@ -223,7 +230,7 @@ try {
   b.send({ t: 'chat', text: 'last' });
   await until(() => b.chats.some((m) => m.text === 'last'), 3000, 'chat after spam');
   ok(b.chats[0].text.startsWith('evil <b>x</b> <3 y') && b.chats[0].text.length <= 120, 'chat text: control characters gone, length capped, the rest untouched');
-  ok(b.chats.filter((m) => m.o === a.you).length <= 5 && a.errors.some((e) => e.includes('fast')), 'chat flood is stopped by the server');
+  ok(b.chats.filter((m) => m.name === 'Mac').length <= 5 && a.errors.some((e) => e.includes('fast')), 'chat flood is stopped by the server');
   ok(b.chats.every((m) => m.text.trim()), 'empty chat messages are dropped');
   a.errors.length = 0;
   await sleep(3100); // the flood limit is over
