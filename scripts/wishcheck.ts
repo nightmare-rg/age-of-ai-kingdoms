@@ -287,6 +287,27 @@ for (const [teams, size, seed] of [[[1, 2], 120, 11], [[1, 1, 2], 120, 6], [[1, 
     ok(!gen.grid.terrain.some((t) => t === 2 /* T_SHALLOW */), `${label}: team island is one piece of land, no shallow bridge`);
   }
 }
+// 6c. Fair islands: about the same land per player, whatever the number of players (a square map favours its corners)
+{
+  const perPlayer = (g: Game) => {
+    const S = g.grid.size, area = new Map<number, number>(), towns = new Map<number, number>();
+    for (const r of g.grid.region) area.set(r, (area.get(r) ?? 0) + 1);
+    for (const b of g.buildings.values()) if (b.t === 'town_center') { const r = g.grid.region[(b.y + 5) * S + b.x + 2]; towns.set(r, (towns.get(r) ?? 0) + 1); }
+    return [...towns].map(([r, k]) => area.get(r)! / k);
+  };
+  for (const [teams, size] of [[[0, 0, 0], 120], [[0, 0, 0, 0, 0], 144], [[0, 0, 0, 0, 0, 0, 0], 200], [[0, 0, 0, 0, 0, 0, 0, 0], 168], [[1, 1, 2], 120], [[1, 1, 1, 2, 2], 200]] as const) for (const seed of [2, 6, 11]) {
+    const s = base('islands', seed, size);
+    s.teamIslands = teams[0] === 1;
+    s.players = teams.map((t, i) => ({ civ: 'franks', human: i === 0, team: t, diff: 1, color: i + 1, name: `P${i}` }));
+    const g = new Game(s), per = perPlayer(g), ratio = Math.max(...per) / Math.min(...per);
+    ok(ratio < 1.12, `${teams.length} players (${teams.join('')}) on ${size}, seed ${seed}: islands of the same size (factor ${ratio.toFixed(2)})`);
+  }
+  // a save from before rebuilds the old map: its towns must not end up in the water
+  const s = base('islands', 5, 168);
+  s.players = Array.from({ length: 8 }, (_, i) => ({ civ: 'franks', human: i === 0, team: 0, diff: 1, color: i + 1, name: `P${i}` }));
+  const old = generateMap(s, 8), again = new Game(s, { ...new Game(s).save(), settings: s });
+  ok(old.grid.terrain.every((t, i) => t === again.grid.terrain[i]), 'An older save keeps its island shapes');
+}
 {
   // without the option the teams still get one island each per player
   const s = base('islands', 11, 144);

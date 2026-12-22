@@ -96,7 +96,8 @@ export function generateMap(settings: Settings, nPlayers: number): MapGenResult 
   const nearStart = (x: number, y: number, r: number) => starts.some((s) => (s.cx - x) ** 2 + (s.cy - y) ** 2 < r * r);
   const distStart = (x: number, y: number) => Math.min(...starts.map((s) => Math.hypot(s.cx - x, s.cy - y)));
   /** Distance to the nearest island (a player, or a team on shared team islands) and to the next nearest one. */
-  const isleDist = (x: number, y: number): [number, number] => {
+  const isleBonus = new Map<string, number>(); // moves the borders between islands (see evenIslands)
+  const isleDist = (x: number, y: number): [number, number, string] => {
     const best = new Map<string, number>();
     const px = x + 0.5, py = y + 0.5;
     starts.forEach((s, i) => {
@@ -108,11 +109,12 @@ export function generateMap(settings: Settings, nPlayers: number): MapGenResult 
         const t = Math.max(0, Math.min(1, ((px - s.cx) * vx + (py - s.cy) * vy) / (vx * vx + vy * vy)));
         d = Math.min(d, Math.hypot(px - s.cx - vx * t, py - s.cy - vy * t));
       }
+      d -= isleBonus.get(group[i]) ?? 0;
       if (d < (best.get(group[i]) ?? Infinity)) best.set(group[i], d);
     });
-    let d1 = Infinity, d2 = Infinity;
-    for (const d of best.values()) if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
-    return [d1, d2];
+    let d1 = Infinity, d2 = Infinity, near = '';
+    for (const [k, d] of best) if (d < d1) { d2 = d1; d1 = d; near = k; } else if (d < d2) d2 = d;
+    return [d1, d2, near];
   };
 
   // ---------------------------------------------------------------- water
@@ -157,15 +159,27 @@ export function generateMap(settings: Settings, nPlayers: number): MapGenResult 
   } else if (type === 'islands') {
     // every player on a big island of their own, open sea in between: attacks only by ship
     const gap = 8 + S * 0.03;
-    for (let y = 0; y < S; y++) {
-      for (let x = 0; x < S; x++) {
-        const [d1, d2] = isleDist(x, y);
-        const n = (noise2.fbm(x * 0.09 + 3, y * 0.09 + 9, 3) - 0.5) * 2;
-        const edge = Math.min(x, y, S - 1 - x, S - 1 - y);
-        const land = d1 < S * 0.3 + n * 5 && d2 - d1 > gap + n * 3 && edge > 3 + n * 2;
-        if (!land) water[y * S + x] = 1.5;
+    /** Whose island a tile belongs to, '' for the sea. */
+    const isleAt = (x: number, y: number) => {
+      const [d1, d2, near] = isleDist(x, y);
+      const n = (noise2.fbm(x * 0.09 + 3, y * 0.09 + 9, 3) - 0.5) * 2;
+      const edge = Math.min(x, y, S - 1 - x, S - 1 - y);
+      return d1 < S * 0.3 + n * 5 && d2 - d1 > gap + n * 3 && edge > 3 + n * 2 ? near : '';
+    };
+    if (settings.evenIslands) {
+      // towns facing a corner of the square map have more room: shift the borders until everyone has the same land
+      const step = S / 72;
+      for (let round = 0; round < 40; round++) {
+        const land = new Map(group.map((k) => [k, 0]));
+        for (let y = step / 2; y < S; y += step) for (let x = step / 2; x < S; x += step) {
+          const k = isleAt(Math.floor(x), Math.floor(y));
+          if (k) land.set(k, land.get(k)! + step * step / group.filter((o) => o === k).length);
+        }
+        const mean = [...land.values()].reduce((a, b) => a + b, 0) / land.size;
+        for (const [k, a] of land) isleBonus.set(k, Math.max(-S * 0.1, Math.min(S * 0.1, (isleBonus.get(k) ?? 0) + (mean - a) / Math.sqrt(mean) * 0.2)));
       }
     }
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) if (!isleAt(x, y)) water[y * S + x] = 1.5;
   } else if (type === 'arabia') {
     for (let i = 0; i < 2; i++) {
       const px = R(12, S - 12), py = R(12, S - 12);
