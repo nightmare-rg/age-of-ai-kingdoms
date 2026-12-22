@@ -380,6 +380,9 @@ export function applyFogToShader(shader: THREE.WebGLProgramParametersWithUniform
   vHaze = min(0.38, (1.0 - exp(-hazeDepth * hazeDepth * hazeStrength)) * heightFalloff);` : ''}`);
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', '#include <common>\nvarying vec2 vFogUv;\nuniform sampler2D fogMap;\nuniform sampler2D cloudMap;\nuniform float cloudT;\nuniform float fogSize;')
+    // unexplored ground is black anyway: skip the textures and lights there
+    .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+  if (texture2D(fogMap, vFogUv).r == 0.0) { gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }`)
     .replace('#include <dithering_fragment>', `#include <dithering_fragment>
   ${u.atmosphere ? 'gl_FragColor.rgb = mix(gl_FragColor.rgb, hazeColor, vHaze);' : ''}
   float fogV = texture2D( fogMap, vFogUv ).r;

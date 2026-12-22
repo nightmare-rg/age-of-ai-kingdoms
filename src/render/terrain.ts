@@ -17,17 +17,21 @@ const TERRAIN_COLORS: Record<number, [string, string]> = {
 };
 
 export const WATER_Y = -0.08;
+const GROUND_CELL = 32, DECO_CELL = 16;
 
 /** hi: extra ground cover drawn only on high quality. */
 export interface Deco { t: string; x: number; y: number; v: number; rot: number; s: number; hi?: boolean }
 
 export class Terrain {
-  mesh: THREE.Mesh;
+  /** The ground in square pieces, so the ones out of view cost nothing. */
+  mesh = new THREE.Group();
   water: THREE.Mesh;
   under: THREE.Mesh;
   fogTex: THREE.DataTexture;
   fogData: Uint8Array;
-  decos: Deco[] = [];
+  /** Decorations by DECO_CELL-sized map square. */
+  private decos: Deco[][];
+  private decoW: number;
   waterNormal: THREE.CanvasTexture;
   private grid: Grid;
   private detail: THREE.Texture | null = null;
@@ -35,7 +39,7 @@ export class Terrain {
   realisticWater: RealisticWater | null = null;
 
   /** arid: Arabia — dusty dirt with patches of dry grass, sparse dry tufts and scrub, more rocks. */
-  constructor(scene: THREE.Scene, grid: Grid, fog: FogUniforms, desert: boolean, scans?: ScanAtlas, lush = false, arid = false) {
+  constructor(scene: THREE.Scene, grid: Grid, fog: FogUniforms, desert: boolean, scans?: ScanAtlas, lush = false, arid = false, coarse = false) {
     this.grid = grid;
     const S = grid.size;
     // fog texture
@@ -49,7 +53,7 @@ export class Terrain {
     fog.fogSize.value = S;
 
     // ---- terrain geometry
-    const subdivision = scans ? 2 : 1;
+    const subdivision = scans && !coarse ? 2 : 1;
     const W = S * subdivision + 1;
     const pos = new Float32Array(W * W * 3);
     const col = new Float32Array(W * W * 3);
@@ -104,17 +108,24 @@ export class Terrain {
         col[vi * 3] = c.r; col[vi * 3 + 1] = c.g; col[vi * 3 + 2] = c.b;
       }
     }
-    const idx: number[] = [];
-    for (let y = 0; y < W - 1; y++) for (let x = 0; x < W - 1; x++) {
-      const a = y * W + x, b = a + 1, d = a + W, e = d + 1;
-      if ((x + y) % 2) idx.push(a, d, b, b, d, e);
-      else idx.push(a, d, e, a, e, b);
+    const idx = new Uint32Array((W - 1) * (W - 1) * 6);
+    let k = 0;
+    const N = GROUND_CELL * subdivision;
+    const pieces: [number, number, number, number][] = []; // first index, count, tile x, tile y
+    for (let cy = 0; cy < W - 1; cy += N) for (let cx = 0; cx < W - 1; cx += N) {
+      const first = k;
+      for (let y = cy; y < Math.min(W - 1, cy + N); y++) for (let x = cx; x < Math.min(W - 1, cx + N); x++) {
+        const a = y * W + x, b = a + 1, d = a + W, e = d + 1;
+        idx.set((x + y) % 2 ? [a, d, b, b, d, e] : [a, d, e, a, e, b], k);
+        k += 6;
+      }
+      pieces.push([first, k - first, cx / subdivision, cy / subdivision]);
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
     geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-    geo.setIndex(idx);
+    geo.setIndex(new THREE.BufferAttribute(idx, 1));
     geo.computeVertexNormals();
     let mat: THREE.Material;
     if (scans) {
@@ -146,8 +157,18 @@ export class Terrain {
       mat = new THREE.MeshLambertMaterial({ vertexColors: true, map: this.detail });
       applyFog(mat, fog);
     }
-    this.mesh = new THREE.Mesh(geo, mat);
-    this.mesh.receiveShadow = true;
+    for (const [first, count, x, y] of pieces) {
+      // all pieces share the vertex and index buffers; each draws its own range
+      const part = new THREE.BufferGeometry();
+      for (const name in geo.attributes) part.setAttribute(name, geo.attributes[name]);
+      part.setIndex(geo.index);
+      part.setDrawRange(first, count);
+      const c = GROUND_CELL / 2;
+      part.boundingSphere = new THREE.Sphere(new THREE.Vector3(x + c, 1, y + c), c * Math.SQRT2 + 6);
+      const m = new THREE.Mesh(part, mat);
+      m.receiveShadow = true;
+      this.mesh.add(m);
+    }
     scene.add(this.mesh);
 
     // ---- water
@@ -179,6 +200,9 @@ export class Terrain {
     scene.add(this.under);
 
     // ---- decorations
+    this.decoW = Math.ceil(S / DECO_CELL);
+    this.decos = Array.from({ length: this.decoW ** 2 }, () => []);
+    const deco = (d: Deco) => this.decos[Math.floor(d.y / DECO_CELL) * this.decoW + Math.floor(d.x / DECO_CELL)].push(d);
     for (let i = 0; i < S * S; i++) {
       const t = grid.terrain[i];
       if (grid.occ[i]) continue;
@@ -191,9 +215,9 @@ export class Terrain {
         if (r < 0.03) d = 'rock';
         else if (r < 0.045) d = 'scrub';
         else if (r < 0.05 + gr * 0.32) d = 'drygrass';
-        if (scans && gr > 0.4 && rnd() < gr * 0.35) this.decos.push({ t: 'drygrass', x: x + rnd(), y: y + rnd(), v: Math.floor(rnd() * 4), rot: rnd() * 6.28, s: 0.6 + rnd() * 0.6, hi: true });
+        if (scans && gr > 0.4 && rnd() < gr * 0.35) deco({ t: 'drygrass', x: x + rnd(), y: y + rnd(), v: Math.floor(rnd() * 4), rot: rnd() * 6.28, s: 0.6 + rnd() * 0.6, hi: true });
         if (!d) continue;
-        this.decos.push({ t: d, x: x + 0.2 + rnd() * 0.6, y: y + 0.2 + rnd() * 0.6, v: Math.floor(rnd() * 4), rot: rnd() * 6.28, s: 0.8 + rnd() * 0.5 });
+        deco({ t: d, x: x + 0.2 + rnd() * 0.6, y: y + 0.2 + rnd() * 0.6, v: Math.floor(rnd() * 4), rot: rnd() * 6.28, s: 0.8 + rnd() * 0.5 });
         continue;
       }
       if (t === T_GRASS) d = desert ? (r < 0.015 ? 'cactus' : r < 0.04 ? 'rock' : null) : r < 0.09 ? 'grass' : r < 0.11 ? 'flower' : r < 0.118 ? 'rock' : r < 0.125 ? 'bush' : null;
@@ -204,24 +228,25 @@ export class Terrain {
       if (scans && !desert && !d && (t === T_GRASS || t === T_FOREST) && r < 0.3) d = 'grass';
       if (scans && !desert && (t === T_GRASS || t === T_FOREST) && (r < 0.22 || (t === T_FOREST && r < 0.5))) {
         const extra = 1;
-        for (let k = 0; k < extra; k++) this.decos.push({ t: rnd() < 0.06 && t === T_GRASS ? 'flower' : 'grass', x: x + rnd(), y: y + rnd(), v: Math.floor(rnd() * 4), rot: rnd() * 6.28, s: 0.6 + rnd() * 0.6, hi: true });
+        for (let k = 0; k < extra; k++) deco({ t: rnd() < 0.06 && t === T_GRASS ? 'flower' : 'grass', x: x + rnd(), y: y + rnd(), v: Math.floor(rnd() * 4), rot: rnd() * 6.28, s: 0.6 + rnd() * 0.6, hi: true });
       }
       if (!d) continue;
-      this.decos.push({ t: d, x: x + 0.2 + rnd() * 0.6, y: y + 0.2 + rnd() * 0.6, v: Math.floor(rnd() * 4), rot: rnd() * 6.28, s: 0.8 + rnd() * 0.5 });
+      deco({ t: d, x: x + 0.2 + rnd() * 0.6, y: y + 0.2 + rnd() * 0.6, v: Math.floor(rnd() * 4), rot: rnd() * 6.28, s: 0.8 + rnd() * 0.5 });
       if (scans && !desert && (t === T_GRASS || t === T_FOREST) && r < 0.2) {
-        this.decos.push({ t: 'grass', x: x + rnd(), y: y + rnd(), v: Math.floor(rnd() * 4), rot: rnd() * 6.28, s: 0.65 + rnd() * 0.6 });
+        deco({ t: 'grass', x: x + rnd(), y: y + rnd(), v: Math.floor(rnd() * 4), rot: rnd() * 6.28, s: 0.65 + rnd() * 0.6 });
       }
     }
   }
 
+  /** Decorations in the map squares that touch this area. */
+  *decosIn(x0: number, y0: number, x1: number, y1: number) {
+    const at = (v: number) => Math.max(0, Math.min(this.decoW - 1, Math.floor(v / DECO_CELL)));
+    for (let y = at(y0); y <= at(y1); y++) for (let x = at(x0); x <= at(x1); x++) yield* this.decos[y * this.decoW + x];
+  }
+
   updateFog(explored: Uint8Array, visible: Uint8Array) {
-    const d = this.fogData;
-    const n = explored.length;
-    for (let i = 0; i < n; i++) {
-      const v = visible[i] ? 255 : explored[i] ? 125 : 0;
-      const k = i * 4;
-      d[k] = v; d[k + 1] = v; d[k + 2] = v; d[k + 3] = 255;
-    }
+    const d = new Uint32Array(this.fogData.buffer);
+    for (let i = 0; i < d.length; i++) d[i] = visible[i] ? 0xffffffff : explored[i] ? 0xff7d7d7d : 0xff000000;
     this.fogTex.needsUpdate = true;
   }
 
@@ -242,7 +267,8 @@ export class Terrain {
   }
 
   dispose(scene: THREE.Scene) {
-    for (const m of [this.mesh, this.water, this.under]) {
+    scene.remove(this.mesh);
+    for (const m of [...this.mesh.children as THREE.Mesh[], this.water, this.under]) {
       scene.remove(m);
       if (m === this.water && this.realisticWater) continue;
       m.geometry.dispose();

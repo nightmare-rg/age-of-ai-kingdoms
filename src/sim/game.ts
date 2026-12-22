@@ -586,8 +586,12 @@ export class Game {
       const vis = v === this.human ? this.visible : (this.visScratch ??= new Uint8Array(this.grid.size * this.grid.size));
       this.updateVisibilityFor(v, vis, exp);
     }
+    this.visVersion++;
     void force;
   }
+
+  /** Counts visibility updates: fog textures only need redrawing when it changes. */
+  visVersion = 0;
 
   private visScratch: Uint8Array | null = null;
 

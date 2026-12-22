@@ -170,22 +170,19 @@ export class Batches {
   }
 
   end() {
+    // only the instances in use go to the GPU: buffers have room for the busiest moment so far
+    const upload = (a: THREE.InstancedBufferAttribute, n: number) => {
+      a.clearUpdateRanges();
+      a.addUpdateRange(0, n * a.itemSize);
+      a.needsUpdate = true;
+    };
     for (const b of this.map.values()) {
-      b.base.count = b.n;
-      b.base.visible = b.n > 0;
-      if (b.n) {
-        b.base.instanceMatrix.needsUpdate = true;
-        b.base.instanceColor!.needsUpdate = true;
+      for (const m of b.team ? [b.base, b.team] : [b.base]) {
+        m.count = b.n;
+        m.visible = b.n > 0;
+        if (b.n) { upload(m.instanceMatrix, b.n); upload(m.instanceColor!, b.n); }
       }
-      if (b.anim && b.n) { b.anim.needsUpdate = true; b.show!.needsUpdate = true; b.animB!.needsUpdate = true; }
-      if (b.team) {
-        b.team.count = b.n;
-        b.team.visible = b.n > 0;
-        if (b.n) {
-          b.team.instanceMatrix.needsUpdate = true;
-          b.team.instanceColor!.needsUpdate = true;
-        }
-      }
+      if (b.anim && b.n) { upload(b.anim, b.n); upload(b.show!, b.n); upload(b.animB!, b.n); }
     }
   }
 

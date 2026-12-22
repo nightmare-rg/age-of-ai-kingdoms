@@ -1,7 +1,7 @@
 import { AGE_NAMES, CIVS, NODE_DEFS, RES, TECH_BY_ID, buildingDef, unitDef, type Cost, type Res } from '../data/defs';
 import { T_DIRT, T_FOREST, T_GRASS, T_SAND, T_SHALLOW, T_SNOW, T_WATER } from '../sim/grid';
 import { buildingStats, unitStats } from '../sim/stats';
-import type { Building, Unit } from '../sim/types';
+import type { Building, ResNode, Unit } from '../sim/types';
 import type { Entity } from '../sim/game';
 import { play } from '../audio/sfx';
 import type { App, Cmd } from './app';
@@ -20,7 +20,10 @@ export class Hud {
   private cmdEls: HTMLButtonElement[] = [];
   private cmds: Cmd[] = [];
   private infoKey = '';
-  private miniBase: ImageData | null = null;
+  /** Minimap ground as packed colours: seen now / remembered, then the picture being drawn. */
+  private mini: { lit: Uint32Array; dim: Uint32Array; img: ImageData } | null = null;
+  /** Everything but trees, for the minimap (collected every few seconds: most of a map's nodes are trees). */
+  private miniNodes: { t: number; list: ResNode[] } = { t: -Infinity, list: [] };
   private miniCanvas: HTMLCanvasElement | null = null;
   private tipFor: string | null = null;
   private tipTimer = 0;
@@ -160,7 +163,8 @@ export class Hud {
     this.infoKey = '';
     this.selectionKey = '';
     this.closePopouts();
-    this.miniBase = null;
+    this.mini = null;
+    this.miniNodes = { t: -Infinity, list: [] };
     this.dirty = true;
     $('toasts').innerHTML = '';
   }
@@ -714,33 +718,40 @@ export class Hud {
     const W = Math.round(cv.clientWidth * dpr), H = Math.round(cv.clientHeight * dpr);
     if (!W || !H) return;
     if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
-    if (!this.miniBase || this.miniBase.width !== S) {
-      this.miniBase = new ImageData(S, S);
+    if (!this.mini || this.mini.img.width !== S) {
+      const img = new ImageData(S, S), px = new Uint32Array(img.data.buffer);
       const cols: Record<number, [number, number, number]> = {
         [T_GRASS]: [86, 140, 58], [T_WATER]: [44, 104, 150], [T_SHALLOW]: [120, 160, 170], [T_SAND]: [206, 186, 128],
         [T_DIRT]: [150, 124, 80], [T_FOREST]: [40, 90, 36], [T_SNOW]: [225, 232, 236],
       };
       const desert = g.settings.mapType === 'oasis';
-      for (let i = 0; i < S * S; i++) {
-        let t = g.grid.terrain[i];
-        if (desert && t === T_GRASS) t = T_SAND;
-        const c = cols[t] ?? cols[T_GRASS];
-        const hgt = g.grid.height[(Math.floor(i / S)) * (S + 1) + (i % S)];
-        const k = 1 + Math.max(0, hgt - 0.3) * 0.08;
-        this.miniBase.data[i * 4] = c[0] * k; this.miniBase.data[i * 4 + 1] = c[1] * k; this.miniBase.data[i * 4 + 2] = c[2] * k; this.miniBase.data[i * 4 + 3] = 255;
-      }
+      const ground = (f: number) => {
+        for (let i = 0; i < S * S; i++) {
+          let t = g.grid.terrain[i];
+          if (desert && t === T_GRASS) t = T_SAND;
+          const c = cols[t] ?? cols[T_GRASS];
+          const hgt = g.grid.height[(Math.floor(i / S)) * (S + 1) + (i % S)];
+          const k = (1 + Math.max(0, hgt - 0.3) * 0.08) * f;
+          img.data[i * 4] = c[0] * k; img.data[i * 4 + 1] = c[1] * k; img.data[i * 4 + 2] = c[2] * k; img.data[i * 4 + 3] = 255;
+        }
+        return px.slice();
+      };
+      this.mini = { lit: ground(1), dim: ground(0.55), img };
       this.miniCanvas = document.createElement('canvas');
       this.miniCanvas.width = this.miniCanvas.height = S;
     }
-    const img = new ImageData(new Uint8ClampedArray(this.miniBase.data), S, S);
-    const d = img.data;
+    const { lit, dim, img } = this.mini;
+    const d = img.data, px = new Uint32Array(d.buffer);
+    // unexplored: dark grey, so the map edge stays visible against the black outside
+    for (let i = 0; i < px.length; i++) px[i] = g.visible[i] ? lit[i] : g.explored[i] ? dim[i] : 0xff202422;
     const put = (x: number, y: number, c: [number, number, number]) => {
       if (x < 0 || y < 0 || x >= S || y >= S) return;
-      const i = (y * S + x) * 4;
-      d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2];
+      const t = y * S + x, i = t * 4, f = g.visible[t] ? 1 : g.explored[t] ? 0.55 : 0;
+      if (f) { d[i] = c[0] * f; d[i + 1] = c[1] * f; d[i + 2] = c[2] * f; }
     };
-    for (const n of g.nodes.values()) {
-      if (n.t === 'tree' || !g.canSee(n)) continue;
+    if (Math.abs(g.time - this.miniNodes.t) > 5) this.miniNodes = { t: g.time, list: [...g.nodes.values()].filter((n) => n.t !== 'tree') };
+    for (const n of this.miniNodes.list) {
+      if (n.amt <= 0 || !g.canSee(n)) continue;
       put(n.x, n.y, n.t === 'gold' ? [255, 214, 60] : n.t === 'stone' ? [200, 200, 200] : n.t === 'berry' ? [200, 60, 90] : [160, 210, 230]);
     }
     for (const rl of g.relics.values()) if (!rl.carrier && !rl.mon && g.canSee(rl)) { put(Math.floor(rl.x), Math.floor(rl.y), [255, 255, 255]); }
@@ -756,12 +767,6 @@ export class Hud {
       const c = u.o === 0 ? (u.t === 'wolf' ? [140, 140, 140] as [number, number, number] : [240, 240, 220] as [number, number, number]) : pc[u.o];
       const x = Math.floor(u.x), y = Math.floor(u.y);
       put(x, y, c); put(x + 1, y, c); put(x, y + 1, c); put(x + 1, y + 1, c);
-    }
-    // fog
-    for (let i = 0; i < S * S; i++) {
-      if (g.visible[i]) continue;
-      if (!g.explored[i]) { d[i * 4] = 34; d[i * 4 + 1] = 36; d[i * 4 + 2] = 32; continue; } // unexplored: dark grey, so the map edge stays visible against the black outside
-      d[i * 4] *= 0.55; d[i * 4 + 1] *= 0.55; d[i * 4 + 2] *= 0.55;
     }
     this.miniCanvas!.getContext('2d')!.putImageData(img, 0, 0);
     const ctx = cv.getContext('2d')!;

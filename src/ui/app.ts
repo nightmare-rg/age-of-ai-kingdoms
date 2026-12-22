@@ -247,6 +247,8 @@ export class App {
         g.tick();
         this.acc -= TICK;
         n++;
+        // a device that can't keep up: run a little slower instead of piling up ticks until the picture freezes
+        if (performance.now() - this.frameStart > 40) { this.acc = Math.min(this.acc, TICK); break; }
       }
       if (n >= 10) this.acc = 0;
       this.autosaveT += dt;

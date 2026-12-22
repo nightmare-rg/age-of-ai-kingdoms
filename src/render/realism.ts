@@ -161,7 +161,8 @@ export function makeRealismMaterial(atlas: ScanAtlas, fog: FogUniforms | null, w
   return material;
 }
 
-/** 1 on high quality: blend a rotated, larger-scale second sample into the ground to hide texture tiling. */
+/** 1 on high quality: blend a rotated, larger-scale second sample into the ground to hide texture tiling.
+ *  -1 on low: colour only, a third of the texture reads. */
 export const groundDetail = { value: 1 };
 
 /** arid: Arabia-style sun-baked ground (khaki, desaturated grass, warmer dirt). */
@@ -231,17 +232,20 @@ export function makeGroundMaterial(atlas: ScanAtlas, mask: THREE.Texture, fog: F
         float macro = sin(vGroundPos.x * 0.23 + sin(vGroundPos.z * 0.17)) * sin(vGroundPos.z * 0.29);
         groundAlbedo *= 0.94 + macro * 0.08;
         diffuseColor.rgb *= groundAlbedo;
-        vec3 groundProperties = groundScan(scanArm, terrainUv, weights, snow, rock);
+        vec3 groundProperties = vec3(0.9, 0.95, 0.0);
+        if (groundDetail > -0.5) groundProperties = groundScan(scanArm, terrainUv, weights, snow, rock);
         diffuseColor.rgb *= mix(0.7, 1.0, groundProperties.r);
       `)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = max(0.68, groundProperties.g);')
       .replace('#include <normal_fragment_maps>', `
-        vec3 mapN = groundScan(scanNormal, terrainUv, weights, snow, rock) * 2.0 - 1.0;
-        mapN.xy *= normalScale;
-        normal = normalize(tbn * mapN);
+        if (groundDetail > -0.5) {
+          vec3 mapN = groundScan(scanNormal, terrainUv, weights, snow, rock) * 2.0 - 1.0;
+          mapN.xy *= normalScale;
+          normal = normalize(tbn * mapN);
+        }
       `);
     applyFogToShader(shader, fog);
   };
-  material.customProgramCacheKey = () => 'realism-ground-v3';
+  material.customProgramCacheKey = () => 'realism-ground-v4';
   return material;
 }

@@ -40,7 +40,7 @@ export function installDebug(app: App) {
     };
     app.start(s);
   };
-  /** Triangles drawn per frame by category (main pass + shadow pass). */
+  /** Triangles drawn per frame by category (main pass + shadow pass; terrain: the whole map, not only the pieces in view). */
   const breakdown = () => {
     const r = app.renderer!;
     const cat = (k: string) => k.startsWith('r:') ? 'units (rigged)' : k.startsWith('u:') ? 'siege & ships' : k.startsWith('tree') ? 'trees'
@@ -55,8 +55,8 @@ export function installDebug(app: App) {
       c.main += tris * bt.n;
       if (bt.base.castShadow) c.shadow += tris * bt.n;
     }
-    const t = (r as unknown as { terrain: { mesh: { geometry: { index: { count: number } | null } } } }).terrain;
-    out['terrain'] = { instances: 1, main: (t.mesh.geometry.index?.count ?? 0) / 3, shadow: 0, models: 1 };
+    const parts = (r as unknown as { terrain: { mesh: { children: { geometry: { drawRange: { count: number } } }[] } } }).terrain.mesh.children;
+    out['terrain'] = { instances: parts.length, main: parts.reduce((n, m) => n + m.geometry.drawRange.count, 0) / 3, shadow: 0, models: 1 };
     const rows = Object.entries(out).sort((a, z) => z[1].main + z[1].shadow - a[1].main - a[1].shadow)
       .map(([k, v]) => ({ category: k, instances: v.instances, models: v.models, mainK: Math.round(v.main / 1000), shadowK: Math.round(v.shadow / 1000) }));
     return { rows, totalK: Math.round(rows.reduce((s, x) => s + x.mainK + x.shadowK, 0)), glInfoK: Math.round(r.gl.info.render.triangles / 1000), draws: r.gl.info.render.calls };

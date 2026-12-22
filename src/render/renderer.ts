@@ -13,6 +13,7 @@ import './grading';
 import { RealismAssets, groundDetail, makeRealismMaterial } from './realism';
 
 export type Quality = 'low' | 'medium' | 'high';
+const GROUND_DETAIL: Record<Quality, number> = { low: -1, medium: 0, high: 1 };
 
 interface Particle {
   key: string;
@@ -97,7 +98,8 @@ export class Renderer {
   unitScale = 1;
   view: ViewState;
   private teamColors: THREE.Color[] = [];
-  private lastFogT = -1;
+  private lastFog = -1;
+  private frameNo = 0;
   time = 0;
   private bounds = { x0: 0, y0: 0, x1: 0, y1: 0 };
   private mats: Record<MatKind, THREE.Material>;
@@ -127,7 +129,7 @@ export class Renderer {
     this.game = game;
     this.view = view;
     this.quality = quality;
-    groundDetail.value = quality === 'high' ? 1 : 0;
+    groundDetail.value = GROUND_DETAIL[quality];
     this.realism = realism;
     this.haze = haze;
     this.gl = new THREE.WebGLRenderer({ canvas, antialias: quality !== 'low', powerPreference: 'high-performance' });
@@ -166,7 +168,7 @@ export class Renderer {
     this.batches = new Batches(this.scene, this.mats, this.fog, realism, this.realismAssets?.model, this.wind);
     this.batches.setShadows(quality !== 'low');
     this.biome = game.settings.mapType === 'oasis' ? 'palm' : game.settings.mapType === 'arabia' ? 'arid' : '';
-    this.terrain = new Terrain(this.scene, game.grid, this.fog, this.biome === 'palm', this.realismAssets?.ground, this.biome === '', this.biome === 'arid');
+    this.terrain = new Terrain(this.scene, game.grid, this.fog, this.biome === 'palm', this.realismAssets?.ground, this.biome === '', this.biome === 'arid', quality === 'low');
     this.configureLighting();
     for (const p of game.players) this.teamColors[p.id] = new THREE.Color(p.color);
     this.resize();
@@ -186,7 +188,7 @@ export class Renderer {
   setQuality(q: Quality) {
     if (q === this.quality) return;
     this.quality = q;
-    groundDetail.value = q === 'high' ? 1 : 0;
+    groundDetail.value = GROUND_DETAIL[q];
     this.gl.shadowMap.enabled = q !== 'low';
     this.sun.castShadow = q !== 'low';
     this.batches.setShadows(q !== 'low');
@@ -237,7 +239,7 @@ export class Renderer {
     this.mats.lit = lit;
     this.batches = new Batches(this.scene, this.mats, this.fog, this.realism, this.realismAssets?.model, this.wind);
     this.batches.setShadows(this.quality !== 'low');
-    this.terrain = new Terrain(this.scene, this.game.grid, this.fog, this.biome === 'palm', this.realismAssets?.ground, this.biome === '', this.biome === 'arid');
+    this.terrain = new Terrain(this.scene, this.game.grid, this.fog, this.biome === 'palm', this.realismAssets?.ground, this.biome === '', this.biome === 'arid', this.quality === 'low');
     this.terrain.updateFog(this.game.explored, this.game.visible);
     this.configureLighting();
   }
@@ -727,28 +729,31 @@ export class Renderer {
     this.terrain.animate(this.time);
     this.wind.value = this.time;
     this.fog.cloudT.value = this.time;
-    if (this.lastFogT !== g.time) {
-      this.lastFogT = g.time;
+    if (this.lastFog !== g.visVersion) {
+      this.lastFog = g.visVersion;
       this.terrain.updateFog(g.explored, g.visible);
     }
     B.begin();
     const sel = this.view.selection;
 
     // decorations
-    const S = g.grid.size;
-    for (const d of this.terrain.decos) {
+    const S = g.grid.size, explored = g.explored;
+    for (const d of this.terrain.decosIn(b.x0, b.y0, b.x1, b.y1)) {
       if (!inView(d.x, d.y)) continue;
       const i = Math.floor(d.y) * S + Math.floor(d.x);
-      if (g.grid.occ[i] || !g.explored[i]) continue;
+      if (g.grid.occ[i] || !explored[i]) continue;
       if (d.hi && (!this.realism || this.quality !== 'high')) continue;
       if (this.realism && this.quality === 'low' && i % 3 !== 0) continue;
       if (this.realism && this.quality !== 'high' && this.zoom > 14 && d.t === 'grass' && i % 2) continue;
       B.add(`d:${d.t}:${d.v}`, d.x, g.grid.h(d.x, d.y), d.y, d.rot, d.s, d.s, d.s, null, null, 'lit', false);
     }
 
-    // resources
-    for (const n of g.nodes.values()) {
-      if (!inView(n.x + 0.5, n.y + 0.5) || !g.canSee(n)) continue;
+    // resources: look at the tiles in view, not at every tree of the map
+    const nx0 = Math.max(0, Math.floor(b.x0)), nx1 = Math.min(S - 1, Math.floor(b.x1)), ny1 = Math.min(S - 1, Math.floor(b.y1));
+    for (let ty = Math.max(0, Math.floor(b.y0)); ty <= ny1; ty++) for (let tx = nx0; tx <= nx1; tx++) {
+      const id = g.grid.occ[ty * S + tx];
+      const n = id ? g.nodes.get(id) : undefined;
+      if (!n || !inView(n.x + 0.5, n.y + 0.5) || !g.canSee(n)) continue;
       const x = n.x + 0.5, y = n.y + 0.5;
       const h = g.grid.h(x, y);
       if (n.t === 'tree') {
@@ -777,7 +782,7 @@ export class Renderer {
     // farm fields sit level on their highest corner: farmers walk on the field, not under it
     this.farmY.clear();
     for (const bl of g.buildings.values()) {
-      if (bl.t !== 'farm') continue;
+      if (bl.t !== 'farm' || !inView(bl.x + 1.5, bl.y + 1.5)) continue;
       const s = g.bsize(bl), fp = this.farmPlane(bl.x, bl.y, s);
       for (let j = 0; j < s; j++) for (let i = 0; i < s; i++) {
         this.farmY.set((bl.y + j) * g.grid.size + bl.x + i, { y: fp.y + 0.04, cx: bl.x + s / 2, cy: bl.y + s / 2, ax: fp.ax, az: fp.az });
@@ -948,6 +953,9 @@ export class Renderer {
 
     B.end();
     if (this.terrain.realisticWater && this.terrain.waterInView(b.x0, b.y0, b.x1, b.y1)) this.terrain.realisticWater.reflect(this.gl, this.scene, this.camera, this.quality);
+    // medium: shadows every other frame; the eye doesn't notice, tablets save a sixth of the frame
+    this.gl.shadowMap.autoUpdate = this.quality === 'high';
+    if (this.quality === 'medium' && this.frameNo++ % 2 === 0) this.gl.shadowMap.needsUpdate = true;
     this.gl.render(this.scene, this.camera);
   }
 
