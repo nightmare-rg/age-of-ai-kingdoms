@@ -21,7 +21,7 @@ const eq = (a: unknown, b: unknown, m: string) => { assert.deepEqual(a, b, m); c
 const msgs = (g: Game, o: number) => g.events.filter((e) => e.k === 'msg' && e.to === o).map((e) => e.text!);
 
 /** A free spot for a building near a player's Town Center. */
-function place(g: Game, o: number, t: 'market' | 'dock') {
+function place(g: Game, o: number, t: 'market' | 'dock' | 'train_station') {
   const tc = [...g.buildings.values()].find((b) => b.o === o && b.t === 'town_center')!;
   for (let r = 4; r < 45; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
     if (Math.max(Math.abs(dx), Math.abs(dy)) === r && g.canPlace(o, t, tc.x + dx, tc.y + dy, false)) return g.addBuilding(t, o, tc.x + dx, tc.y + dy, true);
@@ -279,5 +279,51 @@ const total = (g: Game, r: Res, u?: Unit) => g.players[1].res[r] + g.players[2].
   until(sea.g, () => sea.u.sub === 1); run(sea.g, 5);
   let far = 0;
   ok(until(sea.g, () => { far = Math.max(far, Math.hypot(s.x - sea.u.x, s.y - sea.u.y)); return !sea.u.task; }, 1500) && far < 5, `escorted at sea (at most ${far.toFixed(1)} tiles)`);
+}
+// Railway: a trader takes the train by itself once there is unbroken track to the ally and it is faster than on foot
+{
+  const { g, home, away, u } = setup({ startAge: 6 });
+  const st1 = place(g, 1, 'train_station'), st2 = place(g, 2, 'train_station'), eve = place(g, 3, 'train_station');
+  g.players[1].res.wood = g.players[1].res.gold = 9000;
+  const trains = () => [...g.units.values()].filter((v) => v.t === 'train' && v.dead === undefined);
+  const trip = () => { const t0 = g.time; g.cmdTrade(1, [u.id], 2, 'gold', undefined, 1); let rode = false; until(g, () => { rode ||= !!u.inside; return u.sub === 2; }); return { rode, t: g.time - t0 }; };
+  const back = () => { until(g, () => !u.task); u.x = u.px = g.bcenter(home)[0]; u.y = u.py = home.y + 5; };
+  const foot = trip();
+  ok(!foot.rode && !trains().length, 'no track: on foot');
+  back();
+  ok(!g.cmdRail(1, st1.id, eve.id), 'no train to an enemy station');
+  ok(g.cmdRail(1, st1.id, st2.id), "the train goes to an ally's station and lays the track");
+  until(g, () => !trains().length);
+  ok(g.railPlan(1, st1, st2)!.gaps === 0, 'the track to the ally is complete');
+  const before = g.players[2].res.gold;
+  const train = trip();
+  ok(train.rode && g.players[2].res.gold > before, 'the trader rides the train and delivers its cargo');
+  ok(train.t < foot.t * 0.75, `the train is faster (${train.t.toFixed(0)} s, on foot ${foot.t.toFixed(0)} s)`);
+  let home2 = false;
+  until(g, () => { home2 ||= !!u.inside; return !u.task; });
+  ok(home2, 'and it takes the train home');
+  back();
+  // the escort rides along; enemies who destroy the train can raid the trader
+  const rider = g.spawnUnit('dragoon', 1, u.x + 1, u.y + 1);
+  g.cmdTarget(1, [rider.id], u.id);
+  g.cmdTrade(1, [u.id], 2, 'gold', undefined, 1);
+  ok(until(g, () => !!u.inside, 200) && rider.inside === u.inside, 'its escort boards the same train');
+  run(g, 4);
+  const t = trains()[0];
+  ok(Math.hypot(u.x - t.x, u.y - t.y) < 0.1 && u.ca > 0, 'the cargo is where the train is');
+  g.damage(3, 5000, false, {}, t);
+  ok(!u.inside && !rider.inside && u.dead === undefined && Math.hypot(u.x - t.x, u.y - t.y) < 4, 'train destroyed: trader and escort stand beside the track');
+  g.killUnit(rider, 3);
+  const loot = g.players[3].res.gold;
+  g.damage(3, 5000, false, {}, u);
+  ok(u.dead !== undefined && g.players[3].res.gold > loot, 'and the enemy gets the cargo');
+  // a broken line is not used
+  const u2 = g.spawnUnit('trade_cart', 1, g.bcenter(home)[0], home.y + 5);
+  const line = [...g.buildings.values()].filter((b) => b.t === 'rail_track');
+  for (const b of line.slice(5, 9)) g.destroyBuilding(b, 3);
+  g.cmdTrade(1, [u2.id], 2, 'gold', undefined, 1);
+  let rode = false;
+  ok(until(g, () => { rode ||= !!u2.inside; return u2.sub === 2; }) && !rode, 'broken track: on foot again');
+  void away;
 }
 console.log(`Trade: ${checks} checks passed.`);

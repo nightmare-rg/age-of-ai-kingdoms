@@ -91,6 +91,7 @@ export const ICON: Record<string, string> = {
   age4: S('<circle cx="12" cy="12" r="10" fill="#2f4a6e" stroke="#f0c860" stroke-width="2"/><text x="12" y="16.5" text-anchor="middle" font-size="12" font-family="serif" font-weight="bold" fill="#f0c860">IV</text>'),
   age5: S('<circle cx="12" cy="12" r="10" fill="#7a2f22" stroke="#f0c860" stroke-width="2"/><text x="12" y="16.5" text-anchor="middle" font-size="13" font-family="serif" font-weight="bold" fill="#f0c860">V</text>'),
   age6: S('<circle cx="12" cy="12" r="10" fill="#2f3a42" stroke="#d08a4a" stroke-width="2"/><text x="12" y="16.3" text-anchor="middle" font-size="12" font-family="serif" font-weight="bold" fill="#f0b070">VI</text>'),
+  train: S('<path d="M4 16V6h7v5h7v5z" fill="#a4553f" stroke="#3a2a1c" stroke-width="1"/><path d="M15 11V6.5h2.4V11z" fill="#3a3f44"/><path d="M5.5 7.5h4V11h-4z" fill="#ffd98a"/><path d="M18 13.5l3 3h-3z" fill="#d9aa3a"/><g fill="#3a3f44" stroke="#d9aa3a" stroke-width=".9"><circle cx="7" cy="17.6" r="2.4"/><circle cx="12.4" cy="17.6" r="2.4"/><circle cx="17" cy="18.1" r="1.9"/></g><path d="M2 21h20" stroke="#8a8f96" stroke-width="1.4"/>'),
   factory: S('<path d="M3 21V11l5 3v-3l5 3v-3l5 3V4h3v17z" fill="#a4553f" stroke="#3a2a1c" stroke-width="1"/><path d="M6 17h2v2H6zM11 17h2v2h-2zM16 17h2v2h-2z" fill="#ffd98a"/><path d="M18 3c0-1.5 2-1 2-2.5" stroke="#c8c8c8" stroke-width="1.4" fill="none"/>'),
   atk: S('<path d="M5 19L17 7" stroke="#e0e6ee" stroke-width="3"/><path d="M4 15l5 5" stroke="#c9a040" stroke-width="2.6"/>'),
   marmor: S('<path d="M12 2l8 3v6c0 5-4 9-8 11-4-2-8-6-8-11V5z" fill="#aab2bc"/>'),
@@ -148,5 +149,5 @@ export function techIcon(id: string, fallback: string, civ?: string) {
 /** Small role badge for buildings that look alike at button size. */
 export const BUILDING_ROLE: Record<string, string> = {
   barracks: 'sword', archery_range: 'bow', stable: 'horse', blacksmith: 'anvil', lumber_camp: 'axe', mining_camp: 'pick',
-  mill: 'farm', market: 'gold', siege_workshop: 'siege', factory: 'factory', monastery: 'monk', university: 'book', dock: 'ship', house: 'pop',
+  mill: 'farm', market: 'gold', siege_workshop: 'siege', factory: 'factory', train_station: 'train', monastery: 'monk', university: 'book', dock: 'ship', house: 'pop',
 };

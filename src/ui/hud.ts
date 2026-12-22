@@ -649,6 +649,7 @@ export class Hud {
   private taskStatus(u: Unit): string {
     const g = this.app.game!;
     if (u.dead !== undefined) return 'Dead';
+    if (u.t === 'train') return (u.poor ? 'Waiting for wood and gold' : u.anim === 'work' ? 'Laying track' : 'On its way') + (u.cargo?.length ? `, ${u.cargo.length} aboard` : '');
     if (u.cargo?.length) return `Carrying ${u.cargo.length} units`;
     if (u.relic) return 'Carrying a relic';
     if (u.rest && u.rest > 0) return `Recovering faith (${Math.ceil(u.rest)}s)`;
