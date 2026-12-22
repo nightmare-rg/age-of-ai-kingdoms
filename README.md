@@ -14,8 +14,9 @@ This is a fork of [robjos1-coder/age-of-ai-kingdoms](https://github.com/robjos1-
 ## At a glance
 
 - Five ages, 10 civilizations, about 45 unit types and 80 technologies
-- Single player against the AI, or **LAN multiplayer** with friends and AI players in teams
-- Maps up to 512 × 512, including Islands with the same land for every player
+- Single player against the AI, or **multiplayer** with friends and AI players in teams: in your own network, or over the internet with an invite code
+- Multiplayer extras: chat, traders and trade ships between allies with escorts, plunder
+- Maps up to 512 × 512, including Islands with the same land for every player; towns start near the coast on water maps
 - Building and unit styles per civilization, new Imperial Age look
 - Save and load, also in multiplayer
 - Runs in the browser on phone, tablet and desktop
@@ -24,8 +25,8 @@ This is a fork of [robjos1-coder/age-of-ai-kingdoms](https://github.com/robjos1-
 |---|---|
 | ![Match with the Town Center selected](docs/screenshots/match.jpg) | ![Imperial Age buildings up close](docs/screenshots/imperial-age.jpg) |
 | A match on a coastal map | Imperial Age: bright plaster, blue slate roofs |
-| ![LAN lobby](docs/screenshots/lobby.jpg) | ![Pause overlay in a LAN game](docs/screenshots/pause.jpg) |
-| LAN lobby with teams, AI players and saved games | Pause overlay in a LAN game |
+| ![Multiplayer lobby](docs/screenshots/lobby.jpg) | ![Pause overlay in a multiplayer game](docs/screenshots/pause.jpg) |
+| Lobby with teams, AI players, invite code and saved games | Pause overlay in a multiplayer game |
 
 ## LAN multiplayer (beta)
 
@@ -41,12 +42,24 @@ npm run host            # serves the game and the multiplayer server on port 530
 Then open `http://<host-ip>:5300` on each device (Mac, iPad, phone) and choose **LAN Multiplayer (beta)** in the main menu. The host's machine name works too, for example `http://<name>.local:5300` on a Mac.
 
 - **Lobby owner**: the first player sets map, rules and AI players, starts the game and loads saves. Everyone else picks their own civilization and team.
+- **Chat**: press Enter or the button at the bottom left. Messages show name and time and fade after two minutes; opening the chat shows the history.
+- **Trade between allies** (multiplayer, with a team mate): research *Travelling Merchants* at the Market, then train Traders there (for an ally on another island: Trade Cogs, from Dock to Dock). They bring up to 200 of a resource per trip and fetch another one back. You set the number of trips, can stop them or call them home, and can forbid allies to fetch from you at the Market. An ally always keeps 100 of each resource. Select only riders and tap a trader (warships for a Trade Cog): they escort it, take the blows and drive attackers off.
+- **Plunder** (multiplayer): whoever kills an enemy trader gets its cargo, whoever destroys an enemy Town Center gets 25 % of the owner's resources.
 - **Pause**: the game stops for all with an overlay showing who paused. Only that player or the lobby owner can resume.
 - **Saving**: the host saves every minute and when it stops. The pause menu has a save button, the lobby lists the saved games, and a loaded game starts paused.
 
+![Two traders with an escort of knights reach an ally's town, chat at the bottom left](docs/screenshots/trade-chat.jpg)
+
 Details in [docs/lan-multiplayer.md](docs/lan-multiplayer.md). This port has no access control and no encryption: use it in a trusted home network only.
 
-**Over the internet**: the host can open a second, separate port where friends need a random invite code. It is off by default and belongs behind HTTPS. Setup and security notes: [docs/internet-multiplayer.md](docs/internet-multiplayer.md).
+### Over the internet
+
+The host can open a second, separate port where friends need a random invite code. It is off by default and belongs behind HTTPS.
+
+1. The lobby owner clicks **Create invite code** and sends the link or the code. It is valid for 2 hours and can be replaced or turned off.
+2. Friends open the link, enter a name and click **Join**. They pick their own civilization and team; everything else stays with the owner, who can also remove them.
+
+Setup and security notes: [docs/internet-multiplayer.md](docs/internet-multiplayer.md).
 
 ## Features
 
@@ -71,6 +84,9 @@ All additions are by [nightmare-rg](https://github.com/nightmare-rg) on top of t
 
 - **LAN multiplayer (beta)**: host-authoritative Node server (`server/`), lobby with teams, AI players you add or remove yourself, pause for all with an overlay, saving and loading, chat, rejoin after a lost connection, compressed state updates. Docker image for a home server or NAS.
 - **Internet multiplayer (beta)**: the lobby owner creates an invite code or link; guests join through a separate port and cannot change the game setup.
+- **Multiplayer chat** with name and time, on every device.
+- **Traders and Trade Cogs** exchange resources between allies in multiplayer, riders and warships escort them. Raided traders lose their cargo, a destroyed Town Center costs 25 % of the resources. See [above](#lan-multiplayer-beta).
+- **Coastal starts**: on Islands, Lakes and Coastal, towns start about 12 tiles from the water where the land allows it, whatever the map size.
 - **Repair crew**: a villager command (own icon) that keeps repairing damaged own buildings while idle.
 - **Bigger maps**: Huge (216), Giant (256), Enormous (320), Colossal (400) and Ludicrous (512).
 - **Higher population limits**: 250, 300, 400 and 500 in addition to the original 75 to 200.
@@ -104,6 +120,7 @@ npm run build      # production build in dist/
 npm run check:viewport  # rotation, camera proportions and canvas sizing regression checks
 npm run check:interaction  # mobile sheep commands and food harvesting regression checks
 npm run check:mp   # multiplayer server with two headless clients, repair crew
+npm run check:trade   # traders between allies, raids, Town Center loot
 npm run check:wishes  # fish, moving on, regrowth, wall archers, Islands and team islands
 npm run check:perf    # path search, ships meeting head-on, size of saves on the biggest map
 node --import tsx scripts/simtest.ts 30 arabia 42   # headless AI-vs-AI soak test

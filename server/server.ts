@@ -11,7 +11,7 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { AttemptLimiter, clientIp, makeCode, normalizeCode, RateLimit, sameSecret } from './gate';
 import { Game, TICK, type SaveData } from '../src/sim/game';
 import type { Settings } from '../src/sim/types';
-import { BUILDINGS, CIV_LIST, POP_CAPS, TECH_BY_ID, UNITS } from '../src/data/defs';
+import { BUILDINGS, CIV_LIST, POP_CAPS, RES, TECH_BY_ID, UNITS } from '../src/data/defs';
 import {
   DeltaEncoder, NET_COMMANDS, NET_VERSION, snapshot,
   type ClientMsg, type LobbyRules, type LobbySlot, type LobbyState, type NetCommand, type SaveInfo, type ServerMsg,
@@ -25,13 +25,14 @@ const MAP_TYPES: Settings['mapType'][] = ['arabia', 'black_forest', 'lakes', 'co
 interface Client { ws: WebSocket; token: string; name: string; slot: number | null; lastPong: number; gate?: { ip: string; rate: RateLimit }; guest: boolean; chatTimes: number[] }
 
 // Argument shapes of every network command (after the player id, which the server adds).
-type Arg = 'ids' | 'id' | 'id?' | 'xy' | 'bool' | 'bool?' | 'stance' | 'bkey' | 'ukey' | 'tech' | 'count' | 'qidx' | 'moveOpts' | 'buysell' | 'res3';
+type Arg = 'ids' | 'id' | 'id?' | 'xy' | 'bool' | 'bool?' | 'stance' | 'bkey' | 'ukey' | 'tech' | 'count' | 'qidx' | 'moveOpts' | 'buysell' | 'res3' | 'res?' | 'trips';
 const ARGS: Record<NetCommand, Arg[]> = {
   cmdMove: ['ids', 'xy', 'xy', 'moveOpts'], cmdTarget: ['ids', 'id', 'bool?'], cmdAttack: ['ids', 'id'], cmdAttackGround: ['ids', 'xy', 'xy'],
   cmdAutoVillagers: ['id', 'bool'], cmdStop: ['ids'], cmdStance: ['ids', 'stance'], cmdDelete: ['ids'], cmdGarrison: ['ids', 'id'],
   cmdUngarrison: ['id'], cmdUnload: ['ids', 'xy', 'xy'], cmdTownBell: ['bool'], cmdBuild: ['ids', 'bkey', 'xy', 'xy', 'bool?'],
   cmdBuildWall: ['ids', 'bkey', 'xy', 'xy', 'xy', 'xy'], cmdTrain: ['id', 'ukey', 'count'], cmdResearch: ['id', 'tech'],
   cmdCancel: ['id', 'qidx'], cmdRally: ['id', 'xy', 'xy', 'id?'], cmdMarket: ['buysell', 'res3'], cmdScout: ['ids'], cmdRepairCrew: ['ids'], cmdReseed: ['ids', 'bool'],
+  cmdTrade: ['ids', 'id', 'res?', 'res?', 'trips'], cmdTradeHome: ['ids'], cmdAllowFetch: ['bool'],
 };
 /** Player names end up in HTML on the other devices and in the log: no markup or control characters. */
 const cleanName = (v: unknown) => (typeof v === 'string' ? v.replace(/[<>&"'\p{C}]/gu, '').trim().slice(0, 16) : '');
@@ -43,7 +44,7 @@ export function checkArgs(c: NetCommand, a: unknown[], mapSize: number): unknown
   const out: unknown[] = [];
   for (let i = 0; i < spec.length; i++) {
     const v = a[i], k = spec[i];
-    if (v == null && (k === 'id?' || k === 'bool?' || k === 'moveOpts')) { out.push(undefined); continue; }
+    if (v == null && (k === 'id?' || k === 'bool?' || k === 'res?' || k === 'moveOpts')) { out.push(undefined); continue; }
     switch (k) {
       case 'ids': if (!Array.isArray(v) || v.length > 2000 || !v.every(isId)) return null; break;
       case 'id': case 'id?': if (!isId(v)) return null; break;
@@ -58,6 +59,8 @@ export function checkArgs(c: NetCommand, a: unknown[], mapSize: number): unknown
       case 'qidx': if (!Number.isInteger(v) || (v as number) < 0 || (v as number) > 50) return null; break;
       case 'buysell': if (v !== 'buy' && v !== 'sell') return null; break;
       case 'res3': if (v !== 'food' && v !== 'wood' && v !== 'stone') return null; break;
+      case 'res?': if (!(RES as unknown[]).includes(v)) return null; break;
+      case 'trips': if (!Number.isInteger(v) || (v as number) < 0 || (v as number) > 99) return null; break;
       case 'moveOpts': {
         if (typeof v !== 'object' || v === null) return null;
         const o = v as Record<string, unknown>;
@@ -176,6 +179,7 @@ export async function startHost(opts: HostOptions) {
     const minSize = rules.mapType === 'islands' && slots.length > 6 ? 168 : slots.length > 4 ? 144 : slots.length > 2 ? 120 : 96;
     const settings: Settings = {
       ...rules,
+      multiplayer: true,
       mapSize: Math.max(rules.mapSize, minSize),
       seed: Math.floor(Math.random() * 1e9),
       players: slots.map((s) => ({ civ: s.civ, human: s.kind === 'human', team: s.team, diff: s.diff, color: s.color, name: s.name })),
@@ -316,7 +320,7 @@ export async function startHost(opts: HostOptions) {
     let f: SaveFile;
     try { f = JSON.parse(await readFile(join(saveDir, file), 'utf8')) as SaveFile; } catch { return 'That save could not be read.'; }
     try {
-      game = new Game(f.data.settings, f.data);
+      game = new Game({ ...f.data.settings, multiplayer: true }, f.data);
     } catch (e) {
       log(`load failed: ${(e as Error).message}`);
       game = null;

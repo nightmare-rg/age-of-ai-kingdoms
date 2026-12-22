@@ -97,7 +97,7 @@ export class AIController {
       this.units.push(u);
       const d = unitDef(u.t);
       if (d.cls.includes('villager')) this.vils.push(u);
-      else if (u.t !== 'fishing_ship' && u.t !== 'transport_ship' && u.t !== 'monk') this.army.push(u);
+      else if (u.t !== 'fishing_ship' && u.t !== 'transport_ship' && u.t !== 'monk' && !d.cls.includes('trade')) this.army.push(u);
     }
     for (const b of g.buildings.values()) if (b.o === this.id) this.blds.push(b);
     this.tc = this.blds.find((b) => b.t === 'town_center' && b.done) ?? null;
