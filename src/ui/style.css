@@ -204,7 +204,8 @@ button { font: inherit; color: inherit; }
 
 /* ------------------------------------------------------------ multiplayer chat */
 #bottom > #chat {
-  position: absolute; left: calc(6px + var(--safe-l)); bottom: calc(var(--mini) + 10px); width: min(360px, 45vw);
+  position: absolute; left: calc(6px + var(--safe-l)); bottom: var(--chat-b); width: min(360px, 45vw);
+  --chat-b: calc(var(--mini) + 10px);
   display: flex; flex-direction: column; align-items: flex-start; gap: 6px; pointer-events: none; font-size: 13.5px;
 }
 #chat-list { width: 100%; max-height: 30vh; overflow: hidden; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
@@ -215,9 +216,11 @@ button { font: inherit; color: inherit; }
 #chat-btn svg { width: 24px; height: 24px; }
 #chat-form { display: none; width: 100%; gap: 6px; pointer-events: auto; }
 #chat-input { flex: 1; min-width: 0; font-size: 16px; } /* below 16px iOS zooms in */
+/* --kb: height of an on-screen keyboard that covers the page (set in chat.ts) */
+#bottom > #chat.open { bottom: max(var(--chat-b), calc(var(--kb, 0px) + 8px)); z-index: 1; }
 #chat.open #chat-form { display: flex; }
 #chat.open #chat-btn { display: none; }
-#chat.open #chat-list { overflow-y: auto; touch-action: pan-y; pointer-events: auto; }
+#chat.open #chat-list { max-height: min(240px, calc(100vh - var(--kb, 0px) - 110px)); overflow-y: auto; touch-action: pan-y; pointer-events: auto; }
 #chat.open #chat-list > .old { opacity: 1; visibility: visible; }
 
 /* ------------------------------------------------------------ pause overlay */
@@ -332,7 +335,7 @@ input[type=range] { width: 100%; accent-color: var(--gold); }
 @media (orientation: portrait) {
   :root { --btn: 44px; --gap: 4px; --mini: 56px; }
   #bottom { flex-wrap: wrap; }
-  #bottom > #chat { bottom: calc(100% + 6px); width: min(360px, 75vw); } /* the dock is stacked here */
+  #bottom > #chat { --chat-b: calc(100% + 6px); width: min(360px, 75vw); } /* the dock is stacked here */
   #info { order: 1; flex: 1 1 90px; max-width: none; }
   #cmds { order: 2; max-width: 100%; margin-left: auto; }
   .info-thumb { width: 28px; height: 32px; }
@@ -361,11 +364,13 @@ input[type=range] { width: 100%; accent-color: var(--gold); }
   #info { max-width: 240px; }
   .portrait { width: 52px; height: 52px; }
   #toasts { top: calc(40px + var(--safe-t)); }
-  #bottom > #chat { width: 30vw; } /* stays clear of the pause box */
+  #bottom > #chat:not(.open) { width: 30vw; } /* stays clear of the pause box */
 }
 @media (min-width: 1100px) and (min-height: 700px) {
   :root { --btn: 58px; --mini: 96px; }
 }
+/* a keyboard that shrinks the page leaves little height: write over the map */
+@media (max-height: 420px) { #bottom > #chat.open { --chat-b: 8px; } }
 body.panel-collapsed #info, body.panel-collapsed #cmds { display: none; }
 
 /* ------------------------------------------------------------ performance overlay */
