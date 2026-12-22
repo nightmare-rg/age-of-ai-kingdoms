@@ -14,7 +14,7 @@ const SHOTS = process.env.SHOTS ?? 'shots';
 mkdirSync(SHOTS, { recursive: true });
 let failed = 0;
 const report = (what, problems) => { if (problems.length) failed++; console.log(`${problems.length ? 'FAIL' : 'PASS'}  ${what}${problems.length ? ': ' + problems.join('; ') : ''}`); };
-const keyboardUp = () => /mInputShown=true/.test(adb('shell', 'dumpsys', 'input_method'));
+const keyboardUp = () => /mInputShown=true|mIsInputViewShown=true/.test(adb('shell', 'dumpsys', 'input_method'));
 async function until(f, what, ms = 20000) {
   for (const t0 = Date.now(); !(await f());) { if (Date.now() - t0 > ms) throw new Error('timeout: ' + what); await sleep(300); }
 }
@@ -25,6 +25,24 @@ adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '1');
 adb('shell', 'settings', 'put', 'system', 'accelerometer_rotation', '0');
 const [device] = await _android.devices();
 console.log(`${device.model()}, Android ${adb('shell', 'getprop', 'ro.build.version.release')}, Chrome ${/versionName=(\S+)/.exec(adb('shell', 'dumpsys', 'package', 'com.android.chrome'))?.[1]}`);
+/** A finger tap by Android itself: taps from the test driver do not open the keyboard. */
+async function osTap(p, selector) {
+  // where the page starts on the screen: tap once without effect and compare
+  const [w, h] = await p.evaluate(() => {
+    window.addEventListener('pointerdown', (e) => { window.tapAt = [e.clientX, e.clientY]; e.stopImmediatePropagation(); e.preventDefault(); }, { capture: true, once: true });
+    window.tapAt = null;
+    return [screen.width * devicePixelRatio, screen.height * devicePixelRatio];
+  });
+  const probe = [Math.round(w * 0.5), Math.round(h * 0.4)];
+  adb('shell', 'input', 'tap', ...probe.map(String));
+  await until(() => p.evaluate(() => !!window.tapAt), 'probe tap');
+  const [x, y] = await p.evaluate(([px, py, sel]) => {
+    const d = devicePixelRatio, r = document.querySelector(sel).getBoundingClientRect();
+    return [px + (r.x + r.width / 2 - window.tapAt[0]) * d, py + (r.y + r.height / 2 - window.tapAt[1]) * d];
+  }, [...probe, selector]);
+  adb('shell', 'input', 'tap', String(Math.round(x)), String(Math.round(y)));
+}
+
 let ctx;
 try {
   await device.shell('am force-stop com.android.chrome');
@@ -45,7 +63,7 @@ try {
     adb('shell', 'settings', 'put', 'system', 'user_rotation', rotation);
     await sleep(3000);
     const turn = await p.evaluate(() => (innerWidth > innerHeight ? 'landscape' : 'portrait'));
-    await p.locator('#chat-btn').tap();
+    await osTap(p, '#chat-btn');
     await until(keyboardUp, 'on-screen keyboard');
     adb('shell', 'input', 'text', 'need%shelp%sat%sthe%sriver');
     await p.evaluate(() => window.app.net.send({ t: 'chat', text: 'A long message from another player that needs more than one line on a small screen' }));
@@ -62,7 +80,7 @@ try {
     if (m.typed !== 'need help at the river') problems.push(`typed text arrived as "${m.typed}"`);
     if (m.layout - m.bottom < 50 && m.layout > (await p.evaluate(() => screen.height)) * 0.75) problems.push('the keyboard does not show in the page size: check the screenshot');
     report(`${turn}, keyboard up`, problems);
-    await p.locator('#chat-form button').tap();
+    await osTap(p, '#chat-form button');
     await p.waitForFunction((n) => document.querySelectorAll('#chat-list > div').length >= n, ++sent);
     await until(() => !keyboardUp(), 'keyboard closes after sending');
     await sleep(1500);
