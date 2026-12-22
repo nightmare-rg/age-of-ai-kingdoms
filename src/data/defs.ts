@@ -336,7 +336,7 @@ export const BUILDINGS: Record<BuildingKey, BuildingDef> = {
   siege_workshop: B({ name: 'Siege Workshop', desc: 'Builds siege weapons.', size: 3, hp: 2100, cost: { wood: 200 }, time: 40, age: 3, req: 'blacksmith', trains: ['battering_ram', 'mangonel', 'scorpion', 'bombard_cannon', 'field_cannon'], ageUp: true, menu: 'mil' }),
   castle: B({ name: 'Castle', desc: 'Fortress. Trains unique units and trebuchets.', size: 4, hp: 4800, armor: [8, 11], cost: { stone: 650 }, time: 200, age: 3, trains: ['trebuchet'], atk: 11, range: 8, reload: 2, garrison: 20, stoneDef: true, ageUp: true, los: 11, pop: 20, menu: 'mil' }),
   bank: B({ name: 'Bank', desc: 'Renaissance. Earns gold over time (1 gold every 2 s). At most 2.', size: 3, hp: 2400, armor: [3, 8], cost: { wood: 200, stone: 150 }, time: 60, age: 5, req: 'market', max: 2, los: 5, menu: 'eco' }),
-  wonder: B({ name: 'Wonder', desc: 'Stand it for 5 minutes to win.', size: 5, hp: 4800, armor: [8, 50], cost: { food: 1000, wood: 1000, gold: 1000, stone: 1000 }, time: 600, age: 4, stoneDef: true, los: 8, max: 1, menu: 'eco' }),
+  wonder: B({ name: 'Wonder', desc: 'Keep it standing for 30 minutes to win.', size: 5, hp: 4800, armor: [8, 50], cost: { food: 1000, wood: 1000, gold: 1000, stone: 1000 }, time: 600, age: 4, stoneDef: true, los: 8, max: 1, menu: 'eco' }),
 };
 export const buildingDef = (t: string): BuildingDef => (BUILDINGS as Record<string, BuildingDef>)[t];
 

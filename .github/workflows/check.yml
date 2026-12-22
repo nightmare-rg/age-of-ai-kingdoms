@@ -21,6 +21,7 @@ jobs:
       - run: npm run typecheck
       - run: npm run check:mp
       - run: npm run check:trade
+      - run: npm run check:ai
       - run: npm run build
       - run: npm i --no-save playwright && npx playwright install --with-deps chromium webkit
       - run: npm run check:lobby

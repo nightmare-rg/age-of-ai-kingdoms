@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startHost } from '../server/server.ts';
+import { AIController } from '../src/sim/ai.ts';
 import { Game } from '../src/sim/game.ts';
 const { chromium, webkit, devices } = createRequire(import.meta.url)('playwright');
 
@@ -15,7 +16,10 @@ if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 const wanted = DEVICES.filter((d) => d.includes(process.argv[2] ?? ''));
 if (!wanted.length) throw new Error('no such device');
 
-/** A saved game: Ann with a trader and four knights, her ally Bob, and two raiders of Eve waiting at Bob's market. */
+// The computer players stand still, or Eve would call her raiders home.
+AIController.prototype.tick = () => {};
+
+/** A saved game: Ann with a trader and four knights, her ally Bob, and two raiders of Eve waiting on the way. */
 function stage() {
   const players = ['Ann', 'Bob', 'Eve'].map((name, i) => ({ civ: ['franks', 'britons', 'teutons'][i], human: i === 0, team: i < 2 ? 1 : 2, diff: 0, color: i + 1, name }));
   const rules = { mapType: 'arabia', mapSize: 72, startRes: 'high', startAge: 3, popCap: 200, victory: 'conquest', reveal: 'all', speed: 3 };
@@ -30,7 +34,8 @@ function stage() {
   const [x, y] = g.bcenter(market(1)), [bx, by] = g.bcenter(market(2));
   const trader = g.spawnUnit('trade_cart', 1, x, y + 3).id;
   const riders = [0, 1, 2, 3].map((i) => g.spawnUnit('knight', 1, x - 3 + i * 1.4, y + 6).id);
-  const raiders = [0, 1].map((i) => g.spawnUnit('knight', 3, bx + 3 + i, by + 3).id);
+  // halfway, out of reach of both towns
+  const raiders = [0, 1].map((i) => g.spawnUnit('champion', 3, (x + bx) / 2 + i, (y + by) / 2).id);
   const slots = players.map((p, i) => ({ kind: p.human ? 'human' : 'ai', name: p.name, civ: p.civ, team: p.team, color: p.color, diff: 0, token: `x${i}` }));
   return { trader, riders, raiders, save: JSON.stringify({ v: 1, name: 'Trade', t: Date.now(), rules, slotPlayer: [1, 2, 3], data: g.save(), slots }) };
 }

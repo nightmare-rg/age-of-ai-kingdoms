@@ -26,7 +26,7 @@ This is a fork of [robjos1-coder/age-of-ai-kingdoms](https://github.com/robjos1-
 | ![Match with the Town Center selected](docs/screenshots/match.jpg) | ![Imperial Age buildings up close](docs/screenshots/imperial-age.jpg) |
 | A match on a coastal map | Imperial Age: bright plaster, blue slate roofs |
 | ![Multiplayer lobby](docs/screenshots/lobby.jpg) | ![Pause overlay in a multiplayer game](docs/screenshots/pause.jpg) |
-| Lobby with teams, AI players, invite code and saved games | Pause overlay in a multiplayer game |
+| Lobby with teams, AI players, invite code, saved games and chat | Pause overlay in a multiplayer game |
 
 ## LAN multiplayer (beta)
 
@@ -42,7 +42,7 @@ npm run host            # serves the game and the multiplayer server on port 530
 Then open `http://<host-ip>:5300` on each device (Mac, iPad, phone) and choose **LAN Multiplayer (beta)** in the main menu. The host's machine name works too, for example `http://<name>.local:5300` on a Mac.
 
 - **Lobby owner**: the first player sets map, rules and AI players, starts the game and loads saves. Everyone else picks their own civilization and team.
-- **Chat**: press Enter or the button at the bottom left. Messages show name and time and fade after two minutes; opening the chat shows the history. On tablets and phones it stays above the on-screen keyboard.
+- **Chat**: always open in the lobby, and the conversation goes on in the game. There, press Enter or the button at the bottom left. Messages show name and time and fade after two minutes; opening the chat shows the history. On tablets and phones it stays above the on-screen keyboard.
 - **Trade between allies** (multiplayer, with a team mate): research *Travelling Merchants* at the Market, then train Traders there (for an ally on another island: Trade Cogs, from Dock to Dock). They bring up to 200 of a resource per trip and fetch another one back. You set the number of trips, can stop them or call them home, and can forbid allies to fetch from you at the Market. An ally always keeps 100 of each resource. Select only riders and tap a trader (warships for a Trade Cog): they escort it, take the blows and drive attackers off.
 - **Plunder** (multiplayer): whoever kills an enemy trader gets its cargo, whoever destroys an enemy Town Center gets 25 % of the owner's resources.
 - **Pause**: the game stops for all with an overlay showing who paused. Only that player or the lobby owner can resume.
@@ -71,7 +71,7 @@ Setup and security notes: [docs/internet-multiplayer.md](docs/internet-multiplay
 - **Economy**: sheep herding, deer, boar (fight back!), berries, farms with auto-reseed, shore & deep fishing, gold, stone, market trading with dynamic prices.
 - **Monks & relics**: healing, conversion ("wololo"), relics generate gold in Monasteries.
 - **Walls & gates** (foot archers can man stone walls), watch towers, castles, town bell, garrisoning, transports, stances, patrol, attack-move, attack ground, formations, control groups.
-- **Victory**: conquest, wonder (hold 400 s), or all relics (hold 400 s).
+- **Victory**: conquest, wonder (hold 30 minutes), or all relics (hold 400 s).
 - **Maps**: Arabia, Black Forest, Lakes, Coastal, Highland, Oasis, Islands — 9 sizes, up to 6 players, teams, 5 AI difficulties.
 - **Fog of war**, explored terrain, minimap, autosave + 3 save slots, classic cheat codes (`lumberjack`, `robin hood`, `marco`, `aegis`…).
 - Default-on **realistic graphics**, with photographic PBR textures, detailed instanced models, natural HDR daylight, soft shadows, animated foliage, and reflective water. The original art style remains selectable in Settings.
@@ -84,9 +84,10 @@ All additions are by [nightmare-rg](https://github.com/nightmare-rg) on top of t
 
 - **LAN multiplayer (beta)**: host-authoritative Node server (`server/`), lobby with teams, AI players you add or remove yourself, pause for all with an overlay, saving and loading, chat, rejoin after a lost connection, compressed state updates. Docker image for a home server or NAS.
 - **Internet multiplayer (beta)**: the lobby owner creates an invite code or link; guests join through a separate port and cannot change the game setup.
-- **Multiplayer chat** with name and time, on every device.
+- **Multiplayer chat** in the lobby and in the game, with name and time, on every device.
 - **Traders and Trade Cogs** exchange resources between allies in multiplayer, riders and warships escort them. Raided traders lose their cargo, a destroyed Town Center costs 25 % of the resources. See [above](#lan-multiplayer-beta).
 - **Coastal starts**: on Islands, Lakes and Coastal, towns start about 12 tiles from the water where the land allows it, whatever the map size.
+- **Smarter computer opponents**: they play under the same fog of war as you. They scout first, compare strength before attacking, retreat from lost fights and go for the weaker enemy after a defeat. They ring their town with walls, gates and towers, help their allies and, in multiplayer, trade with them.
 - **Repair crew**: a villager command (own icon) that keeps repairing damaged own buildings while idle.
 - **Bigger maps**: Huge (216), Giant (256), Enormous (320), Colossal (400) and Ludicrous (512).
 - **Higher population limits**: 250, 300, 400 and 500 in addition to the original 75 to 200.
@@ -120,9 +121,10 @@ npm run build      # production build in dist/
 npm run check:viewport  # rotation, camera proportions and canvas sizing regression checks
 npm run check:interaction  # mobile sheep commands and food harvesting regression checks
 npm run check:mp   # multiplayer server with two headless clients, repair crew
+npm run check:ai      # computer opponents
 npm run check:trade   # traders between allies, raids, Town Center loot
-npm run check:tradedevices  # a trade with an escort played by touch on ten emulated tablets and phones
 npm run check:devices  # chat with the on-screen keyboard on simulated iPads, Android tablets and phones (after a build)
+npm run check:lobby    # lobby chat with two browsers (after a build)
 npm run check:android  # the same on an Android emulator or connected device
 npm run check:wishes  # fish, moving on, regrowth, wall archers, Islands and team islands
 npm run check:perf    # path search, ships meeting head-on, size of saves on the biggest map
