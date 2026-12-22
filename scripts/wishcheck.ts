@@ -466,6 +466,29 @@ for (const [mapType, size, n, far] of [['islands', 120, 2, 15], ['islands', 256,
   run(g, 300);
   ok(rest.every((id) => { const u = g.units.get(id); return !u || u.dead !== undefined || g.grid.landRegionAt(u.x, u.y) === foeR; }), 'They land on the enemy island');
   ok(foeTc.hp < tcHp, `And attack the town centre (${tcHp} -> ${Math.round(foeTc.hp)})`);
+  // Industrial Age: the ship becomes a steam ferry that takes hundreds of units at once
+  const host = g.addBuilding('dock', me, ...(() => { for (let y = 1; y < S - 4; y++) for (let x = 1; x < S - 4; x++) if (g.canPlace(me, 'dock', x, y, false) && Math.hypot(x - hx, y - hy) < 40) return [x, y] as [number, number]; throw new Error('no dock'); })(), true);
+  const pl = g.players[me];
+  pl.age = 6; pl.res = { food: 9000, wood: 9000, gold: 9000, stone: 9000 };
+  g.units.delete(ship.id);
+  const old = g.spawnUnit('transport_ship', me, sea![0], sea![1]);
+  ok(g.cmdResearch(me, host.id, 'steam_ferry_up'), 'The Dock researches the Steam Ferry');
+  run(g, 85);
+  ok((old.t as string) === 'steam_ferry' && unitStats(pl, old.t).cargo === 300 && g.trainable(host).includes('steam_ferry'), 'Transport Ships turn into ferries for 300 units');
+  const free: number[] = [];
+  for (let i = 0; i < S * S; i++) if (g.grid.region[i] === homeR && g.grid.landOk(i)) free.push(i);
+  free.sort((a, b) => Math.hypot((a % S) - hx, a / S - hy) - Math.hypot((b % S) - hx, b / S - hy));
+  const crowd = Array.from({ length: 300 }, (_, k) => g.spawnUnit('rifleman', me, (free[k >> 1] % S) + 0.3 + (k % 2) * 0.4, Math.floor(free[k >> 1] / S) + 0.5));
+  g.cmdMove(me, crowd.map((u) => u.id), dest[0], dest[1]);
+  ok(g.ferries.length === 1 && g.ferries[0].units.length === 300, 'One ferry takes all 300');
+  let max = 0;
+  const t0 = g.time;
+  while (g.ferries.length && g.time - t0 < 500) { g.tick(); max = Math.max(max, old.cargo!.length); }
+  ok(max === 300, `All 300 are aboard at once (${max})`);
+  run(g, 30);
+  const ashore = crowd.filter((u) => u.dead === undefined && !u.inside && g.grid.landRegionAt(u.x, u.y) === foeR).length;
+  ok(ashore === 300, `All 300 cross the sea (${ashore}, ${(g.time - t0).toFixed(0)} s)`);
+  ok(crowd.filter((u) => Math.hypot(u.x - dest[0], u.y - dest[1]) < 14).length > 250, 'And walk on to the target');
   // a move on the same island is a plain move
   const n0 = g.ferries.length;
   g.cmdMove(me, [over[0].id], over[0].x + 3, over[0].y);
@@ -605,7 +628,94 @@ for (const [mapType, size, n, far] of [['islands', 120, 2, 15], ['islands', 256,
   for (let i = 0; i < 80 && !ball; i++) { g.tick(); ball = g.projectiles.some((x) => x.src === tower.id && x.kind === 'cannon' && x.splash > 0); }
   ok(ball, 'Gun Batteries: towers fire exploding cannonballs');
   const hosts = new Set(Object.values(TECH_BY_ID).filter((t) => t.age === 6).map((t) => t.at));
-  for (const h of ['town_center', 'mill', 'lumber_camp', 'mining_camp', 'dock', 'barracks', 'archery_range', 'stable', 'blacksmith', 'university', 'monastery', 'siege_workshop', 'castle', 'market', 'factory'] as BuildingKey[]) ok(hosts.has(h), `${h} has Industrial Age research`);
+  for (const h of ['town_center', 'mill', 'lumber_camp', 'mining_camp', 'dock', 'barracks', 'archery_range', 'stable', 'blacksmith', 'university', 'monastery', 'siege_workshop', 'castle', 'market', 'factory', 'train_station'] as BuildingKey[]) ok(hosts.has(h), `${h} has Industrial Age research`);
+  // trains: board at one station, get off at another; soldiers only, own stations only, same land only
+  const st1 = spot('train_station'), men = Array.from({ length: 22 }, (_, i) => g.spawnUnit('rifleman', me, st1.x + 4.5, st1.y + 0.1 * i));
+  g.cmdGarrison(me, men.map((u) => u.id), st1.id);
+  run(g, 15);
+  ok(st1.gar.length === 20, `20 soldiers board, two stay behind (${st1.gar.length})`);
+  ok(g.railTargets(st1).length === 0, 'One station alone has nowhere to go');
+  const far = (min: number, max: number) => {
+    for (let y = 2; y < g.grid.size - 6; y += 3) for (let x = 2; x < g.grid.size - 6; x += 3) {
+      const d = Math.hypot(x - st1.x, y - st1.y);
+      if (d > min && d < max && g.canPlace(me, 'train_station', x, y, false) && g.grid.landRegionAt(x, y) === g.grid.landRegionAt(st1.x, st1.y)) return g.addBuilding('train_station', me, x, y, true);
+    }
+    throw new Error('no room for the second station');
+  };
+  const st2 = far(45, 70), trains = () => [...g.units.values()].filter((u) => u.t === 'train' && u.dead === undefined);
+  const tracks = () => [...g.buildings.values()].filter((b) => b.t === 'rail_track');
+  const theirs = g.addBuilding('train_station', 2, st2.x + 6, st2.y, true);
+  ok(!g.cmdRail(me, st1.id, theirs.id) && !g.cmdRail(2, st1.id, st2.id), 'No train to an enemy station or by a stranger');
+  const plan = g.railPlan(me, st1, st2)!;
+  ok(plan && plan.gaps > 40 && plan.gaps <= plan.route.length, `The route is planned by itself (${plan?.gaps} tiles)`);
+  const onStation = (r: number[]) => r.filter((i) => g.buildings.get(g.grid.occ[i])?.t === 'train_station');
+  ok(onStation(plan.route).every((i) => [st1, st2].some((s) => i % g.grid.size === s.x + 3)), 'Trains enter and leave a station on its track');
+  p.res.wood = 5000; p.res.gold = 5000;
+  ok(g.cmdRail(me, st1.id, st2.id) && trains().length === 1 && !st1.gar.length, 'The train leaves with everyone aboard, no villager needed');
+  ok(!g.cmdRail(me, st1.id, st2.id), 'One train at a time leaves a station');
+  const [t1] = trains();
+  run(g, 15);
+  ok(tracks().length > 10 && tracks().length < plan.gaps && Math.hypot(t1.x - st1.x, t1.y - st1.y) > 8, `The crew lays track in front of the train (${tracks().length} tiles after 15 s)`);
+  ok(men.slice(0, 20).every((u) => u.inside === t1.id), 'The passengers ride along');
+  const sv2 = JSON.parse(JSON.stringify(g.save())), g3 = new Game(sv2.settings, sv2);
+  const off = (h: Game, s: { x: number; y: number }) => men.filter((u) => { const v = h.units.get(u.id)!; return !v.inside && Math.hypot(v.x - s.x, v.y - s.y) < 14; });
+  run(g3, 90);
+  ok(off(g3, st2).length === 20, 'A saved ride arrives after loading');
+  // out of wood: the train waits, and goes on when there is some
+  const w0 = p.res.wood; p.res.wood = 0;
+  const n0 = tracks().length;
+  run(g, 5);
+  ok(tracks().length === n0 && !!t1.poor, 'Without wood the train waits');
+  p.res.wood = w0;
+  // something is built across the route: the crew finds another way
+  const ahead = t1.route![t1.ri! + 6], S = g.grid.size;
+  g.addBuilding('stone_wall', 2, ahead % S, (ahead / S) | 0, true);
+  run(g, 90);
+  const there = off(g, st2);
+  ok(there.length === 20 && !trains().length, `All 20 get off at the other station (${there.length})`);
+  ok(5000 - w0 > 0 && g.railPlan(me, st1, st2)!.gaps === 0, 'Now the track is complete');
+  // riding on finished track
+  const ride = () => {
+    const t0 = g.time;
+    while (trains().length && g.time - t0 < 200) g.tick();
+    return g.time - t0;
+  };
+  const wood = p.res.wood;
+  g.cmdRail(me, st2.id, st1.id);
+  const len = g.railPlan(me, st2, st1)!.route.length, slow = ride(), walk = len / unitStats(p, 'rifleman').speed;
+  ok(walk / slow > 4 && walk / slow < 7, `About five times as fast as on foot (${(walk / slow).toFixed(1)})`);
+  ok(p.res.wood === wood, 'Finished track costs nothing more');
+  ok(g.cmdResearch(me, st1.id, 'steel_rails'), 'Steel Rails starts at the station');
+  run(g, 85);
+  g.cmdRail(me, st1.id, st2.id);
+  const fast = ride();
+  ok(Math.abs(fast * 2 - slow) < 1, `Steel Rails halve the ride (${slow.toFixed(1)} s, ${fast.toFixed(1)} s)`);
+  // an enemy breaks the track: the next train stops there and mends it
+  const mid = tracks()[Math.floor(tracks().length / 2)];
+  g.destroyBuilding(mid, 2);
+  ok(g.railPlan(me, st1, st2)!.gaps >= 1, 'A destroyed tile leaves a gap');
+  g.cmdRail(me, st1.id, st2.id);
+  let mending = false;
+  for (let t0 = g.time; trains().length && g.time - t0 < 100;) { g.tick(); mending ||= trains()[0]?.anim === 'work'; }
+  ok(mending && g.railPlan(me, st1, st2)!.gaps === 0, 'The next train mends the gap');
+  // a train destroyed on the way, and a station lost: everyone gets off where the train is
+  const aboard = (s: Building) => { g.cmdGarrison(me, there.map((u) => u.id), s.id); run(g, 25); return s.gar.length; };
+  const n1 = aboard(st2);
+  g.cmdRail(me, st2.id, st1.id);
+  run(g, 3);
+  const hit = trains()[0];
+  g.killUnit(hit, 2);
+  ok(n1 > 10 && there.every((u) => u.dead === undefined && !u.inside) && there.filter((u) => Math.hypot(u.x - hit.x, u.y - hit.y) < 5).length === n1, `A destroyed train: its ${n1} passengers get off alive`);
+  g.addBuilding('stable', me, 1, 1, true);
+  aboard(st2);
+  g.cmdRail(me, st2.id, st1.id);
+  run(g, 2);
+  g.destroyBuilding(st1, 2);
+  run(g, 1);
+  ok(!trains().length && there.every((u) => !u.inside && u.dead === undefined), 'Destination destroyed: the train stops and everyone gets off');
+  const isle = base('islands'); isle.startAge = 6;
+  const gi = fresh(isle);
+  ok(gi.buildBlock(gi.human, 'train_station') !== null && g.buildBlock(me, 'train_station') === null, 'No Train Station on island maps');
   const s6 = base('coastal'); s6.startAge = 6;
   const g6 = fresh(s6);
   ok(g6.players[g6.human].age === 6, 'A game can start in the Industrial Age');

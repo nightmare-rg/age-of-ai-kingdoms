@@ -12,8 +12,11 @@ for (const type of Object.keys(BUILDINGS)) for (const age of [1, 2, 3, 4]) keys.
 for (const age of [1, 2, 3, 4]) for (const v of [1, 2]) keys.push(`b:house:${age}:${v}`);
 for (const type of Object.keys(BUILDINGS)) for (const age of [1, 2, 3, 4, 5, 6]) for (const r of ['w', 'n', 'o', 'e']) keys.push(`b:${type}:${age}:${type === 'house' ? age % 3 : 0}:${r}`);
 for (const type of Object.keys(BUILDINGS)) for (const age of [5, 6]) keys.push(`b:${type}:${age}`);
+for (const r of ['w', 'n', 'o', 'e']) keys.push(`b:train_station:6:1:${r}`); // the train is away
+for (const part of ['crew', 'coach', 'goods']) keys.push(`u:train:idle:${part}`, `u:train:dead:${part}`);
+keys.push('rail:0.500', 'rail:0.707');
 for (const type of RIGGED) for (const r of ['n', 'o', 'e']) keys.push(`r:${type}:${type === 'villager' ? 'f' : ''}:${r}`, `r:${type}:${type === 'villager' ? 'm' : ''}@1:${r}`);
-for (const type of ['fishing_ship', 'transport_ship', 'galley', 'war_galley', 'fire_galley', 'galleon', 'cannon_galleon', 'frigate', 'ironclad_ship']) for (const r of ['n', 'o', 'e']) keys.push(`u:${type}:idle::${r}`);
+for (const type of ['fishing_ship', 'transport_ship', 'galley', 'war_galley', 'fire_galley', 'galleon', 'cannon_galleon', 'frigate', 'ironclad_ship', 'steam_ferry']) for (const r of ['n', 'o', 'e']) keys.push(`u:${type}:idle::${r}`);
 keys.push('renov:main', 'renov:jib', 'renov:load', 'renov:rope');
 for (const type of Object.keys(UNITS)) {
   if (RIGGED.has(type)) keys.push(`r:${type}:${type === 'villager' ? 'm' : ''}`);

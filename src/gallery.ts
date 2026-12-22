@@ -113,11 +113,13 @@ export function runGallery(which: string) {
   if (which.startsWith('industrial')) {
     // showcase of the sixth age in one regional style (industrial:w, :n, :o, :e): every building, then the new war machines
     const r = which.split(':')[1] ?? 'w';
-    [['castle', 'factory', 'town_center'], ['bank', 'university', 'monastery', 'market'], ['barracks', 'archery_range', 'stable', 'siege_workshop', 'blacksmith'], ['house', 'house:1', 'house:2', 'mill', 'lumber_camp', 'mining_camp', 'watch_tower'], ['dock']].forEach((row, i) => {
+    [['castle', 'factory', 'town_center', 'train_station'], ['bank', 'university', 'monastery', 'market'], ['barracks', 'archery_range', 'stable', 'siege_workshop', 'blacksmith'], ['house', 'house:1', 'house:2', 'mill', 'lumber_camp', 'mining_camp', 'watch_tower'], ['dock']].forEach((row, i) => {
       let bz = 0;
       for (const k of row) { const [t, v = '0'] = k.split(':'); const s = BUILDINGS[t as keyof typeof BUILDINGS].size; put(`b:${t}:6:${v}:${r}`, 16 - i * 4.4, bz + s / 2, 0); bz += s + 0.7; }
     });
-    ['gatling_gun', 'howitzer', 'ironclad_ship'].forEach((t, i) => put(`u:${t}:idle:`, 19.5, i * 2 + 1, 0));
+    ['gatling_gun', 'howitzer', 'ironclad_ship', 'steam_ferry'].forEach((t, i) => put(`u:${t}:idle:${t.includes('_ferry') || t.includes('_ship') ? `:${r}` : ''}`, 19.5, i * 2 + 1, 0));
+    ['', 'crew', 'coach', 'goods'].forEach((part, i) => put(`u:train:idle:${part}`, 20 - (i ? 0.35 + i * 0.92 : 0), 10, 0));
+    for (let i = 0; i < 5; i++) put('b:rail_track:6', 20.5 - i, 10, 0);
   }
   if (which === 'misc') {
     for (let v = 0; v < 6; v++) { put(`tree:${v}:`, v * 1.5, 0); put(`tree:${v}:palm`, v * 1.5, 2); }

@@ -2,7 +2,7 @@
 
 import {
   AGE_NAMES,
-  BUILDINGS, CIVS, CIV_LIST, GATHER_RATE, GATHER_RES, LINES, NODE_DEFS, PLAYER_COLORS, RELIC_GOLD_PER_S, BANK_GOLD_PER_S, FACTORY_PER_S, RES, TECH_BY_ID, TRADE, TRAIN_QUEUE_MAX, FISH_SHIP_CARRY, WALL_TOP,
+  BUILDINGS, CIVS, CIV_LIST, GATHER_RATE, GATHER_RES, LINES, NODE_DEFS, PLAYER_COLORS, RELIC_GOLD_PER_S, BANK_GOLD_PER_S, FACTORY_PER_S, RAIL_SPEED, RAIL_LAY, RES, TECH_BY_ID, TRADE, TRAIN_QUEUE_MAX, FISH_SHIP_CARRY, WALL_TOP,
   buildingDef, unitDef,
   type BuildingKey, type CivId, type Cost, type GatherKind, type NodeKind, type Res, type UnitClass, type UnitKey,
 } from '../data/defs';
@@ -41,6 +41,8 @@ export interface Ferry {
   t: number;
   /** when the first unit got aboard */
   bt?: number;
+  /** how many were aboard then */
+  n?: number;
 }
 
 export interface Regrow { t: 'tree' | 'fish' | 'gold' | 'stone'; x: number; y: number; at: number; tries: number }
@@ -498,7 +500,7 @@ export class Game {
     for (const b of this.buildings.values()) {
       if (!alive.has(b.o) || alive.get(b.o)) continue;
       const d = buildingDef(b.t);
-      if (d.wall || d.gate || b.t === 'farm' || b.t === 'house' || !b.done) continue;
+      if (d.wall || d.gate || b.t === 'farm' || b.t === 'house' || b.t === 'rail_track' || !b.done) continue;
       alive.set(b.o, true);
     }
     for (const [id, ok] of alive) {
@@ -722,7 +724,7 @@ export class Game {
     if (opts.buildings !== false) {
       for (const b of this.buildings.values()) {
         // most buildings are far away: rule them out by their corner first (none is larger than 5 tiles)
-        if (b.x > x + r || b.y > y + r || b.x + 5 < x - r || b.y + 5 < y - r || !this.enemy(o, b.o)) continue;
+        if (b.x > x + r || b.y > y + r || b.x + 5 < x - r || b.y + 5 < y - r || b.t === 'rail_track' || !this.enemy(o, b.o)) continue;
         const d0 = this.distTo(x, y, b);
         if (d0 > r) continue;
         const d = d0 * d0 + (buildingDef(b.t).wall && opts.noWalls !== false ? 400 : 0);
@@ -854,11 +856,12 @@ export class Game {
     const g = this.grid;
     for (const c of this.usedCells) {
       for (const u of c) {
+        if (u.t === 'train') continue; // stays on its track
         const du = unitDef(u.t);
         const ru = du.radius;
         const moving = u.anim === 'walk';
         this.unitsNear(u.x, u.y, ru + 0.7, (v) => {
-          if (v.id <= u.id) return;
+          if (v.id <= u.id || v.t === 'train') return;
           const dv = unitDef(v.t);
           if (!!dv.naval !== !!du.naval) return;
           // head-on they walk past each other: pushing would undo every step, and both would stay there for minutes
@@ -922,6 +925,7 @@ export class Game {
     if (d.regen && st && u.hp < st.hp) u.hp = Math.min(st.hp, u.hp + d.regen * dt);
     if (u.rest && u.rest > 0) u.rest -= dt;
     u.at += dt;
+    if (u.t === 'train') { this.updateTrain(u, dt); return; }
     if (this.tickCount % 10 === u.id % 10) this.unstick(u);
 
     if (d.cls.includes('animal') && (u.o === 0 || u.t !== 'sheep')) {
@@ -1478,6 +1482,7 @@ export class Game {
       if (by > 0 && by !== u.o) this.players[by].stats.kills++;
     }
     if (d.cls.includes('trade')) this.plunderTrader(u, by);
+    if (u.t === 'train') this.trainStops(u, u.cargo!.length ? 'Your train was destroyed: everyone gets off.' : undefined);
     if (u.relic) {
       const r = this.relics.get(u.relic);
       if (r) { r.carrier = undefined; r.x = u.x; r.y = u.y; }
@@ -2046,6 +2051,7 @@ export class Game {
     if (!bs.garrison || b.gar.length >= bs.garrison) return false;
     if (b.t === 'town_center' || b.t === 'watch_tower') return d.cls.includes('villager') || d.cls.includes('infantry') || d.cls.includes('archer') && !d.cls.includes('cavalry') || d.cls.includes('monk');
     if (b.t === 'castle') return !d.cls.includes('siege');
+    if (b.t === 'train_station') return b.o === u.o && !d.cls.includes('trade') && !d.cls.includes('animal');
     if (buildingDef(b.t).wall) return wallShooter(u.t);
     return false;
   }
@@ -2224,13 +2230,24 @@ export class Game {
     }
     const land = nearestFree(this.grid, u.x, u.y, false, 3);
     if (!land) { if (r !== 'moving') this.endTask(u); return; }
-    for (const id of u.cargo) {
+    // a full ferry needs more of the shore than one spot: two units to a tile, spreading inland
+    const spots: [number, number][] = [], n = u.cargo.length, w = Math.max(2, Math.sqrt(n) * 0.7);
+    if (n > 25) {
+      const g = this.grid, S = g.size, al = this.alliedFn(u.o), seen = new Set([Math.floor(land[1]) * S + Math.floor(land[0])]);
+      for (const i of seen) {
+        const x = i % S, y = (i / S) | 0;
+        spots.push([x + 0.3, y + 0.5], [x + 0.7, y + 0.5]);
+        if (spots.length >= n) break;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (g.inb(x + dx, y + dy) && g.landOk(i + dx + dy * S, al)) seen.add(i + dx + dy * S);
+      }
+    }
+    for (const [k, id] of u.cargo.entries()) {
       const c = this.units.get(id);
       if (!c) continue;
       c.inside = undefined;
-      const f = nearestFree(this.grid, land[0] + (this.rnd() - 0.5), land[1] + (this.rnd() - 0.5), false, 3) ?? land;
+      const f = spots[k] ?? nearestFree(this.grid, land[0] + (this.rnd() - 0.5), land[1] + (this.rnd() - 0.5), false, 3) ?? land;
       c.x = f[0]; c.y = f[1]; c.px = c.x; c.py = c.y;
-      if (this.grid.passable(t.x!, t.y!, false)) c.task = { k: 'move', x: t.x! + (this.rnd() - 0.5) * 2, y: t.y! + (this.rnd() - 0.5) * 2 };
+      if (this.grid.passable(t.x!, t.y!, false)) c.task = { k: 'move', x: t.x! + (this.rnd() - 0.5) * w, y: t.y! + (this.rnd() - 0.5) * w };
     }
     u.cargo = [];
     this.endTask(u);
@@ -2423,6 +2440,7 @@ export class Game {
     const d = buildingDef(t);
     if (d.age > p.age) return `Requires ${AGE_NAMES[d.age]}`;
     if (d.req && !this.hasBuilding(o, d.req)) return `Requires a ${buildingDef(d.req).name}`;
+    if (t === 'train_station' && this.settings.mapType === 'islands') return 'No railways on island maps';
     if (d.max && this.countBuildings(o, t) >= d.max) return 'Limit reached';
     return null;
   }
@@ -2705,7 +2723,7 @@ export class Game {
           const ts = unitStats(this.players[tu.o], tu.t);
           if (tu.hp < ts.hp) { this.assign(u, { k: 'heal', id: tu.id }, queue); did = 'heal'; continue; }
         }
-        if (tu.cargo !== undefined && !d.naval && tu.o === o) { this.assign(u, { k: 'garrison', id: tu.id }, queue); did = 'garrison'; continue; }
+        if (tu.cargo !== undefined && tu.t !== 'train' && !d.naval && tu.o === o) { this.assign(u, { k: 'garrison', id: tu.id }, queue); did = 'garrison'; continue; }
         if (this.canGuard(u, tu)) { this.assign(u, { k: 'guard', id: tu.id, n: this.guardSlot(tu) }, queue); did = 'guard'; continue; }
         this.assign(u, { k: 'follow', id: tu.id }, queue);
         continue;
@@ -2743,6 +2761,176 @@ export class Game {
     if (b && b.o === o && b.t === 'factory') b.make = gold ? 'gold' : 'food';
   }
 
+  // ------------------------------------------------------------------ railway
+
+  /** Finished stations, your own or an ally's, that a train from `b` can reach: on the same landmass. */
+  railTargets(b: Building): Building[] {
+    const land = (s: Building) => this.grid.landRegionAt(...this.bcenter(s));
+    return [...this.buildings.values()].filter((s) => s !== b && s.t === 'train_station' && this.allied(s.o, b.o) && s.done && land(s) === land(b));
+  }
+
+  /** Can a train of player o roll over tile i without laying track? Its own or an ally's track, their gates, stations. */
+  private hasTrack(o: number, i: number): boolean {
+    const b = this.buildings.get(this.grid.occ[i]);
+    return !!b && b.done && this.allied(b.o, o) && (b.t === 'rail_track' || b.t === 'train_station' || !!buildingDef(b.t).gate);
+  }
+
+  /** Tiles from one station's platform (or from tile `start`) to the other's, cheapest first: existing track,
+   *  then open ground, then woods to be cleared. `laid`: only over existing track. */
+  private railRoute(o: number, to: Building, start: number, laid = false): number[] | null {
+    const g = this.grid, S = g.size, home = this.buildings.get(g.occ[start]);
+    const ends = [to, home].filter((s) => s?.t === 'train_station') as Building[];
+    const cost = (i: number) => {
+      const x = i % S, y = (i / S) | 0, id = g.occ[i];
+      // the track runs through the outer column of a station; the tiles beside it stay clear
+      for (const s of ends) if (y >= s.y && y < s.y + 4 && x >= s.x && x <= s.x + 4) return x === s.x + 3 ? 1 : Infinity;
+      if (g.isWater(i)) return Infinity;
+      if (id && this.hasTrack(o, i)) return this.buildings.get(id)!.t === 'rail_track' ? 0.7 : this.buildings.get(id)!.t === 'train_station' ? Infinity : 1;
+      if (laid) return Infinity;
+      return !id ? 1 : this.nodes.get(id)?.t === 'tree' ? 3 : Infinity;
+    };
+    const gx = to.x + 3.5, gy = to.y + 2.5;
+    const r = findPath(g, (start % S) + 0.5, ((start / S) | 0) + 0.5, { x0: gx, y0: gy, x1: gx, y1: gy, range: 0 }, false, undefined, S * S, cost);
+    if (!r.reached) return null;
+    const out = [start];
+    for (let i = 0; i < r.pts.length; i += 2) out.push(Math.floor(r.pts[i + 1]) * S + Math.floor(r.pts[i]));
+    return out;
+  }
+
+  private platform(s: Building) {
+    return (s.y + 2) * this.grid.size + s.x + 3;
+  }
+
+  /** The way a train takes between two stations, and how many tiles of track its crew has to lay. */
+  railPlan(o: number, from: Building, to: Building): { route: number[]; gaps: number } | null {
+    let route = this.railRoute(o, to, this.platform(from));
+    // rather a small detour on finished track than a second line beside it
+    const laid = route && this.railRoute(o, to, this.platform(from), true);
+    if (laid && laid.length <= route!.length * 1.5) route = laid;
+    return route && { route, gaps: route.filter((i) => !this.hasTrack(o, i)).length };
+  }
+
+  /** Is a train just leaving or entering this station? */
+  trainAt(s: Building): boolean {
+    for (const u of this.units.values()) if (u.t === 'train' && u.dead === undefined && Math.abs(u.x - s.x - 3.5) < 5 && Math.abs(u.y - s.y - 2) < 6) return true;
+    return false;
+  }
+
+  /** Send a train, with everyone aboard, to another station. It lays the missing track itself. */
+  cmdRail(o: number, from: number, to: number): boolean {
+    const b = this.buildings.get(from);
+    if (!b || b.o !== o || b.t !== 'train_station' || !b.done || this.trainAt(b)) return false;
+    const s = this.railTargets(b).find((t) => t.id === to);
+    const plan = s && this.railPlan(o, b, s);
+    if (!plan) return false;
+    const ids = b.gar;
+    b.gar = [];
+    this.startTrain(o, s!, plan.route, ids);
+    return true;
+  }
+
+  private startTrain(o: number, to: Building, route: number[], ids: number[]) {
+    const S = this.grid.size, t = this.spawnUnit('train', o, (route[0] % S) + 0.5, ((route[0] / S) | 0) + 0.5);
+    t.route = route; t.ri = 1; t.to = to.id;
+    t.a = Math.atan2(((route[1] / S) | 0) - ((route[0] / S) | 0), (route[1] % S) - (route[0] % S));
+    t.cargo = ids;
+    for (const id of ids) { const u = this.units.get(id); if (u) { u.inside = t.id; u.path = null; u.anim = 'idle'; } }
+  }
+
+  private updateTrain(u: Unit, dt: number) {
+    const S = this.grid.size, to = this.buildings.get(u.to!);
+    u.task = null; u.q = [];
+    if (!to || !this.allied(to.o, u.o)) { this.trainStops(u, 'The station is gone: your train stops here and everyone gets off.'); return; }
+    let step = RAIL_SPEED * eco(this.players[u.o], 'rail') * dt;
+    while (step > 0) {
+      const next = u.route![u.ri!];
+      if (next === undefined) { this.trainStops(u, undefined, to); return; }
+      if (!this.hasTrack(u.o, next)) {
+        u.anim = 'work';
+        u.lay = (u.lay ?? 0) + dt;
+        if (u.lay >= RAIL_LAY) this.layTrack(u, next, to);
+        break;
+      }
+      u.anim = 'walk';
+      const dx = (next % S) + 0.5 - u.x, dy = ((next / S) | 0) + 0.5 - u.y, d = Math.hypot(dx, dy);
+      if (d > 0.01) u.a = Math.atan2(dy, dx);
+      const k = d <= step ? 1 : step / d;
+      u.x += dx * k; u.y += dy * k;
+      if (k === 1) u.ri!++;
+      step -= d;
+    }
+    // escorts and enemies go by where a trader is
+    for (const id of u.cargo!) { const c = this.units.get(id); if (c && unitDef(c.t).cls.includes('trade')) { c.x = u.x; c.y = u.y; } }
+  }
+
+  /** The crew lays the next tile of track, or finds another way when something stands there. */
+  private layTrack(u: Unit, i: number, to: Building) {
+    const g = this.grid, S = g.size, p = this.players[u.o], cost = buildingStats(p, 'rail_track').cost;
+    const node = this.nodes.get(g.occ[i]);
+    if (g.occ[i] && node?.t !== 'tree') {
+      const route = this.railRoute(u.o, to, u.route![u.ri! - 1]);
+      if (!route) this.trainStops(u, 'There is no way on for the track: your train stops here.');
+      else { u.route = route; u.ri = 1; }
+      return;
+    }
+    if (!canAfford(p, cost)) {
+      if (!u.poor) this.events.push({ k: 'msg', o: u.o, to: u.o, text: 'Your train waits: not enough wood or gold for the track.' });
+      u.poor = true;
+      return;
+    }
+    u.poor = undefined;
+    pay(p, cost);
+    if (node) this.removeNode(node);
+    this.addBuilding('rail_track', u.o, i % S, (i / S) | 0, true);
+    u.lay = 0;
+  }
+
+  /** Everyone gets off: at a station, or wherever the train had to stop. */
+  private trainStops(u: Unit, text?: string, at?: Building) {
+    if (text) this.events.push({ k: 'msg', o: u.o, to: u.o, text });
+    for (const id of u.cargo!) {
+      const c = this.units.get(id);
+      if (!c) continue;
+      c.inside = undefined;
+      const f = nearestFree(this.grid, u.x + (at ? 1 : 0), u.y, false, 10, this.alliedFn(c.o)) ?? [u.x, u.y];
+      c.x = c.px = f[0] + (this.rnd() - 0.5) * 0.3; c.y = c.py = f[1] + (this.rnd() - 0.5) * 0.3;
+      if (at?.rally && at.o === c.o && !c.task) c.task = { k: 'move', x: at.rally.x, y: at.rally.y };
+    }
+    u.cargo = [];
+    if (u.dead === undefined) this.units.delete(u.id);
+  }
+
+  /** The stations a trader should use on its way to `goal`, if there is unbroken track and it is faster than on foot. */
+  private railLeg(u: Unit, goal: Building): [number, number] | null {
+    const speed = unitStats(this.players[u.o], u.t).speed, rail = RAIL_SPEED * eco(this.players[u.o], 'rail');
+    const near = [...this.buildings.values()].filter((s) => s.t === 'train_station' && s.done && this.allied(s.o, u.o));
+    let best = this.distTo(u.x, u.y, goal) / speed - 5, leg: [number, number] | null = null;
+    for (const a of near) for (const z of near) {
+      if (a === z) continue;
+      const walk = (this.distTo(u.x, u.y, a) + this.distTo(z.x + 4.5, z.y + 2, goal)) / speed;
+      if (walk + Math.hypot(a.x - z.x, a.y - z.y) / rail >= best) continue;
+      const route = this.railRoute(u.o, z, this.platform(a), true);
+      if (route && walk + route.length / rail < best) { best = walk + route.length / rail; leg = [a.id, z.id]; }
+    }
+    return leg;
+  }
+
+  /** A trader on its way to the train: walk to the station and get on, with its escort. False: go on foot. */
+  private boardTrain(u: Unit, dt: number, speed: number): boolean {
+    const t = u.task!, a = this.buildings.get(t.st![0]), z = this.buildings.get(t.st![1]);
+    const r = a && z ? this.goTo(u, this.stopGoal(u, a), dt, speed) : 'blocked';
+    if (r === 'moving') return true;
+    if (r === 'arrived') {
+      u.anim = 'idle';
+      if (this.trainAt(a!)) return true; // the train before is still leaving
+      const route = this.railRoute(u.o, z!, this.platform(a!), true);
+      const escort = this.guardsOf(u).filter((v) => !v.inside && Math.hypot(v.x - u.x, v.y - u.y) < 6).slice(0, 19);
+      if (route) this.startTrain(u.o, z!, route, [u.id, ...escort.map((v) => v.id)]);
+    }
+    t.st = null; u.path = null;
+    return !!u.inside;
+  }
+
   cmdStop(o: number, ids: number[]) {
     for (const u of this.ownUnits(o, ids)) { u.q = []; this.endTask(u); u.crew = undefined; u.hx = u.x; u.hy = u.y; }
   }
@@ -2775,7 +2963,7 @@ export class Game {
         continue;
       }
       if (b && this.canGarrison(u, b)) this.assign(u, { k: 'garrison', id: bid }, false);
-      else if (ship && ship.cargo && !unitDef(u.t).naval) this.assign(u, { k: 'garrison', id: bid }, false);
+      else if (ship && ship.cargo && ship.t !== 'train' && !unitDef(u.t).naval) this.assign(u, { k: 'garrison', id: bid }, false);
     }
   }
 
@@ -2788,6 +2976,7 @@ export class Game {
     }
     if (b && b.o === o) { this.ungarrison(b); return; }
     const s = this.units.get(id);
+    if (s && s.o === o && s.t === 'train' && s.dead === undefined) { this.trainStops(s); return; }
     if (s && s.o === o && s.cargo?.length) this.assign(s, { k: 'unload', x: s.x, y: s.y }, false);
   }
 
@@ -2826,7 +3015,7 @@ export class Game {
     const home = g.landRegionAt(go[0].x, go[0].y);
     const busy = new Set(this.ferries.map((f) => f.ship));
     const ships = [...this.units.values()]
-      .filter((s) => s.o === o && s.t === 'transport_ship' && s.dead === undefined && s.cargo && !busy.has(s.id) && s.task?.k !== 'unload')
+      .filter((s) => s.o === o && (s.t === 'transport_ship' || s.t === 'steam_ferry') && s.dead === undefined && s.cargo && !busy.has(s.id) && s.task?.k !== 'unload')
       .sort((a, b) => Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy));
     // nearest first: the units closest to the shore fill the first ship
     const queue = [...go].sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y));
@@ -2853,7 +3042,7 @@ export class Game {
     return [...stay, ...queue];
   }
 
-  /** Ferries: sail once everyone is aboard (or 45 s after the first boarded), then hand the units their order on the far shore. */
+  /** Ferries: sail once everyone is aboard (or 45 s after the last one boarded), then hand the units their order on the far shore. */
   private updateFerries() {
     const keep: Ferry[] = [];
     for (const f of this.ferries) {
@@ -2866,8 +3055,8 @@ export class Game {
         });
         if (!f.units.length) continue;
         const aboard = f.units.filter((id) => this.units.get(id)!.inside === ship.id);
-        if (aboard.length && f.bt === undefined) f.bt = this.time;
-        // stragglers get 45 s after the first one boarded, then the ship leaves without them
+        if (aboard.length !== (f.n ?? 0)) { f.n = aboard.length; f.bt = this.time; }
+        // stragglers get 45 s after the last one boarded, then the ship leaves without them
         if (aboard.length === f.units.length || (aboard.length && this.time - f.bt! > 45)) {
           for (const id of f.units) if (!aboard.includes(id)) this.endTask(this.units.get(id)!);
           f.units = aboard;
@@ -2901,7 +3090,7 @@ export class Game {
         if (u.o !== o || u.dead !== undefined || u.inside || u.t !== 'villager') continue;
         let best: Building | null = null, bd = 30;
         for (const b of this.buildings.values()) {
-          if (b.o !== o || !this.canGarrison(u, b)) continue;
+          if (b.o !== o || b.t === 'train_station' || !this.canGarrison(u, b)) continue;
           const reserved = [...this.units.values()].filter((v) => v.task?.k === 'garrison' && v.task.id === b.id).length;
           const cap = buildingStats(this.players[o], b.t).garrison;
           if (b.gar.length + reserved >= cap) continue;
@@ -3093,7 +3282,7 @@ export class Game {
     const t = u.task!, me = this.players[u.o];
     const say = (text: string) => this.events.push({ k: 'msg', o: u.o, to: u.o, text });
     const quit = (text: string) => { this.endTask(u); say(text); };
-    const leave = (sub: number) => { u.sub = sub; t.id = undefined; t.tries = undefined; t.wait = undefined; u.path = null; };
+    const leave = (sub: number) => { u.sub = sub; t.id = undefined; t.st = undefined; t.tries = undefined; t.wait = undefined; u.path = null; };
     // no way on to the ally: bring the cargo back home; no way home: stop where it stands
     const giveUp = (text: string) => { if (u.sub !== 1) { quit(text); return; } say(text); t.home = true; leave(2); };
     const ally = this.players[t.to ?? 0];
@@ -3108,6 +3297,8 @@ export class Game {
       if (!b) { giveUp(host === me ? `Your trader finds no ${naval ? 'Dock' : 'Market or Town Center'} to unload at.` : noWay); return; }
       t.id = b.id;
     }
+    if (t.st === undefined) t.st = naval ? null : this.railLeg(u, b);
+    if (t.st && this.boardTrain(u, dt, speed)) return;
     const r = this.goTo(u, this.stopGoal(u, b), dt, speed);
     if (r === 'blocked') {
       u.stuck = 0; u.path = null;

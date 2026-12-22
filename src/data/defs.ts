@@ -8,7 +8,7 @@ export type Cost = Partial<Record<Res, number>>;
 export type UnitClass =
   | 'infantry' | 'archer' | 'cavalry' | 'cavarcher' | 'spear' | 'skirm' | 'siege' | 'ram'
   | 'ship' | 'villager' | 'monk' | 'camel' | 'gunpowder' | 'animal' | 'building'
-  | 'stonedef' | 'wall' | 'unique' | 'trade';
+  | 'stonedef' | 'wall' | 'unique' | 'trade' | 'train';
 
 export type ProjKind = 'arrow' | 'bolt' | 'stone' | 'bullet' | 'axe' | 'fire' | 'cannon';
 
@@ -75,6 +75,8 @@ export type UnitKey =
   | 'gatling_gun'
   | 'howitzer'
   | 'ironclad_ship'
+  | 'steam_ferry'
+  | 'train'
   | 'sheep'
   | 'deer'
   | 'boar'
@@ -105,6 +107,8 @@ export type BuildingKey =
   | 'castle'
   | 'bank'
   | 'factory'
+  | 'train_station'
+  | 'rail_track'
   | 'wonder';
 
 export interface UnitDef {
@@ -156,7 +160,7 @@ export const UNITS: Record<UnitKey, UnitDef> = {
   // ---- Economy ----
   villager: U({ name: 'Villager', desc: 'Gathers resources, builds and repairs.', cls: ['villager'], hp: 25, speed: 0.8, atk: 3, armor: [0, 0], cost: { food: 50 }, time: 25, at: 'town_center', age: 1, radius: 0.2 }),
   fishing_ship: U({ name: 'Fishing Ship', desc: 'Catches fish and returns it to a Dock.', cls: ['ship'], hp: 60, speed: 1.26, atk: 0, armor: [0, 4], cost: { wood: 75 }, time: 40, at: 'dock', age: 1, naval: true, radius: 0.5, los: 5 }),
-  transport_ship: U({ name: 'Transport Ship', desc: 'Carries up to 5 land units across water.', cls: ['ship'], hp: 100, speed: 1.45, atk: 0, armor: [4, 8], cost: { wood: 125 }, time: 46, at: 'dock', age: 1, naval: true, radius: 0.6, cargo: 5, los: 5 }),
+  transport_ship: U({ name: 'Transport Ship', desc: 'Carries up to 5 land units across water.', cls: ['ship'], hp: 100, speed: 1.45, atk: 0, armor: [4, 8], cost: { wood: 125 }, time: 46, at: 'dock', age: 1, line: 'transport', naval: true, radius: 0.6, cargo: 5, los: 5 }),
   trade_cog: U({ name: 'Trade Cog', desc: 'Carries up to 200 resources between your Dock and an ally\'s Dock. Enemies who sink it get the cargo. Select warships and tap it: they escort it.', cls: ['ship', 'trade'], hp: 100, speed: 1.3, atk: 0, armor: [0, 6], cost: { wood: 100, gold: 50 }, time: 36, at: 'dock', age: 2, naval: true, radius: 0.5 }),
 
   trade_cart: U({ name: 'Trader', desc: 'Travelling merchant. Carries up to 200 resources between you and an ally. Enemies who catch it get the cargo. Select riders and tap it: they escort it.', cls: ['trade'], hp: 100, speed: 1.1, atk: 0, armor: [0, 1], cost: { wood: 100, gold: 50 }, time: 36, at: 'market', age: 2, radius: 0.36, los: 5 }),
@@ -234,6 +238,8 @@ export const UNITS: Record<UnitKey, UnitDef> = {
   gatling_gun: U({ name: 'Gatling Gun', desc: 'Rapid fire that mows down infantry. Helpless against heavy cavalry.', cls: ['siege', 'gunpowder'], hp: 110, speed: 0.75, atk: 12, atkType: 'p', bonus: { infantry: 5 }, armor: [1, 5], range: 7, proj: 'bullet', reload: 0.6, cost: { wood: 150, gold: 175 }, time: 45, at: 'siege_workshop', age: 6, radius: 0.45, los: 8 }),
   howitzer: U({ name: 'Howitzer', desc: 'Very long-range gun with explosive shells. Outranges every fortress.', cls: ['siege', 'gunpowder'], hp: 100, speed: 0.7, atk: 50, bonus: { building: 260, ship: 50, siege: 30 }, armor: [2, 6], range: 14, minRange: 5, reload: 6.5, proj: 'cannon', splash: 0.8, cost: { wood: 225, gold: 250 }, time: 56, at: 'siege_workshop', age: 6, line: 'cannon', radius: 0.45, los: 9 }),
   ironclad_ship: U({ name: 'Ironclad', desc: 'Steam warship with iron plates and gun turrets. Arrows bounce off.', cls: ['ship', 'gunpowder'], hp: 380, speed: 1.25, atk: 34, atkType: 'p', bonus: { ship: 20, building: 60 }, armor: [5, 14], range: 8, reload: 4.5, proj: 'cannon', splash: 0.4, cost: { wood: 200, gold: 180 }, time: 60, at: 'dock', age: 6, naval: true, radius: 0.65, los: 8 }),
+  steam_ferry: U({ name: 'Steam Ferry', desc: 'Carries up to 300 land units across water. If it sinks, everyone aboard is lost: send warships along.', cls: ['ship'], hp: 1200, speed: 1.3, atk: 0, armor: [6, 14], cost: { wood: 300, gold: 150 }, time: 70, at: 'dock', age: 6, line: 'transport', naval: true, radius: 1.1, cargo: 300, los: 6 }),
+  train: U({ name: 'Train', desc: 'Runs between two Train Stations. Its crew lays missing track on the way. If it is destroyed, everyone gets off.', cls: ['train'], hp: 700, speed: 5, atk: 0, armor: [3, 10], cost: {}, time: 0, pop: 0, at: null, age: 6, radius: 0.5, cargo: 20, los: 5 }),
 
   // ---- Wildlife (Gaia) ----
   sheep: U({ name: 'Sheep', desc: 'Herdable. Bring near your Town Center.', cls: ['animal'], hp: 7, speed: 0.7, atk: 0, armor: [0, 0], cost: {}, time: 0, at: null, age: 1, food: 100, radius: 0.22 }),
@@ -256,6 +262,7 @@ export const LINES: Record<string, UnitKey[]> = {
   skirm: ['skirmisher', 'elite_skirmisher'],
   ca: ['cavalry_archer', 'heavy_cavalry_archer'],
   scout: ['scout_cavalry', 'light_cavalry', 'hussar'],
+  transport: ['transport_ship', 'steam_ferry'],
   knight: ['knight', 'cavalier', 'paladin'],
   camel: ['camel_rider', 'heavy_camel_rider'],
   ram: ['battering_ram', 'capped_ram'],
@@ -351,6 +358,8 @@ export const BUILDINGS: Record<BuildingKey, BuildingDef> = {
   castle: B({ name: 'Castle', desc: 'Fortress. Trains unique units and trebuchets.', size: 4, hp: 4800, armor: [8, 11], cost: { stone: 650 }, time: 200, age: 3, trains: ['trebuchet'], atk: 11, range: 8, reload: 2, garrison: 20, stoneDef: true, ageUp: true, los: 11, pop: 20, menu: 'mil' }),
   bank: B({ name: 'Bank', desc: 'Renaissance. Earns gold over time (1 gold every 2 s). At most 2.', size: 3, hp: 2400, armor: [3, 8], cost: { wood: 200, stone: 150 }, time: 60, age: 5, req: 'market', max: 2, los: 5, menu: 'eco' }),
   factory: B({ name: 'Factory', desc: 'Industrial Age. Makes 1.5 food or gold every second, you choose which. At most 2.', size: 4, hp: 3200, armor: [3, 8], cost: { wood: 500, stone: 250 }, time: 80, age: 6, max: 2, los: 5, menu: 'eco' }),
+  train_station: B({ name: 'Train Station', desc: 'Industrial Age. Up to 20 land units ride to another station of yours or an ally, five times faster than on foot. The train lays its own track. Traders use it too. At most 4.', size: 4, hp: 2800, armor: [3, 8], cost: { wood: 300, stone: 150 }, time: 60, age: 6, max: 4, los: 6, garrison: 20, menu: 'mil' }),
+  rail_track: B({ name: 'Railway Track', desc: 'Laid by a train on its way. Trains need it without a gap.', size: 1, hp: 150, armor: [0, 6], cost: { wood: 3, gold: 2 }, time: 1, age: 6, passable: true, build: false, los: 1, menu: 'mil' }),
   wonder: B({ name: 'Wonder', desc: 'Keep it standing for 30 minutes to win.', size: 5, hp: 4800, armor: [8, 50], cost: { food: 1000, wood: 1000, gold: 1000, stone: 1000 }, time: 600, age: 4, stoneDef: true, los: 8, max: 1, menu: 'eco' }),
 };
 export const buildingDef = (t: string): BuildingDef => (BUILDINGS as Record<string, BuildingDef>)[t];
@@ -363,7 +372,7 @@ export type UnitStat = 'hp' | 'atk' | 'armorM' | 'armorP' | 'range' | 'speed' | 
 export type BuildingStat = 'bhp' | 'barmorM' | 'barmorP' | 'batk' | 'brange' | 'bcost' | 'btime' | 'bgarrison' | 'blos';
 export type EcoStat =
   | 'gather_wood' | 'gather_gold' | 'gather_stone' | 'gather_farm' | 'gather_forage' | 'gather_hunt' | 'gather_sheep' | 'gather_fish'
-  | 'carry' | 'farmFood' | 'build' | 'tcWork' | 'tradeFee' | 'relicGold' | 'convertTime' | 'monkRest' | 'popCap' | 'techCost' | 'bankGold' | 'factoryOut';
+  | 'carry' | 'farmFood' | 'build' | 'tcWork' | 'tradeFee' | 'relicGold' | 'convertTime' | 'monkRest' | 'popCap' | 'techCost' | 'bankGold' | 'factoryOut' | 'rail';
 
 export interface Mod {
   stat: UnitStat | BuildingStat | EcoStat;
@@ -535,6 +544,7 @@ export const TECHS: TechDef[] = [
   { id: 'steam_saw', name: 'Steam Saw', desc: 'Lumberjacks +15% work rate.', at: 'lumber_camp', age: 6, cost: { food: 500, wood: 400 }, time: 90, req: ['sawmill'], icon: 'axe', mods: [{ stat: 'gather_wood', mul: 1.15 }] },
   { id: 'dynamite', name: 'Dynamite', desc: 'Gold and stone miners +20% work rate.', at: 'mining_camp', age: 6, cost: { food: 500, wood: 400 }, time: 90, req: ['blast_mining'], icon: 'gold', mods: [{ stat: 'gather_gold', mul: 1.2 }, { stat: 'gather_stone', mul: 1.2 }] },
   { id: 'steam_engines', name: 'Steam Engines', desc: 'Ships move 20% faster.', at: 'dock', age: 6, cost: { wood: 600, gold: 400 }, time: 80, icon: 'ship', mods: [{ stat: 'speed', mul: 1.2, c: ['ship'] }] },
+  { id: 'steam_ferry_up', name: 'Steam Ferry', desc: 'Transport Ships become Steam Ferries for up to 300 units.', at: 'dock', age: 6, cost: { food: 800, wood: 800, gold: 600 }, time: 80, upgrade: ['transport_ship', 'steam_ferry'], icon: 'up' },
   { id: 'rifleman_up', name: 'Rifleman', desc: 'Upgrade Musketeers to Riflemen.', at: 'barracks', age: 6, cost: { food: 900, gold: 700 }, time: 80, upgrade: ['musketeer', 'rifleman'], icon: 'up' },
   { id: 'smokeless_powder', name: 'Smokeless Powder', desc: 'Archers & gunpowder units +1 range.', at: 'archery_range', age: 6, cost: { food: 500, gold: 500 }, time: 80, icon: 'bow', mods: [{ stat: 'range', add: 1, c: [...ARCH, 'gunpowder'] }] },
   { id: 'veterinary_corps', name: 'Veterinary Corps', desc: 'Mounted units +20 HP.', at: 'stable', age: 6, cost: { food: 600, gold: 350 }, time: 80, icon: 'horse', mods: [{ stat: 'hp', add: 20, c: CAV }] },
@@ -548,6 +558,7 @@ export const TECHS: TechDef[] = [
   { id: 'guard_regiments', name: 'Guard Regiments', desc: 'Your unique unit gets +25% HP and +3 attack.', at: 'castle', age: 6, cost: { food: 800, gold: 700 }, time: 90, icon: 'unique', mods: [{ stat: 'hp', mul: 1.25, c: ['unique'] }, { stat: 'atk', add: 3, c: ['unique'] }] },
   { id: 'stock_exchange', name: 'Stock Exchange', desc: 'Banks produce 50% more gold.', at: 'market', age: 6, cost: { food: 500, gold: 500 }, time: 80, req: ['banking'], icon: 'gold', mods: [{ stat: 'bankGold', mul: 1.5 }] },
   { id: 'assembly_line', name: 'Assembly Line', desc: 'Factories produce 50% more.', at: 'factory', age: 6, cost: { wood: 700, gold: 500 }, time: 90, icon: 'factory', mods: [{ stat: 'factoryOut', mul: 1.5 }] },
+  { id: 'steel_rails', name: 'Steel Rails', desc: 'Trains travel twice as fast.', at: 'train_station', age: 6, cost: { wood: 500, gold: 500 }, time: 80, icon: 'train', mods: [{ stat: 'rail', mul: 2 }] },
   { id: 'chivalry', name: 'Chivalry', desc: 'Stables work 40% faster.', at: 'castle', age: 3, cost: { food: 400, wood: 400 }, time: 40, civ: 'franks', icon: 'unique', mods: [{ stat: 'time', mul: 0.6, c: ['cavalry'] }] },
   { id: 'ironclad', name: 'Ironclad', desc: 'Siege weapons +4 melee armour.', at: 'castle', age: 3, cost: { wood: 400, gold: 350 }, time: 60, civ: 'teutons', icon: 'unique', mods: [{ stat: 'armorM', add: 4, c: ['siege'] }] },
   { id: 'nomads', name: 'Nomads', desc: 'Cavalry archers +20 HP.', at: 'castle', age: 3, cost: { wood: 300, gold: 300 }, time: 40, civ: 'mongols', icon: 'unique', mods: [{ stat: 'hp', add: 20, c: ['cavarcher'] }] },
@@ -650,6 +661,10 @@ export const BUILD_REPAIR_RATE = 0.5;
 export const RELIC_GOLD_PER_S = 0.5;
 export const BANK_GOLD_PER_S = 0.5;
 export const FACTORY_PER_S = 1.5;
+/** Tiles per second by train, about five times a soldier's walk. */
+export const RAIL_SPEED = 5;
+/** Seconds a train's crew needs for one missing tile of track. */
+export const RAIL_LAY = 0.6;
 export const TRAIN_QUEUE_MAX = 10;
 
 export type NodeKind = 'tree' | 'berry' | 'gold' | 'stone' | 'fish';

@@ -198,6 +198,7 @@ export interface PathResult {
 /**
  * A* on the tile grid. Returns waypoints (tile centres) from start to the goal (or the closest
  * reachable tile if the goal is unreachable). The start tile is never checked for passability.
+ * `cost` (at least 0.7 per tile, below 1: track is there already, Infinity: closed) replaces the usual rules, and turns then cost a little: for railways.
  */
 export function findPath(
   g: Grid,
@@ -206,6 +207,7 @@ export function findPath(
   naval: boolean,
   allied: ((o: number) => boolean) | undefined,
   maxNodes = 9000,
+  cost?: (i: number) => number,
 ): PathResult {
   const s = g.size;
   ensure(s * s);
@@ -246,7 +248,7 @@ export function findPath(
     }
     return top;
   };
-  const ok = (i: number) => (naval ? g.waterOk(i) : g.landOk(i, allied));
+  const ok = (i: number) => (cost ? cost(i) < Infinity : naval ? g.waterOk(i) : g.landOk(i, allied));
 
   // Paths end on tile centres. A goal between them (almost every click on the ground) or under a building may
   // have no centre in range: aim for the closest free tile, instead of scanning thousands of tiles for nothing.
@@ -293,11 +295,15 @@ export function findPath(
       const ni = ny * s + nx;
       if (closed[ni] === gen) continue;
       if (!ok(ni)) continue;
-      if (d >= 4 && cur !== start) {
+      if (d >= 4 && cur !== start && !(cost && cost(cur) < 1 && cost(ni) < 1)) {
         // no corner cutting (except when leaving the start tile, so units can't get trapped in pockets)
         if (!ok(cy * s + nx) || !ok(ny * s + cx)) continue;
       }
-      const ng = gc + COST8[d];
+      let ng = gc + COST8[d];
+      if (cost) {
+        const from = came[cur];
+        ng = gc + COST8[d] * cost(ni) + (from >= 0 && cur - from !== ni - cur ? 0.3 : 0);
+      }
       if (stamp[ni] === gen && ng >= gScore[ni]) continue;
       stamp[ni] = gen;
       gScore[ni] = ng;
@@ -308,7 +314,7 @@ export function findPath(
       const hx = px < goal.x0 ? goal.x0 - px : px > goal.x1 ? px - goal.x1 : 0;
       const hy = py < goal.y0 ? goal.y0 - py : py > goal.y1 ? py - goal.y1 : 0;
       const hh = Math.max(Math.max(hx, hy) + Math.min(hx, hy) * (Math.SQRT2 - 1) - range * 1.0824, 0);
-      push(ni, ng + hh * 1.05);
+      push(ni, ng + hh * (cost ? 0.7 : 1.05));
     }
   }
   const end = found >= 0 ? found : best;

@@ -54,6 +54,7 @@ const C_PROG = new THREE.Color('#5ab8ff');
 const C_AGEUP = new THREE.Color('#f0c040');
 const C_DUST = new THREE.Color('#9a8a6c');
 const C_FLASH = new THREE.Color(1.7, 1.5, 1.5);
+const C_PLAN = new THREE.Color('#f2dc9a');
 const C_GHOST_OK = new THREE.Color('#6dff7a');
 const C_GHOST_BAD = new THREE.Color('#ff5a4a');
 
@@ -509,14 +510,83 @@ export class Renderer {
     return Math.max(this.game.grid.h(x, y), fy);
   }
 
+  // ------------------------------------------------------------------ railway
+
+  /** Height of the rails' bed: the ground, a dam through a ford, or the floor of a station. */
+  private bedY(x: number, y: number) {
+    const g = this.game, b = g.buildings.get(g.grid.occ[Math.floor(y) * g.grid.size + Math.floor(x)]);
+    return b?.t === 'train_station' ? this.buildingBaseY(b.t, b.x, b.y, 4) + 0.1 : Math.max(g.grid.h(x, y) + 0.02, WATER_Y + 0.05);
+  }
+
+  /** Track runs from the middle of its tile toward every neighbouring piece. */
+  private drawTrack(b: Building) {
+    const g = this.game, S = g.grid.size, x = b.x + 0.5, y = b.y + 0.5, h = this.bedY(x, y);
+    const at = (tx: number, ty: number) => (g.grid.inb(tx, ty) ? g.buildings.get(g.grid.occ[ty * S + tx]) : undefined);
+    const rail = (dx: number, dy: number): boolean => {
+      const n = at(b.x + dx, b.y + dy);
+      if (!n) return false;
+      if (n.t === 'train_station') return dx === 0 && b.x === n.x + 3;
+      if (buildingDef(n.t).gate) return dx * dy === 0 && at(b.x + 2 * dx, b.y + 2 * dy)?.t === 'rail_track';
+      return n.t === 'rail_track' && (dx * dy === 0 || (at(b.x + dx, b.y)?.t !== 'rail_track' && at(b.x, b.y + dy)?.t !== 'rail_track'));
+    };
+    const half = (dx: number, dy: number) => {
+      const len = Math.hypot(dx, dy) / 2, rise = this.bedY(x + dx * 0.499, y + dy * 0.499) - h;
+      this.batches.add(`rail:${len.toFixed(3)}`, x, h, y, -Math.atan2(dy, dx), Math.hypot(1, rise / len), 1, 1, null, null, 'lit', false, 0, Math.atan2(rise, len));
+    };
+    let n = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if ((dx || dy) && rail(dx, dy)) { half(dx, dy); n++; }
+    if (!n) { half(1, 0); half(-1, 0); }
+  }
+
+  /** Pegs where a train is still going to lay track. */
+  private drawPlan(u: Unit) {
+    const g = this.game, S = g.grid.size;
+    for (let k = u.ri!; k < u.route!.length; k++) {
+      const i = u.route![k];
+      if (!g.grid.occ[i]) this.batches.add('fx:disc', (i % S) + 0.5, g.grid.h((i % S) + 0.5, ((i / S) | 0) + 0.5) + 0.04, ((i / S) | 0) + 0.5, 0, 0.13, 1, 0.13, null, C_PLAN, 'unlit', false);
+    }
+  }
+
+  /** Engine, the crew's wagon and the carriages follow each other along the route. */
+  private drawTrain(u: Unit, x: number, y: number, team: THREE.Color | null, tint: THREE.Color | null, dt: number) {
+    const g = this.game, S = g.grid.size, r = u.route!;
+    const pt = (k: number): [number, number] => [(r[k] % S) + 0.5, ((r[k] / S) | 0) + 0.5];
+    // where on the route is the engine?
+    let seg = Math.min(u.ri!, r.length - 1), off = 0, bd = Infinity;
+    for (let k = Math.max(1, seg - 2); k <= seg; k++) {
+      const [ax, ay] = pt(k - 1), [bx, by] = pt(k), L = Math.hypot(bx - ax, by - ay);
+      const t = Math.max(0, Math.min(L, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / L)), d = Math.hypot(ax + ((bx - ax) * t) / L - x, ay + ((by - ay) * t) / L - y);
+      if (d < bd - 1e-4) { bd = d; off = t; seg = k; if (d < 0.01) break; }
+    }
+    // the point `d` tiles ahead of the engine's middle (behind: negative); the first and last stretch go on straight
+    const along = (d: number): [number, number] => {
+      let k = seg, t = off + d;
+      for (;;) {
+        const [ax, ay] = pt(k - 1), [bx, by] = pt(k), L = Math.hypot(bx - ax, by - ay);
+        if (t < 0 && k > 1) { k--; const [cx, cy] = pt(k - 1), [ex, ey] = pt(k); t += Math.hypot(ex - cx, ey - cy); continue; }
+        if (t > L && k < r.length - 1) { t -= L; k++; continue; }
+        return [ax + ((bx - ax) * t) / L, ay + ((by - ay) * t) / L];
+      }
+    };
+    const goods = u.cargo!.some((id) => { const c = g.units.get(id); return !!c && unitDef(c.t).cls.includes('trade'); });
+    const cars: [string, number][] = [['', 0], ['crew', -1.27], [goods ? 'goods' : 'coach', -2.2], [goods ? 'goods' : 'coach', -3.12]];
+    for (const [part, d] of cars) {
+      const [fx, fy] = along(d + 0.32), [bx, by] = along(d - 0.32), hf = this.bedY(fx, fy), hb = this.bedY(bx, by);
+      this.batches.add(`u:train:${u.dead === undefined ? 'idle' : 'dead'}:${part}`, (fx + bx) / 2, (hf + hb) / 2 + 0.005, (fy + by) / 2, -Math.atan2(fy - by, fx - bx), 1, 1, 1, team, tint, 'lit', true, 0, Math.atan2(hf - hb, Math.hypot(fx - bx, fy - by)));
+      if (!part && u.dead === undefined && this.quality !== 'low' && Math.random() < dt * 5) {
+        this.particles.push({ key: 'fx:puff', mat: 'lit', x: fx * 1.3 - bx * 0.3, y: hf + 0.95, z: fy * 1.3 - by * 0.3, vx: 0.12, vy: 0.5, vz: 0.05, g: -0.05, life: 2.2, max: 2.2, s0: 0.08, s1: 0.34, c0: new THREE.Color('#77736f'), rot: 0, spin: 0 });
+      }
+    }
+  }
+
   buildingKey(b: Building) {
     const age = this.game.players[b.o]?.age ?? 1;
     const tier = Math.max(1, Math.min(6, age));
     const civ = this.game.players[b.o]?.civ;
     const reg = civ ? CIV_STYLE[civ] : 'w';
-    const v = b.t === 'house' ? b.id % 3 : 0;
+    const v = b.t === 'house' ? b.id % 3 : b.t === 'train_station' && this.game.trainAt(b) ? 1 : 0; // its train is out on the line
     if (reg !== 'w') return `b:${b.t}:${tier}:${v}:${reg}`;
-    return b.t === 'house' ? `b:house:${tier}:${v}` : `b:${b.t}:${tier}`;
+    return b.t === 'house' || v ? `b:${b.t}:${tier}:${v}` : `b:${b.t}:${tier}`;
   }
 
   unitKey(u: Unit, alpha: number): string {
@@ -806,6 +876,7 @@ export class Renderer {
       const s = g.bsize(bl);
       const [cx, cy] = g.bcenter(bl);
       if (!inView(cx, cy) || !g.canSee(bl)) continue;
+      if (bl.t === 'rail_track') { this.drawTrack(bl); if (!sel.has(bl.id)) continue; }
       const def = buildingDef(bl.t);
       const team = this.teamColors[bl.o];
       const h = def.water ? WATER_Y : this.buildingBaseY(bl.t, bl.x, bl.y, s);
@@ -823,7 +894,7 @@ export class Renderer {
           if (bl.t !== 'farm' && !def.wall) B.add(`scaffold:${s}:${Math.max(0.6, Math.round(m.height * Math.min(1, bl.prog + 0.2) * 2) / 2)}`, cx, h, cy, 0, 1, 1, 1, null, null, 'lit', false);
         }
       } else {
-        B.add(key, cx, h, cy, yaw, 1, 1, 1, team, tint, 'lit', true, pitch, roll);
+        if (bl.t !== 'rail_track') B.add(key, cx, h, cy, yaw, 1, 1, 1, team, tint, 'lit', true, pitch, roll);
         if (bl.t === 'farm') {
           const maxF = 175 + 425;
           const f = Math.max(0.15, Math.min(1, (bl.food ?? 0) / Math.min(maxF, Math.max(175, bl.food ?? 0) + 1) + 0.25));
@@ -840,8 +911,8 @@ export class Renderer {
         const ageQ = bl.q[0];
         if (bl.t === 'town_center' && ageQ?.tech && TECH_BY_ID[ageQ.tech]?.isAge) this.renovate(bl.id, cx, h, cy, ageQ.t / ageQ.total, team, dt);
         // Industrial Age: coal smoke drifts from every chimney
-        const industrial = bl.t === 'factory' || g.players[bl.o].age >= 6;
-        if (industrial && this.quality !== 'low') for (const [x, y, z, r] of STACKS[bl.t] ?? []) {
+        const industrial = bl.t === 'factory' || bl.t === 'train_station' || g.players[bl.o].age >= 6;
+        if (industrial && this.quality !== 'low' && !(bl.t === 'train_station' && g.trainAt(bl))) for (const [x, y, z, r] of STACKS[bl.t] ?? []) {
           if (Math.random() < dt * 2) this.particles.push({ key: 'fx:puff', mat: 'lit', x: cx + x, y: h + y, z: cy + z, vx: 0.22, vy: 0.45, vz: 0.1, g: -0.05, life: 3.2, max: 3.2, s0: r * 0.7, s1: r * 3, c0: new THREE.Color('#5a5754'), rot: 0, spin: 0 });
         }
         if (bl.t === 'blacksmith' && !industrial && Math.random() < dt * 2) this.particles.push({ key: 'fx:puff', mat: 'lit', x: cx - 0.9, y: h + 2.0, z: cy + 0.35, vx: 0.1, vy: 0.5, vz: 0.05, g: -0.1, life: 2.5, max: 2.5, s0: 0.08, s1: 0.3, c0: new THREE.Color('#8a8a8a'), rot: 0, spin: 0 });
@@ -870,6 +941,7 @@ export class Renderer {
       const wall = u.inside ? g.buildings.get(u.inside) : undefined;
       if (u.inside && !(wall && buildingDef(wall.t).wall)) continue;
       const [x, y] = this.unitRenderPos(u, alpha);
+      if (u.t === 'train' && u.route && g.allied(u.o, g.human) && u.dead === undefined) this.drawPlan(u);
       if (!inView(x, y)) continue;
       if (wall ? !(g.allied(u.o, g.human) || g.isVisible(x, y)) : !g.canSee(u)) continue;
       const d = unitDef(u.t);
@@ -884,6 +956,9 @@ export class Renderer {
         const an = this.animFor(u, x, y);
         key = an.key;
         B.addRig(key, x, h - an.sink, y, -u.a, sc, team, tint, an.clip, an.t, an.mclip, an.mt, an.s0, an.s1, an.roll, u.dead === undefined, an.pclip, an.pt, an.pmclip, an.blend);
+      } else if (u.t === 'train' && u.route) {
+        key = this.unitKey(u, alpha);
+        this.drawTrain(u, x, y, team, tint, dt);
       } else {
         key = this.unitKey(u, alpha);
         let pitch = 0;

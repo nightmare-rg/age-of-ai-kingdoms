@@ -24,6 +24,7 @@ const tier = (): Tier => ({ wall: P.brick, wallS: P.brickS, roof: P.roof, roofS:
 /** Chimney tops in model space, shared by the models and by the renderer, which lets smoke rise from them. */
 export const STACKS: Record<string, [x: number, y: number, z: number, r: number][]> = {
   factory: [[-1.35, 3.9, -1.35, 0.17], [-0.75, 3.5, -1.35, 0.15]],
+  train_station: [[1.5, 0.98, 1.52, 0.07]],
   blacksmith: [[-1.05, 3.1, -0.95, 0.15]],
   siege_workshop: [[-1.05, 2.9, -1.0, 0.14]],
   mill: [[-0.62, 2.3, -0.62, 0.1]],
@@ -603,6 +604,125 @@ function factory(mb: MB) {
   banner(mb, -1.75, y0, 1.75, 1.5, 0.36);
 }
 
+/** Wheel of a railway vehicle standing along x. */
+function wheel(mb: MB, x: number, z: number, y0: number, r: number, c: Col) {
+  cyl(mb, r, r, 0.035, 14, c, x, y0 + r, z, { rx: Math.PI / 2, surface: 'skin' });
+  cyl(mb, r * 0.72, r * 0.72, 0.045, 14, G.black, x, y0 + r, z, { rx: Math.PI / 2, surface: 'metal' });
+  for (let i = 0; i < 3; i++) box(mb, r * 1.6, r * 0.14, 0.05, c, x, y0 + r, z, { rz: i * Math.PI / 3, surface: 'skin' });
+}
+/** Steam engine with tender, heading +x, the front at 0. */
+function engine(mb: MB, y0: number) {
+  const W = 0.21;
+  // engine: frame, boiler, smokebox, chimney, dome, cab, cowcatcher
+  box(mb, 0.95, 0.06, 0.34, G.rust, -0.55, y0 + 0.17, 0, { surface: 'skin' });
+  cyl(mb, 0.14, 0.14, 0.62, 16, P.iron, -0.44, y0 + 0.34, 0, { rz: Math.PI / 2, surface: 'skin' });
+  cyl(mb, 0.15, 0.15, 0.13, 16, G.black, -0.1, y0 + 0.34, 0, { rz: Math.PI / 2, surface: 'metal' });
+  for (const x of [-0.18, -0.38, -0.58]) cyl(mb, 0.146, 0.146, 0.02, 16, P.accent, x, y0 + 0.34, 0, { rz: Math.PI / 2, surface: 'gold' });
+  cylB(mb, 0.07, 0.045, 0.32, 12, G.black, -0.13, y0 + 0.44, 0, { surface: 'metal' });
+  cylB(mb, 0.055, 0.06, 0.1, 12, P.accent, -0.42, y0 + 0.46, 0, { surface: 'gold' });
+  cyl(mb, 0.045, 0.045, 0.05, 10, G.lit, -0.02, y0 + 0.44, 0, { rz: Math.PI / 2, surface: 'skin' });
+  mb.add(taper(0.17, 0.06, 0.14), G.rust, -0.04, y0 + 0.02, 0, { surface: 'metal' });
+  boxB(mb, 0.28, 0.36, 0.36, P.iron, -0.9, y0 + 0.2, 0, { surface: 'skin' });
+  for (const s of [-1, 1]) box(mb, 0.15, 0.13, 0.01, G.lit, -0.9, y0 + 0.44, s * 0.184, { surface: 'skin' });
+  boxB(mb, 0.38, 0.03, 0.42, G.black, -0.9, y0 + 0.56, 0, { surface: 'metal' });
+  for (const s of [-1, 1]) {
+    for (const x of [-0.42, -0.68]) wheel(mb, x, s * W, y0, 0.12, P.accent);
+    wheel(mb, -0.15, s * W, y0, 0.075, P.accent);
+    box(mb, 0.4, 0.025, 0.02, G.steel, -0.5, y0 + 0.1, s * (W + 0.03), { surface: 'metal' });
+  }
+  // tender full of coal
+  boxB(mb, 0.36, 0.2, 0.34, P.iron, -1.28, y0 + 0.14, 0, { surface: 'skin' });
+  mb.add(HEMI, G.coal, -1.28, y0 + 0.32, 0, { surface: 'rock' }, 0.16, 0.1, 0.15);
+  for (const x of [-1.38, -1.18]) for (const s of [-1, 1]) wheel(mb, x, s * W, y0, 0.07, P.accent);
+}
+/** Passenger carriage in the owner's colour, centred at c. */
+function coach(mb: MB, c: number, y0: number) {
+  {
+    boxB(mb, 0.82, 0.05, 0.36, G.black, c, y0 + 0.12, 0, { surface: 'metal' });
+    boxB(mb, 0.8, 0.17, 0.36, K.team, c, y0 + 0.17, 0, { team: true, surface: 'wood' });
+    boxB(mb, 0.78, 0.15, 0.34, P.band, c, y0 + 0.34, 0, { surface: 'wood' });
+    for (let i = 0; i < 4; i++) for (const s of [-1, 1]) box(mb, 0.12, 0.11, 0.01, i % 3 ? G.glass : G.lit, c - 0.29 + i * 0.193, y0 + 0.415, s * 0.176, { surface: 'skin' });
+    boxB(mb, 0.86, 0.03, 0.42, P.roof, c, y0 + 0.49, 0, { surface: 'metal' });
+    boxB(mb, 0.8, 0.04, 0.22, P.roof, c, y0 + 0.52, 0, { surface: 'metal' });
+    for (const x of [-0.28, 0.28]) for (const s of [-1, 1]) wheel(mb, c + x, s * 0.21, y0, 0.075, P.accent);
+    box(mb, 0.12, 0.03, 0.05, G.black, c + 0.46, y0 + 0.15, 0, { surface: 'metal' });
+  }
+}
+/** Wagon frame on four wheels, for the crew's wagon and the goods wagon. */
+function flatcar(mb: MB, y0: number) {
+  boxB(mb, 0.84, 0.05, 0.38, G.black, 0, y0 + 0.12, 0, { surface: 'metal' });
+  boxB(mb, 0.84, 0.03, 0.4, '#8a6a46', 0, y0 + 0.17, 0, { surface: 'wood' });
+  for (const x of [-0.28, 0.28]) for (const s of [-1, 1]) wheel(mb, x, s * 0.21, y0, 0.075, P.accent);
+  box(mb, 0.12, 0.03, 0.05, G.black, 0.46, y0 + 0.15, 0, { surface: 'metal' });
+}
+/** The train on the open line: engine (centred), or one of its wagons: crew, coach, goods. */
+export function trainPart(mb: MB, part: string) {
+  P = PAL.w;
+  const y0 = 0.1;
+  if (part === 'coach') { coach(mb, 0, y0); return; }
+  if (part === '') { mb.push(0.73, 0, 0, 0, 0, 0); engine(mb, y0); mb.pop(); return; }
+  flatcar(mb, y0);
+  if (part === 'goods') {
+    for (const s of [-1, 1]) boxB(mb, 0.82, 0.1, 0.02, K.team, 0, y0 + 0.2, s * 0.19, { team: true, surface: 'wood' });
+    crate(mb, -0.24, -0.02, y0 + 0.2, 0.22, 0.2); crate(mb, 0.05, 0.05, y0 + 0.2, 0.18, 0); crate(mb, -0.22, 0.02, y0 + 0.42, 0.15, 0.5);
+    barrel(mb, 0.27, -0.08, y0 + 0.2); barrel(mb, 0.29, 0.09, y0 + 0.2); sack(mb, 0.06, -0.1, y0 + 0.2);
+    return;
+  }
+  // the track gang: rails and sleepers, a hand crane, two men
+  for (let r = 0; r < 3; r++) for (let i = 0; i < 4 - r; i++) boxB(mb, 0.09, 0.04, 0.32, K.timber, -0.33 + r * 0.05 + i * 0.1, y0 + 0.2 + r * 0.045, 0, { surface: 'wood' });
+  for (const z of [-0.14, -0.08, 0.08, 0.14]) boxB(mb, 0.4, 0.03, 0.025, G.steel, 0.2, y0 + 0.2, z, { surface: 'metal' });
+  cylB(mb, 0.025, 0.035, 0.42, 8, P.iron, 0.1, y0 + 0.2, 0, { surface: 'metal' });
+  box(mb, 0.55, 0.03, 0.035, P.accent, 0.3, y0 + 0.72, 0, { rz: 0.45, surface: 'metal' });
+  boxB(mb, 0.01, 0.3, 0.01, G.black, 0.54, y0 + 0.54, 0, { surface: 'metal' });
+  for (const [x, z] of [[0.3, 0.0], [-0.02, -0.12]]) {
+    cylB(mb, 0.04, 0.05, 0.2, 8, K.team, x, y0 + 0.23, z, { team: true, surface: 'cloth' });
+    mb.ball(0.038, '#d9a47a', x, y0 + 0.47, z, { surface: 'skin' });
+    cylB(mb, 0.03, 0.05, 0.03, 8, '#5a3b20', x, y0 + 0.49, z, { surface: 'cloth' });
+  }
+}
+
+/** A stretch of railway along x from x0, `len` long: ballast, sleepers and two rails. */
+export function track(mb: MB, x0: number, len: number, y0 = 0, w = 0.62) {
+  const n = Math.round(len / 0.2);
+  boxB(mb, len + 0.04, 0.05, w, '#77706a', x0 + len / 2, y0, 0, { surface: 'rock' });
+  for (let i = 0; i < n; i++) boxB(mb, 0.08, 0.03, 0.56, '#5b4632', x0 + (i + 0.5) * len / n, y0 + 0.04, 0, { surface: 'wood' });
+  for (const s of [-1, 1]) boxB(mb, len + 0.03, 0.04, 0.035, '#a9afb4', x0 + len / 2, y0 + 0.06, s * 0.21, { surface: 'metal' });
+}
+
+/** Station hall with clock tower, a glazed platform roof and the track; the train is away while it carries troops. */
+function trainStation(mb: MB, here: boolean) {
+  plinth(mb, 3.86, 3.86, 0.1);
+  const y0 = 0.1;
+  pave(mb, 3.86, y0);
+  // booking hall between two wings
+  const top = block(mb, 1.1, 1.5, -1.15, 0.1, y0, 2, 0.55, [[1, 0], [-1, 0]], true);
+  roof(mb, 1.1, 1.5, -1.15, 0.1, top);
+  const wing = block(mb, 0.85, 0.9, -1.2, 1.3, y0, 1, 0.65, [[1, 0], [0, 1], [-1, 0]]);
+  roof(mb, 0.85, 0.9, -1.2, 1.3, wing);
+  clockTower(mb, -1.15, -1.15, y0, 0.72, 2.1);
+  for (const z of [-0.25, 0.45]) gate(mb, -0.575, z, y0, 1, 0, 0.36, 0.44);
+  box(mb, 0.02, 0.17, 1.2, K.team, -0.55, y0 + 0.68, 0.1, { team: true, surface: 'cloth' });
+  // platform under an iron and glass roof
+  boxB(mb, 0.9, 0.12, 3.5, P.band, 0.62, y0, 0, { surface: 'stone' });
+  for (let i = 0; i < 6; i++) {
+    const z = -1.6 + i * 0.64;
+    cylB(mb, 0.022, 0.03, 0.85, 8, P.iron, 0.64, y0 + 0.12, z, { surface: 'metal' });
+    box(mb, 0.95, 0.03, 0.03, P.iron, 0.57, y0 + 0.98, z, { rz: 0.1, surface: 'metal' });
+  }
+  box(mb, 0.95, 0.02, 3.4, G.glass, 0.57, y0 + 1.01, 0, { rz: 0.1, surface: 'skin' });
+  for (const s of [-1, 1]) box(mb, 0.03, 0.06, 3.44, P.iron, 0.57 + s * 0.475, y0 + 1.0 + s * 0.047, 0, { surface: 'metal' });
+  for (const z of [-1.28, 1.28]) { box(mb, 0.14, 0.03, 0.4, K.timber, 0.42, y0 + 0.24, z, { surface: 'wood' }); boxB(mb, 0.1, 0.1, 0.3, G.black, 0.42, y0 + 0.12, z, { surface: 'metal' }); }
+  crate(mb, 0.47, -0.65, y0 + 0.12, 0.16, 0.3); sack(mb, 0.52, 0.75, y0 + 0.12); barrel(mb, 0.42, 0.6, y0 + 0.12);
+  // the track runs through, on to the open line at both ends; signal at the platform's end
+  mb.push(1.5, y0, 0, 0, -Math.PI / 2, 0); track(mb, -2, 4); mb.pop();
+  cylB(mb, 0.02, 0.03, 1.1, 8, P.band, 1.08, y0, 1.84, { surface: 'metal' });
+  box(mb, 0.03, 0.08, 0.34, '#b8342a', 1.08, y0 + 1.02, 1.68, { rx: here ? 0 : -0.7, surface: 'metal' });
+  if (here) { mb.push(1.5, y0 + 0.1, 1.65, 0, -Math.PI / 2, 0); engine(mb, 0); coach(mb, -1.96, 0); coach(mb, -2.86, 0); mb.pop(); }
+  lamp(mb, 1.08, -1.84, y0);
+  coal(mb, -0.2, -1.6, y0, 0.16);
+  banner(mb, -1.75, y0, -1.75, 1.6, 0.36);
+}
+
 function siegeWorkshop(mb: MB) {
   plinth(mb, 2.86, 2.86, 0.1);
   const y0 = 0.1;
@@ -793,6 +913,7 @@ export function industrialBuilding(mb: MB, t: string, variant: number): boolean 
     case 'university': university(mb); return true;
     case 'bank': bank(mb); return true;
     case 'factory': factory(mb); return true;
+    case 'train_station': trainStation(mb, variant === 0); return true;
     case 'siege_workshop': siegeWorkshop(mb); return true;
     case 'mill': mill(mb); return true;
     case 'lumber_camp': lumberCamp(mb); return true;

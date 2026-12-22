@@ -1269,7 +1269,7 @@ export function hdBuilding(mb: MB, t: string, tier: number, variant: number, reg
 }
 
 function hdBuild(mb: MB, t: string, tier: number, variant: number): boolean {
-  if ((tier >= 6 || t === 'factory') && industrialBuilding(mb, t, variant % 3)) return true;
+  if ((tier >= 6 || t === 'factory' || t === 'train_station') && industrialBuilding(mb, t, variant % 3)) return true;
   if (tier >= 5) switch (t) {
     case 'house': renHouse(mb, variant % 3); return true;
     case 'town_center': renTownCenter(mb); return true;

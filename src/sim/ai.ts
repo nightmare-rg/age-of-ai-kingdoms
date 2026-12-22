@@ -172,7 +172,7 @@ export class AIController {
     for (const [id, i] of this.intel) if (g.time - i.at > MEMORY || !g.enemy(this.id, i.o)) this.intel.delete(id);
     this.foeBlds = [];
     for (const b of g.buildings.values()) {
-      if (!g.enemy(this.id, b.o) || !g.aiKnows(this.id, b)) continue;
+      if (b.t === 'rail_track' || !g.enemy(this.id, b.o) || !g.aiKnows(this.id, b)) continue;
       this.foeBlds.push(b);
       if ((b.t === 'town_center' || b.t === 'castle') && inSight(b.x, b.y)) this.s.seenT[b.o] = g.time;
     }

@@ -8,6 +8,7 @@ import { setHDLod } from './people-hd';
 import type { Rig } from './rig';
 import { realisticTree, realisticDeco, realisticDeposit, detailBuilding, detailShip, detailSiege } from './realism-models';
 import { hdBuilding, renovation, type Region } from './buildings-hd';
+import { track, trainPart } from './buildings-industrial';
 
 export interface ModelGeo {
   base: THREE.BufferGeometry;
@@ -249,8 +250,53 @@ function ironclad(mb: MB, pose: string) {
   if (R === 'n') { mb.box(0.1, 0.05, 0.05, C.gold, L * 0.5, 0.27, 0, { rz: 0.5 }); mb.box(0.07, 0.04, 0.05, C.gold, L * 0.54, 0.33, 0); }
 }
 
+/** Paddle steamer: wide double-ended hull with two passenger decks, paddle boxes amidships and twin funnels. */
+function steamFerry(mb: MB, pose: string) {
+  const L = 2.7, W = 0.86, n = mb.realistic ? 16 : 4;
+  const [hull, house, trim] = ({ w: ['#2b3036', '#ece4d2', '#a8463a'], n: ['#33424d', '#d9dedb', '#4f6f7f'], o: ['#25424a', '#f0e2c0', '#c9a13b'], e: ['#33302f', '#e6d9bf', '#a8281e'] } as const)[R];
+  const M = { surface: 'metal' } as const, turn = pose === 'walk2' ? 0.26 : 0;
+  mb.add(hullGeo(L * 0.97, W, 0.14, 0.85, n), trim, 0, -0.07, 0, M);
+  mb.add(hullGeo(L, W, 0.17, 1, n), hull, 0, 0.06, 0, M);
+  mb.add(hullGeo(L * 1.01, W, 0.04, 1.03, n), C.team, 0, 0.18, 0, { team: true });
+  mb.add(hullGeo(L * 0.98, W, 0.02, 0.98, n), '#9a7a52', 0, 0.24, 0, { surface: 'wood' });
+  // two decks of cabins with rows of windows, open promenades with railings
+  for (const [y, len, w] of [[0.26, 1.55, 0.6], [0.5, 1.25, 0.5]]) {
+    mb.boxB(len, 0.2, w, house, -0.12, y, 0, { surface: 'plaster' });
+    mb.boxB(len + 0.22, 0.03, w + 0.2, trim, -0.12, y + 0.2, 0, { surface: 'skin' });
+    const k = Math.round(len / 0.17);
+    for (const s of [-1, 1]) {
+      for (let i = 0; i < k; i++) mb.box(0.085, 0.09, 0.01, i % 4 ? '#26344a' : '#f2c66a', -0.12 - len / 2 + (i + 0.5) * len / k, y + 0.11, s * (w / 2 + 0.003), { surface: 'skin' });
+      mb.box(len + 0.2, 0.012, 0.012, C.white, -0.12, y + 0.31, s * (w / 2 + 0.09));
+      for (let i = 0; i <= 8; i++) mb.boxB(0.012, 0.09, 0.012, C.white, -0.12 + (i / 8 - 0.5) * (len + 0.2), y + 0.22, s * (w / 2 + 0.09));
+    }
+  }
+  // paddle wheels in their boxes
+  for (const s of [-1, 1]) {
+    const z = s * (W / 2 + 0.09);
+    mb.push(-0.1, 0.2, z, 0, 0, turn);
+    mb.cyl(0.27, 0.27, 0.03, 16, '#8f3a30', 0, 0, 0, { rx: Math.PI / 2, ...M });
+    for (let i = 0; i < 12; i++) mb.box(0.07, 0.02, 0.16, '#6e4e30', Math.cos(i * Math.PI / 6) * 0.27, Math.sin(i * Math.PI / 6) * 0.27, 0, { rz: i * Math.PI / 6, surface: 'wood' });
+    mb.pop();
+    mb.add(new THREE.CylinderGeometry(0.34, 0.34, 0.2, 18, 1, false, Math.PI / 2, Math.PI), house, -0.1, 0.24, z, { rx: Math.PI / 2, surface: 'plaster' });
+    mb.cyl(0.13, 0.13, 0.012, 14, C.team, -0.1, 0.4, z + s * 0.105, { rx: Math.PI / 2, team: true });
+  }
+  // wheelhouse, twin funnels side by side, lifeboats, flag
+  mb.boxB(0.26, 0.17, 0.34, house, 0.4, 0.74, 0, { surface: 'plaster' });
+  mb.box(0.265, 0.07, 0.3, '#26344a', 0.4, 0.85, 0, { surface: 'skin' });
+  mb.boxB(0.34, 0.025, 0.42, trim, 0.4, 0.91, 0, { surface: 'skin' });
+  for (const s of [-1, 1]) {
+    mb.cylB(0.06, 0.068, 0.62, 14, hull, -0.12, 0.72, s * 0.14, M);
+    mb.cylB(0.066, 0.066, 0.09, 14, C.team, -0.12, 1.1, s * 0.14, { team: true });
+    mb.cylB(0.075, 0.064, 0.04, 14, '#17191b', -0.12, 1.34, s * 0.14, M);
+    for (const x of [-0.42, -0.68]) mb.box(0.22, 0.06, 0.08, C.white, x, 0.79, s * 0.2);
+  }
+  mb.cyl(0.012, 0.016, 0.5, 6, C.dwood, -1.2, 0.5, 0);
+  mb.box(0.26, 0.16, 0.008, C.team, -1.34, 0.66, 0, { team: true });
+}
+
 function ship(mb: MB, t: string, pose: string) {
   if (t === 'ironclad_ship') return ironclad(mb, pose);
+  if (t === 'steam_ferry') { mb.push(0, 0, 0, 0, 0, 0, 1.35); steamFerry(mb, pose); mb.pop(); return; }
   const L = t === 'fishing_ship' ? 1.0 : t === 'transport_ship' ? 1.3 : t === 'frigate' ? 1.75 : t === 'galleon' || t === 'cannon_galleon' ? 1.6 : 1.4;
   const W = t === 'transport_ship' ? 0.62 : t === 'fishing_ship' ? 0.42 : t === 'frigate' ? 0.56 : 0.5;
   const hullC = t === 'galleon' || t === 'cannon_galleon' ? '#5a3a22' : t === 'frigate' ? '#3b2a1e' : C.wood;
@@ -364,7 +410,8 @@ function ship(mb: MB, t: string, pose: string) {
 }
 
 function buildUnit(mb: MB, t: string, pose: string, variant: string) {
-  const naval = ['fishing_ship', 'transport_ship', 'galley', 'war_galley', 'galleon', 'fire_galley', 'cannon_galleon', 'trade_cog', 'frigate', 'ironclad_ship'];
+  const naval = ['fishing_ship', 'transport_ship', 'galley', 'war_galley', 'galleon', 'fire_galley', 'cannon_galleon', 'trade_cog', 'frigate', 'ironclad_ship', 'steam_ferry'];
+  if (t === 'train') { if (pose === 'dead') mb.push(0, -0.05, 0, 0.5, 0, 0.05); trainPart(mb, variant); if (pose === 'dead') mb.pop(); return; }
   if (naval.includes(t)) {
     if (pose === 'dead') { mb.push(0, -0.25, 0, 0.6, 0, 0.3); ship(mb, t, 'idle'); mb.pop(); return; }
     return ship(mb, t, pose);
@@ -533,7 +580,8 @@ function tower(mb: MB, r: number, h: number, st: Style, tier: number, x = 0, z =
 }
 
 function buildBuilding(mb: MB, t: string, tier: number, variant = 0, reg: Region = 'w') {
-  if ((mb.realistic || tier >= 6 || t === 'factory') && hdBuilding(mb, t, tier, variant, reg)) return;
+  if (t === 'rail_track') { track(mb, -0.5, 1); return; }
+  if ((mb.realistic || tier >= 6 || t === 'factory' || t === 'train_station') && hdBuilding(mb, t, tier, variant, reg)) return;
   R = reg;
   try { buildBuildingIn(mb, t, tier); } finally { R = 'w'; }
 }
@@ -1170,6 +1218,7 @@ function buildModel(mb: MB, key: string) {
   switch (parts[0]) {
     case 'u': R = (parts[4] ?? 'w') as Region; try { buildUnit(mb, parts[1], parts[2] ?? 'idle', parts[3] ?? ''); } finally { R = 'w'; } break;
     case 'b': buildBuilding(mb, parts[1], +(parts[2] ?? 1), +(parts[3] ?? 0), (parts[4] ?? 'w') as Region); break;
+    case 'rail': track(mb, 0, +parts[1]); break; // half a tile, straight or diagonal
     case 'found': foundation(mb, +parts[1]); break;
     case 'scaffold': scaffold(mb, +parts[1], +parts[2]); break;
     case 'renov': renovation(mb, parts[1] ?? 'main'); break;

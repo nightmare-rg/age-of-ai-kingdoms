@@ -35,7 +35,7 @@ export type Mode =
   | { k: 'normal' }
   | { k: 'place'; type: BuildingKey; x: number; y: number; set: boolean }
   | { k: 'wall'; type: BuildingKey; sx?: number; sy?: number; ex?: number; ey?: number }
-  | { k: 'target'; action: 'attackmove' | 'patrol' | 'garrison' | 'unload' | 'rally' | 'attackground' | 'repair'; label: string };
+  | { k: 'target'; action: 'attackmove' | 'patrol' | 'garrison' | 'unload' | 'rally' | 'attackground' | 'repair' | 'rail'; label: string };
 
 export interface Prefs {
   quality: Quality;
@@ -859,6 +859,20 @@ export class App {
     play('move');
   }
 
+  private sendTrain(b: Building, to: number) {
+    const g = this.game!;
+    const s = g.railTargets(b).find((t) => t.id === to), plan = s && g.railPlan(g.human, b, s);
+    const no = !s ? 'Tap another Train Station, yours or an ally\'s, on the same land.' : !plan ? 'No way for a railway between these stations.' : g.trainAt(b) ? 'Another train is still in the station.' : '';
+    if (no) { this.hud.toast(no, 'bad', 2500); play('error'); return; }
+    if (plan!.gaps) {
+      const c = buildingStats(g.players[g.human], 'rail_track').cost;
+      this.hud.toast(`The train lays ${plan!.gaps} tiles of track: ${plan!.gaps * c.wood!} wood, ${plan!.gaps * c.gold!} gold`, 'gold', 3500);
+    }
+    g.cmdRail(g.human, b.id, to);
+    this.hud.dirty = true;
+    play('move');
+  }
+
   private execTarget(action: string, hit: Entity | null, ground: { x: number; y: number } | null) {
     const g = this.game!;
     const ids = this.ownUnits().map((u) => u.id);
@@ -888,6 +902,11 @@ export class App {
         if (ground) g.cmdAttackGround(g.human, ids, ground.x, ground.y);
         play('attackCmd');
         break;
+      case 'rail': {
+        const b = this.ownBuilding();
+        if (b && hit) this.sendTrain(b, hit.id); else play('error');
+        break;
+      }
       case 'rally': {
         const b = this.ownBuilding();
         if (b && ground) this.setRally(b, ground.x, ground.y, hit);
@@ -928,7 +947,7 @@ export class App {
       const others = units.filter((u) => u.t !== 'villager');
       if (vils.length && !others.length) {
         if (this.menuPath === 'eco' || this.menuPath === 'mil') {
-          const list = (Object.keys(BUILDINGS) as BuildingKey[]).filter((t) => buildingDef(t).menu === this.menuPath && buildingDef(t).build).sort((a, b) => buildingDef(a).age - buildingDef(b).age);
+          const list = (Object.keys(BUILDINGS) as BuildingKey[]).filter((t) => buildingDef(t).menu === this.menuPath && buildingDef(t).build && !(t === 'train_station' && g.settings.mapType === 'islands')).sort((a, b) => buildingDef(a).age - buildingDef(b).age);
           for (const t of list) {
             const d = buildingDef(t);
             const cost = buildingStats(p, t).cost;
@@ -957,6 +976,11 @@ export class App {
         });
       }
       const mil = others.filter((u) => !unitDef(u.t).cls.includes('animal'));
+      if (units.every((u) => u.t === 'train')) {
+        if (units.some((u) => u.cargo?.length)) out.push({ key: 'ungar', icon: ICON.ungarrison, name: 'Everyone Off', desc: 'Stop right here. Everyone gets off and the train is gone.', act: () => { for (const u of units) g.cmdUngarrison(me, u.id); play('click'); } });
+        out.push({ key: 'del', icon: ICON.del, name: 'Delete', desc: 'Remove the train. Everyone aboard gets off, the track stays.', act: () => { g.cmdDelete(me, units.map((u) => u.id)); this.deselect(); } });
+        return out;
+      }
       if (units.every((u) => unitDef(u.t).cls.includes('trade'))) {
         out.push(...this.tradeCommands(units));
         out.push({ key: 'del', icon: ICON.del, name: 'Delete', desc: 'Delete the selected traders. Their cargo is lost.', act: () => { g.cmdDelete(me, units.map((u) => u.id)); this.deselect(); } });
@@ -983,7 +1007,7 @@ export class App {
         out.push({ key: 'unload', icon: ICON.unload, name: 'Unload', desc: 'Tap the shore to unload.', act: () => this.setMode({ k: 'target', action: 'unload', label: 'Tap the shore to unload' }) });
       }
       if (units.some((u) => !unitDef(u.t).naval)) {
-        out.push({ key: 'gar', icon: ICON.garrison, name: 'Garrison', desc: 'Enter a Town Center, tower, castle or transport. Archers can also man stone walls.', act: () => this.setMode({ k: 'target', action: 'garrison', label: 'Tap a building or ship to garrison' }) });
+        out.push({ key: 'gar', icon: ICON.garrison, name: 'Garrison', desc: 'Enter a Town Center, tower, castle, train or transport. Archers can also man stone walls.', act: () => this.setMode({ k: 'target', action: 'garrison', label: 'Tap a building or ship to garrison' }) });
       }
       out.push({ key: 'stop', icon: ICON.stop, name: 'Stop', act: () => { g.cmdStop(me, units.map((u) => u.id)); play('click'); } });
       if (canFight && mil.length) {
@@ -1044,6 +1068,14 @@ export class App {
       }
       if (g.trainable(b).length || b.t === 'town_center') {
         out.push({ key: 'rally', icon: ICON.rally, name: 'Set Gather Point', desc: 'Tap a spot (or a resource) where new units go.', act: () => this.setMode({ k: 'target', action: 'rally', label: 'Tap the gather point' }) });
+      }
+      if (b.t === 'train_station') {
+        const to = g.railTargets(b);
+        out.push({
+          key: 'rail', icon: ICON.train, name: 'Send Train', disabled: to.length ? undefined : 'You or an ally need another Train Station on the same land first.',
+          desc: `${to.length > 1 ? 'Then tap the station it goes to. ' : ''}Everyone in the station rides along. The train lays missing track itself, for a little wood and gold per tile.`,
+          act: () => { if (to.length === 1) this.sendTrain(b, to[0].id); else this.setMode({ k: 'target', action: 'rail', label: 'Tap the station the train goes to' }); },
+        });
       }
       if (b.gar.length || (buildingDef(b.t).wall && g.wallLineOf(b).some((w) => w.gar.length))) out.push({ key: 'ungar', icon: ICON.ungarrison, name: 'Ungarrison All', act: () => { g.cmdUngarrison(me, b.id); play('click'); } });
       if (b.t === 'town_center') {
