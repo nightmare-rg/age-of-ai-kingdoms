@@ -164,8 +164,27 @@ const total = (g: Game, r: Res, u?: Unit) => g.players[1].res[r] + g.players[2].
   const m = place(g, 1, 'market'); place(g, 2, 'market');
   const c = g.spawnUnit('trade_cart', 1, m.x + 1.5, m.y + 4); g.events = [];
   g.cmdTrade(1, [c.id], 2, 'stone', undefined);
-  ok(until(g, () => !c.task), 'the wagon gives up');
-  ok(msgs(g, 1).some((t) => t.includes('cannot reach')) && c.ca === 0, 'says why and brings the cargo back');
+  g.tick();
+  ok(!c.task && c.ca === 0 && g.players[1].res.stone === 800, 'the wagon does not set out for another island');
+  ok(msgs(g, 1).some((t) => t.includes('Trade Cog from Dock to Dock')), 'and points to the ship');
+}
+{ // no Dock at the ally's: nothing is loaded; a new Dock makes it work
+  const { g, u, away } = setup({ mapType: 'islands' }, 'dock');
+  g.cmdDelete(2, [away.id]); g.events = [];
+  g.cmdTrade(1, [u.id], 2, 'stone', undefined); g.tick();
+  ok(!u.task && u.ca === 0 && msgs(g, 1).some((t) => t.includes('Bob has no Dock')), 'the ship needs a Dock at the ally');
+  place(g, 2, 'dock');
+  g.cmdTrade(1, [u.id], 2, 'stone', undefined);
+  ok(until(g, () => u.ca === 200 && u.sub === 1), 'sets sail');
+  run(g, 5);
+  g.damage(3, 1e6, false, {}, u);
+  eq([g.players[3].res.stone, g.players[1].res.stone, g.players[2].res.stone], [1200, 800, 1000], 'sunk at sea: the cargo goes to the enemy');
+}
+{ // the research at the Market unlocks the ship at the Dock
+  const { g, home } = setup({ mapType: 'islands' }, 'dock');
+  ok(g.trainable(home).includes('trade_cog'), 'the Dock builds Trade Cogs');
+  g.players[1].techs = g.players[1].techs.filter((t) => t !== 'merchants');
+  ok(!g.trainable(home).includes('trade_cog'), 'not before the research');
 }
 
 // 9. A saved game keeps a trade going; the host refuses malformed orders

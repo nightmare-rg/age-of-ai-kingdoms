@@ -690,13 +690,13 @@ export class App {
 
   private tradeCommands(us: Unit[]): Cmd[] {
     const g = this.game!, r = this.renderer!, me = g.human, sel = this.trade;
-    const ids = us.map((u) => u.id), out: Cmd[] = [];
+    const ids = us.map((u) => u.id), out: Cmd[] = [], ship = us.every((u) => unitDef(u.t).naval);
     const tag = (t: string, c: string) => `<span class="tag" style="color:${c}">${t}</span>`;
     const pick = (f: () => void) => () => { f(); this.hud.dirty = true; play('click'); };
     for (const q of g.tradePartners(me)) {
       out.push({
-        key: 'tr-' + q.id, icon: `<img src="${r.icon(`b:market:${Math.max(2, q.age)}`, q.color)}">`, name: `To ${q.name}`, on: us.every((u) => u.task?.k === 'trade' && u.task.to === q.id && !u.task.home),
-        desc: `Trade: drive to ${q.name} with the choice below. You can also tap one of their buildings.`, act: () => this.startTrade(q.id),
+        key: 'tr-' + q.id, icon: `<img src="${r.icon(`b:${ship ? 'dock' : 'market'}:${Math.max(2, q.age)}`, q.color)}">`, name: `To ${q.name}`, on: us.every((u) => u.task?.k === 'trade' && u.task.to === q.id && !u.task.home),
+        desc: `Trade: ${ship ? 'sail from your Dock to a Dock of' : 'drive to'} ${q.name} with the choice below. You can also tap one of their buildings.`, act: () => this.startTrade(q.id),
       });
     }
     const steps = [1, 3, 5, 10, 0], n = sel.trips;

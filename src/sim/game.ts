@@ -3053,12 +3053,14 @@ export class Game {
     const giveUp = (text: string) => { if (u.sub !== 1) { quit(text); return; } say(text); t.home = true; leave(2); };
     const ally = this.players[t.to ?? 0];
     if (!t.home && ally.defeated) { say(`${ally.name} is out of the game: your trader comes home.`); t.home = true; leave(2); }
-    const host = u.sub === 1 ? ally : me;
+    const host = u.sub === 1 ? ally : me, naval = !!unitDef(u.t).naval;
+    const noWay = naval ? `${ally.name} has no Dock that your Trade Cog can reach.` : `No way by land to a Market or Town Center of ${ally.name}. Overseas, trade by Trade Cog from Dock to Dock.`;
+    // setting out: don't load anything for an ally on another island
+    if (!t.home && u.sub === 0 && !t.id && !this.tradeStop(u, ally.id)) { quit(noWay); return; }
     let b = t.id ? this.buildings.get(t.id) : undefined;
     if (!b || !b.done || b.o !== host.id) {
       b = this.tradeStop(u, host.id) ?? undefined;
-      const stop = unitDef(u.t).naval ? 'Dock' : 'Market or Town Center';
-      if (!b) { giveUp(host === me ? `Your trader finds no ${stop} to unload at.` : `Your trader cannot reach a ${stop} of ${host.name}.`); return; }
+      if (!b) { giveUp(host === me ? `Your trader finds no ${naval ? 'Dock' : 'Market or Town Center'} to unload at.` : noWay); return; }
       t.id = b.id;
     }
     const r = this.goTo(u, this.stopGoal(u, b), dt, speed);
