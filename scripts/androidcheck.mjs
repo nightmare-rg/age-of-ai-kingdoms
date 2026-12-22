@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { startHost } from '../server/server.ts';
-import { closedProblems, openProblems, startMatch } from './chat-in-page.mjs';
+import { closedProblems, lobbyFormProblems, lobbyProblems, openLobby, openProblems, startMatch } from './chat-in-page.mjs';
 const { _android } = createRequire(import.meta.url)('playwright');
 
 const adb = (...a) => execFileSync('adb', a, { encoding: 'utf8' }).trim();
@@ -58,8 +58,25 @@ try {
     for (const f of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced', 'drawRangeElements', 'generateMipmap', 'blitFramebuffer']) WebGL2RenderingContext.prototype[f] = nop;
   });
   await p.goto(`http://localhost:${host.port}`, { timeout: 90000 });
-  await startMatch(p);
+  await openLobby(p);
   let sent = 0;
+  report('lobby, no keyboard', await p.evaluate(lobbyFormProblems));
+  const height = await p.evaluate(() => visualViewport.height);
+  const smaller = () => p.evaluate((h) => visualViewport.height < h - 100, height);
+  await osTap(p, '#chat-input');
+  await until(smaller, 'on-screen keyboard in the lobby');
+  adb('shell', 'input', 'text', 'bigger%smap%splease');
+  await sleep(2500); // keyboard animation
+  await osTap(p, '#chat-form button');
+  await p.waitForFunction((n) => document.querySelectorAll('#chat-list > div').length >= n, ++sent);
+  adb('shell', 'screencap', '-p', '/sdcard/s.png');
+  adb('pull', '/sdcard/s.png', `${SHOTS}/android-lobby.png`);
+  const lobby = await p.evaluate(lobbyProblems, await p.evaluate(() => ({ top: visualViewport.offsetTop, bottom: visualViewport.offsetTop + visualViewport.height })));
+  if (!(await smaller())) lobby.push('the keyboard closed after sending');
+  report('lobby, keyboard up', lobby);
+  await p.evaluate(() => document.activeElement.blur());
+  await until(async () => !(await smaller()), 'keyboard closes in the lobby');
+  await startMatch(p);
   const orientation = () => p.evaluate(() => (innerWidth > innerHeight ? 'landscape' : 'portrait'));
   const first = await orientation();
   for (const rotation of ['0', '1']) {

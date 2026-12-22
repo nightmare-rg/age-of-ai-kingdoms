@@ -203,10 +203,10 @@ button { font: inherit; color: inherit; }
 .mu .n { position: absolute; right: 1px; top: 0; font-size: 10px; font-weight: 800; text-shadow: 0 0 3px #000; }
 
 /* ------------------------------------------------------------ multiplayer chat */
+#chat { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; pointer-events: none; font-size: 13.5px; }
 #bottom > #chat {
   position: absolute; left: calc(6px + var(--safe-l)); bottom: var(--chat-b); width: min(360px, 45vw);
   --chat-b: calc(var(--mini) + 10px);
-  display: flex; flex-direction: column; align-items: flex-start; gap: 6px; pointer-events: none; font-size: 13.5px;
 }
 #chat-list { width: 100%; max-height: 30vh; overflow: hidden; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
 #chat-list > div { flex: none; max-width: 100%; padding: 3px 8px; border-radius: 8px; background: #140f0ac8; overflow-wrap: anywhere; transition: opacity 1.5s, visibility 1.5s; }
@@ -222,6 +222,16 @@ button { font: inherit; color: inherit; }
 #chat.open #chat-btn { display: none; }
 #chat.open #chat-list { max-height: min(240px, calc(100vh - var(--kb, 0px) - 110px)); overflow-y: auto; touch-action: pan-y; pointer-events: auto; }
 #chat.open #chat-list > .old { opacity: 1; visibility: visible; }
+/* lobby: a bar below the form, which ends above it */
+body { --lobby-list: clamp(44px, 14vh, 120px); }
+#chat.lobby {
+  position: fixed; z-index: 51; left: 0; right: 0; bottom: max(calc(8px + var(--safe-b)), calc(var(--kb, 0px) + 8px));
+  width: min(720px, calc(100% - 24px - var(--safe-l) - var(--safe-r))); margin: 0 auto;
+  padding: 6px; border: 2px solid var(--edge); border-radius: 12px; background: #1e1610;
+}
+#chat.lobby #chat-list { height: var(--lobby-list); }
+#chat.lobby #chat-list > :first-child { margin-top: auto; } /* newest message next to the input */
+body.lobby-chat .screen { padding-bottom: calc(var(--lobby-list) + 78px + var(--safe-b)); }
 
 /* ------------------------------------------------------------ pause overlay */
 #pause-ov { position: fixed; inset: 0; z-index: 18; background: #0008; display: flex; align-items: center; justify-content: center; pointer-events: none; animation: tin .2s ease-out; }
@@ -370,7 +380,7 @@ input[type=range] { width: 100%; accent-color: var(--gold); }
   :root { --btn: 58px; --mini: 96px; }
 }
 /* a keyboard that shrinks the page leaves little height: write over the map */
-@media (max-height: 420px) { #bottom > #chat.open { --chat-b: 8px; } }
+@media (max-height: 560px) { #bottom > #chat.open { --chat-b: 8px; } }
 body.panel-collapsed #info, body.panel-collapsed #cmds { display: none; }
 
 /* ------------------------------------------------------------ performance overlay */

@@ -5,7 +5,7 @@ import type { Game, SaveData } from '../sim/game';
 import type { BuildingKey, CivId } from '../data/defs';
 import type { Building, GameEvent, Player, Projectile, ResNode, Settings } from '../sim/types';
 
-export const NET_VERSION = 7;
+export const NET_VERSION = 8;
 
 // ------------------------------------------------------------------ lobby
 
@@ -91,8 +91,8 @@ export type ServerMsg =
   | { t: 'lobby'; lobby: LobbyState; you: number | null }
   | { t: 'init'; you: number; save: SaveData; terrain: string; height: string; extra: MetaDelta }
   | { t: 'd'; d: Delta }
-  /** chat message of player `o`, `at`: host time in ms */
-  | { t: 'chat'; o: number; text: string; at: number }
+  /** chat message in the lobby or the game, `color`: lobby colour of the sender, `at`: host time in ms */
+  | { t: 'chat'; name: string; color: number; text: string; at: number }
   | { t: 'err'; text: string }
   /** the internet port refused this connection (no or wrong code, removed): do not reconnect */
   | { t: 'denied'; text: string }

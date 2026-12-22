@@ -12,7 +12,7 @@
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { startHost } from '../server/server.ts';
-import { closedProblems, openProblems, startMatch } from './chat-in-page.mjs';
+import { closedProblems, lobbyFormProblems, lobbyProblems, openLobby, openProblems, startMatch } from './chat-in-page.mjs';
 const { chromium, webkit, devices } = createRequire(import.meta.url)('playwright');
 
 const DEVICES = ['iPad Mini', 'iPad (gen 7)', 'iPad (gen 11)', 'iPad Pro 11', 'Galaxy Tab S4', 'Galaxy Tab S9', 'Nexus 7', 'Nexus 10', 'iPhone 13', 'Pixel 7'];
@@ -60,11 +60,33 @@ async function check(name) {
     p.on('pageerror', (e) => errors.push(e.message));
     await p.addInitScript(fakeViewport);
     await p.goto(`http://127.0.0.1:${host.port}`);
-    await startMatch(p);
+    await openLobby(p);
     const { width: w, height: h } = opts.viewport;
     let sent = 0;
     const settle = () => p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     const count = (n) => p.waitForFunction((k) => document.querySelectorAll('#chat-list > div').length >= k, n);
+    for (const turn of ['portrait', 'landscape']) {
+      const size = turn === 'portrait' ? { width: w, height: h } : { width: h, height: w };
+      const kb = Math.round(size.height * KEYBOARD[turn]);
+      await p.setViewportSize(size);
+      for (const mode of apple ? ['overlay'] : ['overlay', 'resize']) {
+        await p.locator('#chat-input').fill('Can we play a bigger map with islands, please?');
+        if (mode === 'overlay') await p.evaluate((k) => window.setKeyboard(k), kb);
+        else await p.setViewportSize({ width: size.width, height: size.height - kb });
+        await settle();
+        await p.locator('#chat-form button').tap({ timeout: 5000 });
+        await count(++sent);
+        await settle();
+        report(`lobby ${turn}, keyboard ${mode} ${kb}px`, await p.evaluate(lobbyProblems, { top: 0, bottom: size.height - kb }));
+        if (SHOTS) await p.screenshot({ path: `${SHOTS}/${name.replace(/\W+/g, '-')}-lobby-${turn}-${mode}.png` });
+        if (mode === 'overlay') await p.evaluate(() => window.setKeyboard(0));
+        else await p.setViewportSize(size);
+      }
+      await settle();
+      report(`lobby ${turn}, no keyboard`, await p.evaluate(lobbyFormProblems));
+      if (SHOTS) await p.screenshot({ path: `${SHOTS}/${name.replace(/\W+/g, '-')}-lobby-${turn}.png` });
+    }
+    await startMatch(p);
     for (const turn of ['portrait', 'landscape']) {
       const size = turn === 'portrait' ? { width: w, height: h } : { width: h, height: w };
       const kb = Math.round(size.height * KEYBOARD[turn]);

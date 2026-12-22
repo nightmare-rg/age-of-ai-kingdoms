@@ -42,7 +42,7 @@ npm run host            # serves the game and the multiplayer server on port 530
 Then open `http://<host-ip>:5300` on each device (Mac, iPad, phone) and choose **LAN Multiplayer (beta)** in the main menu. The host's machine name works too, for example `http://<name>.local:5300` on a Mac.
 
 - **Lobby owner**: the first player sets map, rules and AI players, starts the game and loads saves. Everyone else picks their own civilization and team.
-- **Chat**: press Enter or the button at the bottom left. Messages show name and time and fade after two minutes; opening the chat shows the history.
+- **Chat**: press Enter or the button at the bottom left. Messages show name and time and fade after two minutes; opening the chat shows the history. In the lobby the chat is always open, so everyone can have a say about the map.
 - **Trade between allies** (multiplayer, with a team mate): research *Travelling Merchants* at the Market, then train Traders there (for an ally on another island: Trade Cogs, from Dock to Dock). They bring up to 200 of a resource per trip and fetch another one back. You set the number of trips, can stop them or call them home, and can forbid allies to fetch from you at the Market. An ally always keeps 100 of each resource. Select only riders and tap a trader (warships for a Trade Cog): they escort it, take the blows and drive attackers off.
 - **Plunder** (multiplayer): whoever kills an enemy trader gets its cargo, whoever destroys an enemy Town Center gets 25 % of the owner's resources.
 - **Pause**: the game stops for all with an overlay showing who paused. Only that player or the lobby owner can resume.
