@@ -71,7 +71,7 @@ Setup and security notes: [docs/internet-multiplayer.md](docs/internet-multiplay
 - **Economy**: sheep herding, deer, boar (fight back!), berries, farms with auto-reseed, shore & deep fishing, gold, stone, market trading with dynamic prices.
 - **Monks & relics**: healing, conversion ("wololo"), relics generate gold in Monasteries.
 - **Walls & gates** (foot archers can man stone walls), watch towers, castles, town bell, garrisoning, transports, stances, patrol, attack-move, attack ground, formations, control groups.
-- **Victory**: conquest, wonder (hold 400 s), or all relics (hold 400 s).
+- **Victory**: conquest, wonder (hold 30 minutes), or all relics (hold 400 s).
 - **Maps**: Arabia, Black Forest, Lakes, Coastal, Highland, Oasis, Islands — 9 sizes, up to 6 players, teams, 5 AI difficulties.
 - **Fog of war**, explored terrain, minimap, autosave + 3 save slots, classic cheat codes (`lumberjack`, `robin hood`, `marco`, `aegis`…).
 - Default-on **realistic graphics**, with photographic PBR textures, detailed instanced models, natural HDR daylight, soft shadows, animated foliage, and reflective water. The original art style remains selectable in Settings.
@@ -87,6 +87,7 @@ All additions are by [nightmare-rg](https://github.com/nightmare-rg) on top of t
 - **Multiplayer chat** in the lobby and in the game, with name and time, on every device.
 - **Traders and Trade Cogs** exchange resources between allies in multiplayer, riders and warships escort them. Raided traders lose their cargo, a destroyed Town Center costs 25 % of the resources. See [above](#lan-multiplayer-beta).
 - **Coastal starts**: on Islands, Lakes and Coastal, towns start about 12 tiles from the water where the land allows it, whatever the map size.
+- **Smarter computer opponents**: they play under the same fog of war as you. They scout first, compare strength before attacking, retreat from lost fights and go for the weaker enemy after a defeat. They ring their town with walls, gates and towers, help their allies and, in multiplayer, trade with them.
 - **Repair crew**: a villager command (own icon) that keeps repairing damaged own buildings while idle.
 - **Bigger maps**: Huge (216), Giant (256), Enormous (320), Colossal (400) and Ludicrous (512).
 - **Higher population limits**: 250, 300, 400 and 500 in addition to the original 75 to 200.
@@ -120,6 +121,7 @@ npm run build      # production build in dist/
 npm run check:viewport  # rotation, camera proportions and canvas sizing regression checks
 npm run check:interaction  # mobile sheep commands and food harvesting regression checks
 npm run check:mp   # multiplayer server with two headless clients, repair crew
+npm run check:ai      # computer opponents
 npm run check:trade   # traders between allies, raids, Town Center loot
 npm run check:devices  # chat with the on-screen keyboard on simulated iPads, Android tablets and phones (after a build)
 npm run check:lobby    # lobby chat with two browsers (after a build)
