@@ -274,7 +274,7 @@ export class Hud {
     ageEl.innerHTML = ageProg >= 0
       // advancing: show the target age, percentage, a wide bar and the time left; tap jumps to the town centre
       ? `<span class="up">▲</span><span class="full">${AGE_NAMES[p.age + 1]}</span><span class="short" style="display:none">Age ${roman[p.age + 1]}</span>`
-        + `<span class="prog"><i style="width:${ageProg * 100}%"></i></span><b class="pct">${Math.floor(ageProg * 100)}%</b><span class="eta">${Math.ceil(ageLeft / Math.max(0.1, g.settings.speed ?? 1))}s</span>`
+        + `<span class="prog"><i style="width:${ageProg * 100}%"></i></span><b class="pct">${Math.floor(ageProg * 100)}%</b><span class="eta">${Math.ceil(ageLeft / Math.max(0.1, (this.app.net ? g.settings.speed : this.app.prefs.speed) ?? 1))}s</span>`
       : `<span class="full">${AGE_NAMES[p.age]}</span><span class="short" style="display:none">Age ${roman[p.age]}</span>`;
     const tm = Math.floor(g.time);
     $('clock').textContent = `${String(Math.floor(tm / 60)).padStart(2, '0')}:${String(tm % 60).padStart(2, '0')}`;
