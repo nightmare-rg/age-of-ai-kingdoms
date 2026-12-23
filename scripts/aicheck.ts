@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { WONDER_FROM, type AIController } from '../src/sim/ai';
 import { nearestFree } from '../src/sim/grid';
-import { Game, TICK, WONDER_TIME } from '../src/sim/game';
+import { Game, RELIC_TIME, TICK, WONDER_TIME } from '../src/sim/game';
 import { TECHS, unitDef, type UnitKey } from '../src/data/defs';
 import type { Settings, Unit } from '../src/sim/types';
 
@@ -138,6 +138,27 @@ const spotNear = (g: Game, [x, y]: [number, number]): [number, number] => {
   const done = g.time;
   for (const u of [...g.units.values()]) if (u.o === 1 && u.t !== 'villager') g.units.delete(u.id);
   ok(until(g, () => g.over, WONDER_TIME + 60) && g.time - done >= WONDER_TIME - 5, 'and wins half an hour later');
+}
+
+// 5b. All relics have to stay in one player's Monasteries for 15 minutes; losing one starts the time over
+{
+  eq(RELIC_TIME, 15 * 60, 'relic time');
+  const g = make([P('Ann', true), P('Eve', true)], { startAge: 3 });
+  const [x, y] = tcOf(g, 1);
+  const store = () => {
+    const m = g.addBuilding('monastery', 1, Math.floor(x) + 6, Math.floor(y) + 6, true);
+    for (const r of g.relics.values()) { r.mon = m.id; m.relics!.push(r.id); }
+    return m;
+  };
+  const first = store();
+  run(g, RELIC_TIME - 60);
+  ok(!g.over && g.relicHolder === 1, 'no relic victory after 14 minutes');
+  g.destroyBuilding(first, 2);
+  run(g, 2);
+  eq([g.relicHolder, g.relicT], [0, 0], 'a lost Monastery starts the time over');
+  store();
+  const from = g.time;
+  ok(until(g, () => g.over, RELIC_TIME + 60) && g.winner === 1 && Math.abs(g.time - from - RELIC_TIME) < 3, 'all relics win after 15 minutes');
 }
 
 // 6. Allies: help, messages, traders with escort, market

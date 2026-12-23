@@ -20,7 +20,7 @@ const CELL = 3;
 const GUARD_SLOTS = [[0.4, 1.4], [0.4, -1.4], [-2.4, 0], [-1.6, 1.5], [-1.6, -1.5], [1.8, 1], [1.8, -1]];
 /** Seconds a finished Wonder has to stand to win. */
 export const WONDER_TIME = 30 * 60;
-const RELIC_TIME = 400;
+export const RELIC_TIME = 15 * 60;
 /** Seconds until a felled tree grows back on its tile, and until a fished-out shoal reappears elsewhere. */
 const TREE_REGROW = 300;
 const FISH_REGROW = 90;

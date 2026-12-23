@@ -83,7 +83,7 @@ Setup and security notes: [docs/internet-multiplayer.md](docs/internet-multiplay
 - **Economy**: sheep herding, deer, boar (fight back!), berries, farms with auto-reseed, shore & deep fishing, gold, stone, market trading with dynamic prices.
 - **Monks & relics**: healing, conversion ("wololo"), relics generate gold in Monasteries.
 - **Walls & gates** (foot archers can man stone walls), watch towers, castles, town bell, garrisoning, transports, stances, patrol, attack-move, attack ground, formations, control groups.
-- **Victory**: conquest, wonder (hold 30 minutes), or all relics (hold 400 s).
+- **Victory**: conquest, wonder (hold 30 minutes), or all relics (hold 15 minutes).
 - **Maps**: Arabia, Black Forest, Lakes, Coastal, Highland, Oasis, Islands — 9 sizes, up to 6 players, teams, 5 AI difficulties.
 - **Fog of war**, explored terrain, minimap, autosave + 3 save slots, classic cheat codes (`lumberjack`, `robin hood`, `marco`, `aegis`…) plus `einstein`: everything researched and straight to the Industrial Age.
 - Default-on **realistic graphics**, with photographic PBR textures, detailed instanced models, natural HDR daylight, soft shadows, animated foliage, and reflective water. The original art style remains selectable in Settings.
