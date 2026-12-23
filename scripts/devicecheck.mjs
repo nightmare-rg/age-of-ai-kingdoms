@@ -130,7 +130,11 @@ async function check(name) {
         if (mode === 'overlay') {
           for (const pan of [kb, Math.round(kb * 0.75), 0]) {
             await p.evaluate((y) => window.panSilently(y), pan);
-            await p.waitForTimeout(400);
+            // the game looks again every 250 ms, later on a busy machine: wait until it has noticed, then judge the layout
+            await p.waitForFunction(() => {
+              const vv = window.visualViewport, kb = Math.max(0, document.documentElement.clientHeight - vv.offsetTop - vv.height);
+              return document.getElementById('chat').style.getPropertyValue('--kb') === `${kb}px`;
+            }, null, { timeout: 5000 }).catch(() => {});
             report(`${turn}, visible part moved to ${pan}px`, await p.evaluate(openProblems, { top: pan, bottom: size.height - kb + pan }));
           }
         }
