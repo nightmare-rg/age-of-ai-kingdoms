@@ -760,7 +760,7 @@ export class Renderer {
         for (let i = 0; i < 12; i++) this.spark(e.x, h + 0.4, e.y, '#ffe68a', 0.9, 'add');
         break;
       case 'fire':
-        if (e.t === 'cannon' || e.t === 'bullet') for (let i = 0; i < 3; i++) this.puff(e.x, h + 0.4, e.y, '#e0e0e0', 0.35, 0.1, 0.8);
+        if (e.t === 'cannon' || e.t === 'bullet') for (let i = 0; i < 3; i++) this.puff(e.x, h + (e.h ?? 0.4), e.y, '#e0e0e0', 0.35, 0.1, 0.8);
         break;
     }
   }

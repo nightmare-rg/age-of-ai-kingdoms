@@ -124,6 +124,11 @@ export function unitStats(p: Player, t: UnitKey): UStats {
   return s;
 }
 
+/** Industrial Age towers and castles fire cannons instead of arrows. */
+export const hasCannons = (p: Player, t: BuildingKey) => p.age >= 6 && (t === 'watch_tower' || t === 'castle');
+/** A cannonball does this many times the damage of an arrow. */
+export const CANNON_MUL = 2;
+
 export function buildingStats(p: Player, t: BuildingKey): BStats {
   const c = cacheFor(p);
   let s = c.bldgs.get(t);
@@ -151,6 +156,7 @@ export function buildingStats(p: Player, t: BuildingKey): BStats {
       default: break;
     }
   }
+  if (hasCannons(p, t)) s.atk *= CANNON_MUL;
   s.hp = Math.round(s.hp);
   if (costMul !== 1) s.cost = scaleCost(s.cost, costMul);
   c.bldgs.set(t, s);
