@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { Game, TICK } from '../src/sim/game';
 import { generateMap } from '../src/sim/mapgen';
 import { techCost, unitStats } from '../src/sim/stats';
-import { AGE_NAMES, TECH_BY_ID, buildingDef, type BuildingKey, type UnitKey } from '../src/data/defs';
+import { AGE_NAMES, MINE, TECH_BY_ID, buildingDef, type BuildingKey, type UnitKey } from '../src/data/defs';
 import type { Settings, Unit } from '../src/sim/types';
 
 const base = (mapType: Settings['mapType'], seed = 42, size = 120): Settings => ({
@@ -738,6 +738,62 @@ for (const [mapType, size, n, far] of [['islands', 120, 2, 15], ['islands', 256,
   const s6 = base('coastal'); s6.startAge = 6;
   const g6 = fresh(s6);
   ok(g6.players[g6.human].age === 6, 'A game can start in the Industrial Age');
+}
+// naval mines: researched at the Dock, laid by warships, set off by enemy ships only
+{
+  const s = base('islands');
+  s.startAge = 6;
+  const g = fresh(s), me = g.human, foe = me === 1 ? 2 : 1, p = g.players[me], S = g.grid.size;
+  // open water, 10 tiles clear in every direction
+  const open = (x: number, y: number) => { for (let j = -10; j <= 10; j++) for (let i = -10; i <= 10; i++) if (!g.grid.inb(x + i, y + j) || !g.grid.waterOk((y + j) * S + x + i)) return false; return true; };
+  let sea: [number, number] | null = null;
+  for (let y = 10; y < S - 10 && !sea; y++) for (let x = 10; x < S - 10 && !sea; x++) if (open(x, y)) sea = [x + 0.5, y + 0.5];
+  ok(sea, 'Found open water');
+  const [mx, my] = sea!;
+  const ship = g.spawnUnit('ironclad_ship', me, mx - 6, my), boat = g.spawnUnit('fishing_ship', me, mx - 6, my + 3);
+  p.res = { food: 0, wood: 1000, gold: 1000, stone: 0 };
+  g.cmdMine(me, [ship.id], mx, my);
+  ok(!ship.task, 'No mines before the research');
+  ok(TECH_BY_ID.naval_mines.at === 'dock' && TECH_BY_ID.naval_mines.age === 6, 'Researched at the Dock in the Industrial Age');
+  p.techs.push('naval_mines');
+  ok(!g.canMine(boat), 'Fishing ships lay no mines');
+  const tc = [...g.buildings.values()].find((b) => b.o === me)!;
+  g.cmdMine(me, [ship.id], tc.x - 2, tc.y);
+  ok(!ship.task, 'No mines on land');
+  g.cmdMine(me, [ship.id, boat.id], mx, my);
+  g.cmdMine(me, [ship.id, boat.id], mx, my + 4);
+  run(g, 25);
+  ok(g.mines.size === 2 && p.res.wood === 1000 - 2 * MINE.cost.wood!, `Two orders in a row, two mines, both paid (${g.mines.size})`);
+  g.cmdMine(me, [ship.id], mx, my);
+  ok(!ship.task, 'One mine per tile');
+  // own ships are safe, enemy ships are not
+  const own = g.spawnUnit('galley', me, mx + 1, my);
+  run(g, 5);
+  ok(g.mines.size === 2 && own.hp === unitStats(p, 'galley').hp, 'Own ships sail through');
+  g.killUnit(own, 0); g.killUnit(ship, 0);
+  const at = (d: number) => { const u = g.spawnUnit('frigate', foe, mx, my - d); u.stance = 3; run(g, 0.3); return u; };
+  const far = at(MINE.range + 0.6);
+  ok(g.mines.size === 2, 'Nothing happens three tiles away');
+  far.x = -99; g.units.delete(far.id);
+  // a save keeps the mines; a save from before there were mines still loads
+  const save = JSON.parse(JSON.stringify(g.save()));
+  ok(new Game(save.settings, save).mines.size === 2, 'Mines are saved');
+  delete save.mines;
+  const old = new Game(save.settings, save);
+  run(old, 2);
+  ok(old.mines.size === 0, 'An older save without mines loads and runs');
+  const near = at(MINE.range - 0.2);
+  ok(g.mines.size === 1 && near.hp === unitStats(g.players[foe], 'frigate').hp - MINE.atk + unitStats(g.players[foe], 'frigate').armorM, `A mine goes off within ${MINE.range} tiles (${near.hp} HP left)`);
+  ok(g.events.some((e) => e.k === 'hit' && e.t === 'mine'), 'With an explosion');
+  // a fresh mine is not live yet, and without resources none is laid
+  p.res.wood = MINE.cost.wood!;
+  const layer = g.spawnUnit('galley', me, mx, my);
+  for (const u of g.units.values()) if (u.o === foe) g.units.delete(u.id);
+  g.cmdMine(me, [layer.id], mx, my); g.cmdMine(me, [layer.id], mx + 2, my);
+  run(g, 10);
+  ok(g.mines.size === 2 && p.res.wood === 0 && !layer.task, 'Without wood the second mine is not laid');
+  g.defeat(p);
+  ok(g.mines.size === 0, 'A defeated player leaves no mines');
 }
 // the computer sails over too
 {

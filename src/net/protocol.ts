@@ -5,7 +5,7 @@ import type { Game, SaveData } from '../sim/game';
 import type { BuildingKey, CivId } from '../data/defs';
 import type { Building, GameEvent, Player, Projectile, ResNode, Settings } from '../sim/types';
 
-export const NET_VERSION = 10;
+export const NET_VERSION = 11;
 
 // ------------------------------------------------------------------ lobby
 
@@ -59,7 +59,7 @@ export interface SaveInfo { file: string; name: string; t: number; time: number;
 
 /** Commands a client may send. `o` (the player) is never sent: the server takes it from the connection. */
 export const NET_COMMANDS = [
-  'cmdMove', 'cmdTarget', 'cmdAttack', 'cmdAttackGround', 'cmdAutoVillagers', 'cmdFactory', 'cmdRail', 'cmdStop', 'cmdStance', 'cmdDelete',
+  'cmdMove', 'cmdTarget', 'cmdAttack', 'cmdAttackGround', 'cmdMine', 'cmdAutoVillagers', 'cmdFactory', 'cmdRail', 'cmdStop', 'cmdStance', 'cmdDelete',
   'cmdGarrison', 'cmdUngarrison', 'cmdUnload', 'cmdTownBell', 'cmdBuild', 'cmdBuildWall', 'cmdTrain', 'cmdResearch',
   'cmdCancel', 'cmdRally', 'cmdMarket', 'cmdScout', 'cmdRepairCrew', 'cmdReseed',
   'cmdTrade', 'cmdTradeHome', 'cmdAllowFetch',
@@ -123,6 +123,7 @@ export interface Delta {
   b?: Record<number, EntityDelta>; bd?: number[];
   n?: Record<number, EntityDelta>; nd?: number[];
   r?: Record<number, EntityDelta>; rd?: number[];
+  m?: Record<number, EntityDelta>; md?: number[];
   p?: Player[];
   proj?: Projectile[];
   rubble?: Game['rubble'];
@@ -140,8 +141,8 @@ function wire(k: string, v: number): number {
   return Math.round(v * 100) / 100;
 }
 
-type Coll = 'units' | 'buildings' | 'nodes' | 'relics';
-const COLLS: [Coll, 'u' | 'b' | 'n' | 'r'][] = [['units', 'u'], ['buildings', 'b'], ['nodes', 'n'], ['relics', 'r']];
+type Coll = 'units' | 'buildings' | 'nodes' | 'relics' | 'mines';
+const COLLS: [Coll, 'u' | 'b' | 'n' | 'r' | 'm'][] = [['units', 'u'], ['buildings', 'b'], ['nodes', 'n'], ['relics', 'r'], ['mines', 'm']];
 
 /** Server side: remembers what every client already has and produces per-tick deltas. */
 export class DeltaEncoder {
@@ -267,12 +268,14 @@ export function applyDelta(g: Game, d: Delta) {
   for (const id of d.nd ?? []) { const n = g.nodes.get(id); if (n) g.removeNode(n); }
   for (const id of d.ud ?? []) g.units.delete(id);
   for (const id of d.rd ?? []) g.relics.delete(id);
+  for (const id of d.md ?? []) g.mines.delete(id);
   // interpolation runs from where units are now to the new positions (one delta may cover several ticks)
   for (const u of g.units.values()) { u.px = u.x; u.py = u.y; }
   merge(g.units as Map<number, object>, d.u);
   // new units, and units that jumped (left a ship or building), appear in place instead of sliding
   for (const id of Object.keys(d.u ?? {})) { const u = g.units.get(+id); if (u && (u.px === undefined || Math.abs(u.x - u.px) + Math.abs(u.y - u.py) > 4)) { u.px = u.x; u.py = u.y; } }
   merge(g.relics as Map<number, object>, d.r);
+  merge(g.mines as Map<number, object>, d.m);
   for (const [id, ed] of Object.entries(d.b ?? {})) {
     const cur = g.buildings.get(+id);
     if (cur) { patch(cur, ed); continue; }

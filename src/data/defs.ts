@@ -545,6 +545,7 @@ export const TECHS: TechDef[] = [
   { id: 'dynamite', name: 'Dynamite', desc: 'Gold and stone miners +20% work rate.', at: 'mining_camp', age: 6, cost: { food: 500, wood: 400 }, time: 90, req: ['blast_mining'], icon: 'gold', mods: [{ stat: 'gather_gold', mul: 1.2 }, { stat: 'gather_stone', mul: 1.2 }] },
   { id: 'steam_engines', name: 'Steam Engines', desc: 'Ships move 20% faster.', at: 'dock', age: 6, cost: { wood: 600, gold: 400 }, time: 80, icon: 'ship', mods: [{ stat: 'speed', mul: 1.2, c: ['ship'] }] },
   { id: 'steam_ferry_up', name: 'Steam Ferry', desc: 'Transport Ships become Steam Ferries for up to 300 units.', at: 'dock', age: 6, cost: { food: 800, wood: 800, gold: 600 }, time: 80, upgrade: ['transport_ship', 'steam_ferry'], icon: 'up' },
+  { id: 'naval_mines', name: 'Naval Mines', desc: 'Warships can lay mines. A mine blows up when an enemy ship comes near.', at: 'dock', age: 6, cost: { wood: 600, gold: 600 }, time: 80, icon: 'mine' },
   { id: 'rifleman_up', name: 'Rifleman', desc: 'Upgrade Musketeers to Riflemen.', at: 'barracks', age: 6, cost: { food: 900, gold: 700 }, time: 80, upgrade: ['musketeer', 'rifleman'], icon: 'up' },
   { id: 'smokeless_powder', name: 'Smokeless Powder', desc: 'Archers & gunpowder units +1 range.', at: 'archery_range', age: 6, cost: { food: 500, gold: 500 }, time: 80, icon: 'bow', mods: [{ stat: 'range', add: 1, c: [...ARCH, 'gunpowder'] }] },
   { id: 'veterinary_corps', name: 'Veterinary Corps', desc: 'Mounted units +20 HP.', at: 'stable', age: 6, cost: { food: 600, gold: 350 }, time: 80, icon: 'horse', mods: [{ stat: 'hp', add: 20, c: CAV }] },
@@ -665,6 +666,8 @@ export const FACTORY_PER_S = 1.5;
 export const RAIL_SPEED = 5;
 /** Seconds a train's crew needs for one missing tile of track. */
 export const RAIL_LAY = 0.6;
+/** Naval mine: price each, damage to every enemy ship within `range` tiles, seconds to lay it and until it is live. */
+export const MINE = { cost: { wood: 50, gold: 50 } as Cost, atk: 220, range: 2.5, lay: 2, arm: 3 };
 export const TRAIN_QUEUE_MAX = 10;
 
 export type NodeKind = 'tree' | 'berry' | 'gold' | 'stone' | 'fish';

@@ -28,7 +28,7 @@ interface Client { ws: WebSocket; token: string; name: string; slot: number | nu
 // Argument shapes of every network command (after the player id, which the server adds).
 type Arg = 'ids' | 'id' | 'id?' | 'xy' | 'bool' | 'bool?' | 'stance' | 'bkey' | 'ukey' | 'tech' | 'count' | 'qidx' | 'moveOpts' | 'buysell' | 'res3' | 'res?' | 'trips';
 const ARGS: Record<NetCommand, Arg[]> = {
-  cmdMove: ['ids', 'xy', 'xy', 'moveOpts'], cmdTarget: ['ids', 'id', 'bool?'], cmdAttack: ['ids', 'id'], cmdAttackGround: ['ids', 'xy', 'xy'],
+  cmdMove: ['ids', 'xy', 'xy', 'moveOpts'], cmdTarget: ['ids', 'id', 'bool?'], cmdAttack: ['ids', 'id'], cmdAttackGround: ['ids', 'xy', 'xy'], cmdMine: ['ids', 'xy', 'xy'],
   cmdAutoVillagers: ['id', 'bool'], cmdFactory: ['id', 'bool'], cmdRail: ['id', 'id'], cmdStop: ['ids'], cmdStance: ['ids', 'stance'], cmdDelete: ['ids'], cmdGarrison: ['ids', 'id'],
   cmdUngarrison: ['id'], cmdUnload: ['ids', 'xy', 'xy'], cmdTownBell: ['bool'], cmdBuild: ['ids', 'bkey', 'xy', 'xy', 'bool?'],
   cmdBuildWall: ['ids', 'bkey', 'xy', 'xy', 'xy', 'xy'], cmdTrain: ['id', 'ukey', 'count'], cmdResearch: ['id', 'tech'],

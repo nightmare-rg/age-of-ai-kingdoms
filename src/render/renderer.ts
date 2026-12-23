@@ -797,6 +797,9 @@ export class Renderer {
         if (e.t === 'stone' || e.t === 'cannon') {
           for (let i = 0; i < 8; i++) this.puff(e.x, h + 0.1, e.y, '#9a8a74', 0.5, 0.25, 1.2);
           for (let i = 0; i < 6; i++) this.spark(e.x, h + 0.2, e.y, '#ffb347', 0.5);
+        } else if (e.t === 'mine') {
+          for (let i = 0; i < 24; i++) this.puff(e.x + Math.random() - 0.5, WATER_Y + Math.random() * 1.4, e.y + Math.random() - 0.5, '#dfeaec', 1.1, 0.5, 1.4);
+          for (let i = 0; i < 12; i++) this.spark(e.x, WATER_Y + 0.2, e.y, '#ffb347', 0.6);
         } else if (e.t === 'melee') {
           if (Math.random() < 0.5) this.spark(e.x, h + 0.35, e.y, '#fff2b0', 0.25);
         }
@@ -991,6 +994,12 @@ export class Renderer {
       if (!inView(cx, cy) || !g.isExplored(cx, cy)) continue;
       const sink = Math.max(0, (g.time - r.t - 50) * 0.02);
       B.add(`rubble:${r.size}`, cx, g.grid.h(cx, cy) - sink, cy, 0, 1, 1, 1, null, null, 'lit', false);
+    }
+
+    // naval mines, bobbing with the waves
+    for (const m of g.mines.values()) {
+      if (!inView(m.x, m.y) || !(g.allied(m.o, g.human) || g.isVisible(m.x, m.y))) continue;
+      B.add('fx:mine', m.x, WATER_Y + Math.sin(this.time * 1.4 + m.id) * 0.012, m.y, m.id, 1, 1, 1, null, null, 'lit', false);
     }
 
     // units

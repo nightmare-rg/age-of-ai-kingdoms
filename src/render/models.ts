@@ -1192,6 +1192,10 @@ function effect(mb: MB, t: string) {
       break;
     case 'stone': mb.ball(0.12, C.dstone, 0, 0, 0); break;
     case 'cannon': mb.ball(0.08, '#2a2a2a', 0, 0, 0, {}, 1, 1); break;
+    case 'mine': // floats so deep that only the horns and a hint of the cap break the surface
+      mb.ball(0.17, '#1f5560', 0, -0.158, 0, {}, 1, 1);
+      for (const [x, z] of [[0, 0], [0.08, 0.03], [-0.07, 0.05], [0.01, -0.08]]) mb.cyl(0.011, 0.014, 0.045, 5, '#1b4650', x, x || z ? 0.005 : 0.025, z);
+      break;
     case 'bullet': mb.box(0.12, 0.03, 0.03, '#ffe08a', 0, 0, 0); break;
     case 'axe': mb.box(0.12, 0.03, 0.03, C.wood, 0, 0, 0); mb.box(0.05, 0.07, 0.02, C.metal, 0.05, 0.03, 0); break;
     case 'fire': mb.ball(0.08, '#ff7a1c', 0, 0, 0); break;

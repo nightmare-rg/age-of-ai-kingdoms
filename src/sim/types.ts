@@ -2,7 +2,7 @@ import type { BuildingKey, CivId, GatherKind, NodeKind, ProjKind, Res, UnitClass
 
 export type TaskKind =
   | 'move' | 'attack' | 'gather' | 'build' | 'repair' | 'garrison' | 'heal' | 'convert'
-  | 'patrol' | 'relic' | 'unload' | 'follow' | 'attackGround' | 'scout' | 'trade' | 'guard';
+  | 'patrol' | 'relic' | 'unload' | 'follow' | 'attackGround' | 'scout' | 'trade' | 'guard' | 'mine';
 
 export interface Task {
   k: TaskKind;
@@ -28,7 +28,7 @@ export interface Task {
   st?: [number, number] | null;
   /** trade: `id` is a Dock where a ship takes the trader on, to this other Dock */
   sea?: number;
-  /** trade: seconds spent loading at this stop */
+  /** trade: seconds spent loading at this stop; mine: seconds spent laying it */
   wait?: number;
 }
 
@@ -168,6 +168,16 @@ export interface Relic {
   y: number;
   carrier?: number;
   mon?: number;
+}
+
+/** A naval mine in the water. */
+export interface Mine {
+  id: number;
+  o: number;
+  x: number;
+  y: number;
+  /** game time from which it is live */
+  at: number;
 }
 
 export interface Projectile {
