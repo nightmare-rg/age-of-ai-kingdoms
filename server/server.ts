@@ -2,6 +2,7 @@
 // Start: node --import tsx server/server.ts   (PORT, DIST env vars; default 5300, ./dist)
 // PORT is for the own network. INTERNET_PORT (off by default) opens a second port that asks for an invite code: docs/internet-multiplayer.md
 
+import { createHash } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises';
 import { writeFileSync, renameSync, mkdirSync } from 'node:fs';
@@ -547,6 +548,7 @@ export async function startHost(opts: HostOptions) {
     '.ogg': 'audio/ogg', '.wav': 'audio/wav', '.hdr': 'application/octet-stream', '.ktx2': 'application/octet-stream',
   };
   const fileCache = new Map<string, Buffer>(); // dist/ does not change while the host runs
+  const etags = new Map<string, string>();
   const serveFile = async (req: IncomingMessage, res: ServerResponse, internet: boolean) => {
     res.setHeader('x-content-type-options', 'nosniff');
     if (internet) { res.setHeader('x-frame-options', 'DENY'); res.setHeader('referrer-policy', 'no-referrer'); }
@@ -572,6 +574,10 @@ export async function startHost(opts: HostOptions) {
       if (!fileCache.has(file) && body.length < 8e6) fileCache.set(file, body);
       const type = MIME[extname(file).toLowerCase()] ?? 'application/octet-stream';
       const cache = rel.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache';
+      // without a tag the browser would fetch 25 MB of graphics again for every game
+      const etag = etags.get(file) ?? `"${createHash('sha1').update(body).digest('hex')}"`;
+      etags.set(file, etag);
+      if (req.headers['if-none-match']?.includes(etag)) { res.writeHead(304, { etag, 'cache-control': cache }); res.end(); return; }
       // byte ranges: Safari streams audio this way
       const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '');
       if (range && (range[1] || range[2])) {
@@ -579,11 +585,11 @@ export async function startHost(opts: HostOptions) {
         let b = range[1] && range[2] ? +range[2] : body.length - 1;
         a = Math.max(0, a); b = Math.min(body.length - 1, b);
         if (a > b) { res.writeHead(416, { 'content-range': `bytes */${body.length}` }); res.end(); return; }
-        res.writeHead(206, { 'content-type': type, 'cache-control': cache, 'accept-ranges': 'bytes', 'content-range': `bytes ${a}-${b}/${body.length}`, 'content-length': b - a + 1 });
+        res.writeHead(206, { 'content-type': type, 'cache-control': cache, etag, 'accept-ranges': 'bytes', 'content-range': `bytes ${a}-${b}/${body.length}`, 'content-length': b - a + 1 });
         res.end(req.method === 'HEAD' ? undefined : body.subarray(a, b + 1));
         return;
       }
-      res.writeHead(200, { 'content-type': type, 'cache-control': cache, 'accept-ranges': 'bytes', 'content-length': body.length });
+      res.writeHead(200, { 'content-type': type, 'cache-control': cache, etag, 'accept-ranges': 'bytes', 'content-length': body.length });
       res.end(req.method === 'HEAD' ? undefined : body);
     } catch {
       res.writeHead(404); res.end('not found');

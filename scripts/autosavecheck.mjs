@@ -92,6 +92,15 @@ async function check(browser) {
     for (let i = 1; i <= 21; i++) assert.equal(await put(i, '{}\n{}'), 204);
     assert.equal((await list()).length, 20);
     assert.equal((await fetch(`http://127.0.0.1:${host.internetPort}/mp/solo`)).status, 404);
+
+    // 6. a browser keeps the big graphics files and only asks whether they changed
+    const file = `${lan}/realism/daylight.hdr`, etag = (await fetch(file)).headers.get('etag');
+    const ask = (tag) => fetch(file, { headers: { 'if-none-match': tag } });
+    const same = await ask(etag);
+    assert.equal(same.status, 304);
+    assert.equal((await same.arrayBuffer()).byteLength, 0);
+    assert.equal((await ask(`W/${etag}`)).status, 304, 'a proxy may weaken the tag');
+    assert.equal((await ask('"older"')).status, 200);
     assert.deepEqual(problems, []);
   } finally {
     await host.close();
