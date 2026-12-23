@@ -80,7 +80,7 @@ Setup and security notes: [docs/internet-multiplayer.md](docs/internet-multiplay
 - **Walls & gates** (foot archers can man stone walls), watch towers, castles, town bell, garrisoning, transports, stances, patrol, attack-move, attack ground, formations, control groups.
 - **Victory**: conquest, wonder (hold 30 minutes), or all relics (hold 400 s).
 - **Maps**: Arabia, Black Forest, Lakes, Coastal, Highland, Oasis, Islands — 9 sizes, up to 6 players, teams, 5 AI difficulties.
-- **Fog of war**, explored terrain, minimap, autosave + 3 save slots, classic cheat codes (`lumberjack`, `robin hood`, `marco`, `aegis`…).
+- **Fog of war**, explored terrain, minimap, autosave + 3 save slots, classic cheat codes (`lumberjack`, `robin hood`, `marco`, `aegis`…) plus `einstein`: everything researched and straight to the Industrial Age.
 - Default-on **realistic graphics**, with photographic PBR textures, detailed instanced models, natural HDR daylight, soft shadows, animated foliage, and reflective water. The original art style remains selectable in Settings.
 - Animated units, fire/smoke/dust effects, drifting cloud shadows.
 - Installable as an app (PWA) and works offline after the first load.
@@ -143,6 +143,7 @@ npm run check:tradedevices  # a trade played by touch on simulated tablets and p
 npm run check:lobby    # lobby chat with two browsers (after a build)
 npm run check:autosave # single-player autosaves on the LAN host (after a build)
 npm run check:android  # the same on an Android emulator or connected device
+npm run check:cheats  # the `einstein` cheat: all technologies and the last age, for every civilization
 npm run check:wishes  # fish, moving on, regrowth, wall archers, Islands and team islands
 npm run check:perf    # path search, ships meeting head-on, size of saves on the biggest map
 node --import tsx scripts/simtest.ts 30 arabia 42   # headless AI-vs-AI soak test
