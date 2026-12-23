@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { Game, TICK } from '../src/sim/game';
 import { generateMap } from '../src/sim/mapgen';
 import { techCost, unitStats } from '../src/sim/stats';
-import { AGE_NAMES, TECH_BY_ID, type BuildingKey, type UnitKey } from '../src/data/defs';
+import { AGE_NAMES, TECH_BY_ID, buildingDef, type BuildingKey, type UnitKey } from '../src/data/defs';
 import type { Settings, Unit } from '../src/sim/types';
 
 const base = (mapType: Settings['mapType'], seed = 42, size = 120): Settings => ({
@@ -619,14 +619,6 @@ for (const [mapType, size, n, far] of [['islands', 120, 2, 15], ['islands', 256,
   ok(g2.players[me].age === 6 && g2.buildings.get(f.id)?.make === 'gold', 'The Industrial Age and the factory setting survive save and load');
   spot('factory');
   ok(g.buildBlock(me, 'factory'), 'At most two factories');
-  // gun batteries: a tower's volley holds one exploding ball
-  p.techs.push('gun_batteries');
-  g.projectiles.length = 0;
-  const tower = spot('watch_tower');
-  g.spawnUnit('champion', 2, tower.x + 3, tower.y + 0.5);
-  let ball = false;
-  for (let i = 0; i < 80 && !ball; i++) { g.tick(); ball = g.projectiles.some((x) => x.src === tower.id && x.kind === 'cannon' && x.splash > 0); }
-  ok(ball, 'Gun Batteries: towers fire exploding cannonballs');
   const hosts = new Set(Object.values(TECH_BY_ID).filter((t) => t.age === 6).map((t) => t.at));
   for (const h of ['town_center', 'mill', 'lumber_camp', 'mining_camp', 'dock', 'barracks', 'archery_range', 'stable', 'blacksmith', 'university', 'monastery', 'siege_workshop', 'castle', 'market', 'factory', 'train_station'] as BuildingKey[]) ok(hosts.has(h), `${h} has Industrial Age research`);
   // trains: board at one station, get off at another; soldiers only, own stations only, same land only
@@ -713,6 +705,33 @@ for (const [mapType, size, n, far] of [['islands', 120, 2, 15], ['islands', 256,
   g.destroyBuilding(st1, 2);
   run(g, 1);
   ok(!trains().length && there.every((u) => !u.inside && u.dead === undefined), 'Destination destroyed: the train stops and everyone gets off');
+  // towers and castles fire cannonballs instead of arrows; the garrison fires rifles
+  for (const [t, balls] of [['watch_tower', 1], ['castle', 4]] as const) {
+    const b = spot(t), foe = g.spawnUnit('champion', 2, b.x + buildingDef(t).size + 2, b.y + 0.5);
+    const guest = g.spawnUnit('rifleman', me, b.x - 0.6, b.y + 0.5);
+    g.cmdGarrison(me, [guest.id], b.id);
+    foe.hp = 1e6;
+    run(g, 3);
+    const volley = () => {
+      g.projectiles.length = 0; b.cd = 0; b.tgt = foe.id;
+      foe.x = b.x + buildingDef(t).size + 2; foe.y = b.y + 0.5;
+      g.tick();
+      return g.projectiles.filter((x) => x.src === b.id);
+    };
+    const now = volley(), ball = now.filter((x) => x.kind === 'cannon');
+    ok(ball.length === balls && ball.every((x) => x.splash > 0), `${t}: ${balls} exploding cannonball(s) per volley (${ball.length})`);
+    ok(b.gar.length === 1 && now.filter((x) => x.kind === 'bullet').length === 1 && !now.some((x) => x.kind === 'arrow'), `${t}: the garrison fires a rifle, no arrows`);
+    p.age = 5;
+    const old = volley();
+    ok(old.length === balls + 1 && old.every((x) => x.kind === 'arrow'), `${t}: still arrows in the Renaissance`);
+    ok(ball[0].atk === old[0].atk * 2, `${t}: a cannonball does twice the damage of an arrow (${old[0].atk} -> ${ball[0].atk})`);
+    p.age = 6;
+    p.techs.push('gun_batteries');
+    ok(volley()[0].atk === ball[0].atk * 1.5, `${t}: Gun Batteries add 50%`);
+    p.techs.pop();
+    g.projectiles.length = 0;
+    foe.hp = 1;
+  }
   const isle = base('islands'); isle.startAge = 6;
   const gi = fresh(isle);
   ok(gi.buildBlock(gi.human, 'train_station') === null, 'Train Stations on island maps too');

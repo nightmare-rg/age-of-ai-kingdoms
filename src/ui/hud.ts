@@ -1,6 +1,6 @@
 import { AGE_NAMES, CIVS, NODE_DEFS, RES, TECH_BY_ID, TRADE, buildingDef, unitDef, type Cost, type Res } from '../data/defs';
 import { T_DIRT, T_FOREST, T_GRASS, T_SAND, T_SHALLOW, T_SNOW, T_WATER } from '../sim/grid';
-import { buildingStats, unitStats } from '../sim/stats';
+import { buildingStats, hasCannons, unitStats } from '../sim/stats';
 import type { Building, ResNode, Unit } from '../sim/types';
 import type { Entity } from '../sim/game';
 import { play } from '../audio/sfx';
@@ -576,7 +576,7 @@ export class Hud {
       else if (e.t === 'farm') status = `Food: ${Math.floor(e.food ?? 0)}`;
       else if (e.gar.length) status = `Garrisoned: ${e.gar.length}/${bs.garrison}`;
       else if (e.t === 'monastery') status = `Relics: ${e.relics?.length ?? 0} (+${((e.relics?.length ?? 0) * 0.5).toFixed(1)} gold/s)`;
-      else if (bs.atk) status = `Arrows: ${Math.round(bs.atk)} dmg · range ${bs.range}`;
+      else if (bs.atk) status = `${hasCannons(owner, e.t) ? 'Cannons' : 'Arrows'}: ${Math.round(bs.atk)} dmg · range ${bs.range}`;
       const queue = e.o === me && e.q.length ? `<div class="queue">${this.queueHtml(e)}</div>` : '';
       summaryIcon = `<img alt="" src="${r.icon(r.buildingKey(e), owner.color, 64)}">`;
       summaryName = d.name;

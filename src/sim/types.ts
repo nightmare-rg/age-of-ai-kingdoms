@@ -250,6 +250,8 @@ export interface GameEvent {
   id?: number;
   /** Personal notification: only this player's client shows it. */
   to?: number;
+  /** fire: height of the muzzle above the ground. */
+  h?: number;
   /** convert: the unit's previous owner. */
   from?: number;
 }

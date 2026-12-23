@@ -8,7 +8,7 @@ import {
 } from '../data/defs';
 import { Grid, T_WATER, T_SHALLOW, findPath, smoothPath, nearestFree, rectDist, lineClear, type Goal } from './grid';
 import { generateMap, mulberry32 } from './mapgen';
-import { buildingStats, canAfford, eco, pay, refund, techCost, unitStats, clearStatCache } from './stats';
+import { CANNON_MUL, buildingStats, canAfford, eco, hasCannons, pay, refund, techCost, unitStats, clearStatCache } from './stats';
 import type { Building, GameEvent, Player, Projectile, Relic, ResNode, Settings, Task, Unit } from './types';
 import { AIController } from './ai';
 
@@ -2325,21 +2325,25 @@ export class Game {
         }
         if (tgt) {
           const g = b.gar.filter((id) => { const u = this.units.get(id); return u && (unitDef(u.t).cls.includes('villager') || unitDef(u.t).cls.includes('archer') || unitDef(u.t).cls.includes('infantry')); }).length;
-          const arrows = (b.t === 'castle' ? 4 : 1) + g;
+          const own = b.t === 'castle' ? 4 : 1;
           b.cd = d.reload ?? 2;
           const tu = tgt as Unit;
-          const battery = p.techs.includes('gun_batteries') && (b.t === 'watch_tower' || b.t === 'castle');
-          for (let k = 0; k < arrows; k++) {
-            const ball = battery && k === 0;
-            const ox = (this.rnd() - 0.5) * d.size * 0.5, oy = (this.rnd() - 0.5) * d.size * 0.5;
+          const guns = hasCannons(p, b.t);
+          for (let k = 0; k < own + g; k++) {
+            // cannons: the building's own shots are exploding balls from its gun turrets, the garrison fires rifles
+            const ball = guns && k < own;
+            const ox = ball ? (b.t === 'castle' ? (k & 1 ? 1.42 : -1.42) : 0) : (this.rnd() - 0.5) * d.size * 0.5;
+            const oy = ball ? (b.t === 'castle' ? (k & 2 ? 1.42 : -1.42) : 0) : (this.rnd() - 0.5) * d.size * 0.5;
             const sx = cx + ox, sy = cy + oy;
             const dist = Math.hypot(tu.x - sx, tu.y - sy);
+            const h = ball ? (b.t === 'castle' ? 1.75 : 2.85) : b.t === 'watch_tower' ? 2.4 : b.t === 'castle' ? 2.2 : 1.6;
             this.projectiles.push({
-              kind: ball ? 'cannon' : 'arrow', o: b.o, src: b.id, tgt: tu.id, sx, sy, sz: this.grid.h(cx, cy) + (b.t === 'watch_tower' ? 2.4 : b.t === 'castle' ? 2.2 : 1.6),
-              tx: tu.x, ty: tu.y, tz: this.grid.h(tu.x, tu.y) + 0.35, t: -k * 0.12, dur: dist / (ball ? 18 : 11), atk: ball ? bs.atk * 2 : bs.atk, pierce: true, bonus: {}, splash: ball ? 0.8 : 0, friendly: false, arc: ball ? 0.03 : 0.1,
+              kind: ball ? 'cannon' : guns ? 'bullet' : 'arrow', o: b.o, src: b.id, tgt: tu.id, sx, sy, sz: this.grid.h(cx, cy) + h,
+              tx: tu.x, ty: tu.y, tz: this.grid.h(tu.x, tu.y) + 0.35, t: -k * 0.12, dur: dist / (guns ? 18 : 11), atk: guns && !ball ? bs.atk / CANNON_MUL : bs.atk, pierce: !ball, bonus: {}, splash: ball ? 0.8 : 0, friendly: false, arc: guns ? 0.03 : 0.1,
             });
+            if (ball) this.events.push({ k: 'fire', t: 'cannon', x: sx, y: sy, h, o: b.o });
           }
-          this.events.push({ k: 'fire', t: battery ? 'cannon' : 'arrow', x: cx, y: cy, o: b.o });
+          if (!guns) this.events.push({ k: 'fire', t: 'arrow', x: cx, y: cy, o: b.o });
         }
       }
     }
