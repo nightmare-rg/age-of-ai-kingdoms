@@ -28,6 +28,17 @@ const show = (g: Game, o: number, [x, y]: [number, number], r = 12) => {
   for (const b of g.buildings.values()) if (Math.hypot(b.x - x, b.y - y) < r) b.seen |= 1 << o;
 };
 
+/** Free ground for a Wonder near a person's town. */
+const spotNear = (g: Game, [x, y]: [number, number]): [number, number] => {
+  for (let r = 7; r < 24; r++) for (let k = 0; k < 32; k++) {
+    const sx = Math.floor(x + Math.cos(k * Math.PI / 16) * r), sy = Math.floor(y + Math.sin(k * Math.PI / 16) * r);
+    let free = true;
+    for (let j = -1; j < 6; j++) for (let i = -1; i < 6; i++) free &&= g.grid.inb(sx + i, sy + j) && !g.grid.occ[(sy + j) * g.grid.size + sx + i] && g.grid.passable(sx + i, sy + j, false);
+    if (free) return [sx, sy];
+  }
+  throw new Error('no room for a Wonder');
+};
+
 // 1. Same fog as for people: nothing known about the enemy at the start, he has to be found by a scout
 {
   const g = make([P('Ann', true), P('Bot', false)]);
@@ -190,5 +201,52 @@ const show = (g: Game, o: number, [x, y]: [number, number], r = 12) => {
   const rich = () => { g.players[2].res = { food: 12000, wood: 12000, gold: 12000, stone: 12000 }; };
   ok(until(g, () => { if (g.tickCount % 50 === 0) rich(); return g.players[2].age === 6; }, 900), 'it builds the bank and advances');
   ok(until(g, () => { if (g.tickCount % 50 === 0) rich(); return [...g.buildings.values()].some((b) => b.o === 2 && b.t === 'factory' && b.done); }, 600), 'and builds a factory');
+}
+
+// 9. A person finishes a Wonder: every enemy AI gathers its army and marches on it, an allied AI guards it
+{
+  const g = make([P('Ann', true, 1), P('Pal', false, 1), P('Foe', false, 2), P('Rex', false, 3)], { startAge: 4, startRes: 'high', seed: 11 });
+  const pal = ai(g, 2), foes = [ai(g, 3), ai(g, 4)], at = tcOf(g, 1);
+  run(g, 5);
+  for (const a of [pal, ...foes]) army(g, a.id, 'champion', 20, tcOf(g, a.id));
+  for (const a of foes) show(g, a.id, at, 30);
+  g.time = 1500;
+  // Foe is busy with somebody else
+  Object.assign(foes[0].s, { enemy: 4, attacking: true, wave: 1, launchSize: 3, force: [] });
+  show(g, 1, at, 30);
+  const w = g.addBuilding('wonder', 1, ...spotNear(g, at), false);
+  run(g, 5);
+  ok(foes.every((a) => !a.s.musterT), 'nothing happens while it is being built');
+  w.done = true; w.hp = 4800;
+  g.events = [];
+  run(g, 5);
+  ok(foes.every((a) => a.s.enemy === 1 && (a.s.musterT > 0 || a.s.attacking)), 'every enemy turns on its owner');
+  ok(foes.every((a) => a.s.lastAttackT > 0 || a.s.wave === 0 || a.s.attacking), 'and drops other plans');
+  ok(msgs(g, 1).some((t) => t.includes('guard your Wonder')), 'the ally says that it comes');
+  const [x, y] = g.bcenter(w);
+  const near = (o: number, r: number) => [...g.units.values()].filter((u) => u.o === o && u.t === 'champion' && Math.hypot(u.x - x, u.y - y) < r).length;
+  let guards = 0, hurt = false; const sizes: Record<number, number> = {};
+  until(g, () => { guards = Math.max(guards, near(2, 16)); for (const a of foes) { if (a.s.attacking) sizes[a.id] ??= a.s.launchSize; } hurt ||= w.hp < 4800; return guards >= 12 && hurt && Object.keys(sizes).length === 2; }, 700);
+  ok(guards >= 12, `the ally's army stands at the Wonder (${guards})`);
+  ok(foes.every((a) => sizes[a.id] >= 15), `the enemies march with everybody they have (${JSON.stringify(sizes)})`);
+  ok(hurt, 'and attack the Wonder');
+  if (g.buildings.has(w.id)) g.destroyBuilding(w, 0);
+  run(g, 5);
+  ok(!pal.s.force.length || pal.s.attacking || pal.s.help, 'without the Wonder the guards are free again');
+}
+
+// 10. Nobody defends it: the Wonder falls. A Wonder never seen has to be found first
+{
+  const g = make([P('Ann', true), P('Bot', false)], { startAge: 4, startRes: 'high' });
+  const a = ai(g, 2), at = tcOf(g, 1);
+  run(g, 5);
+  army(g, 2, 'champion', 30, tcOf(g, 2));
+  const w = g.addBuilding('wonder', 1, ...spotNear(g, at), true);
+  run(g, 5);
+  ok(!g.aiKnows(2, w) && a.s.enemy === 1 && !a.s.attacking, 'an unseen Wonder: it knows whose, not where, and looks for it');
+  ok(until(g, () => g.aiKnows(2, w), 900), 'finds it');
+  ok(until(g, () => !g.buildings.has(w.id), 900), 'and tears it down');
+  run(g, 5);
+  eq(a.s.musterT, 0, 'then it goes back to normal');
 }
 console.log(`aicheck: ${checks} checks passed`);

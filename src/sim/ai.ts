@@ -6,7 +6,7 @@ import {
   type BuildingKey, type Cost, type GatherKind, type Res, type UnitKey,
 } from '../data/defs';
 import { T_WATER, nearestFree } from './grid';
-import { wallShooter, type Game } from './game';
+import { WONDER_TIME, wallShooter, type Game } from './game';
 import { buildingStats, canAfford, techCost, unitStats } from './stats';
 import type { Building, Player, Unit } from './types';
 
@@ -37,6 +37,8 @@ interface AIState {
   waitT: number;
   /** Put aside for the Industrial Age: even in trouble only half of it is spent. */
   chest: Cost;
+  /** Since when we muster everybody against an enemy's finished Wonder (0 = not mustering). */
+  musterT: number;
   /** When a spy was sent to look at the next target (0 = none). */
   spyT: number;
   /** When we last saw each enemy's town. */
@@ -56,6 +58,7 @@ interface Sighting { o: number; p: number; t: UnitKey; at: number }
 const MEMORY = 600; // seconds a sighting counts
 const LESSON = 900; // seconds until a lesson has worn off
 const WALL_R = 15;
+const MUSTER = 240; // seconds until the army marches on a Wonder, strong enough or not
 /** Earliest game time at which the AI starts a Wonder. */
 export const WONDER_FROM = 90 * 60;
 const AGES = ['', 'feudal_age', 'castle_age', 'imperial_age', 'renaissance_age', 'industrial_age'];
@@ -103,7 +106,7 @@ export class AIController {
     this.id = id;
     this.timer = 1 + id * 0.37;
     this.s = { wave: 0, attacking: false, launchSize: 0, launchPower: 0, targetX: 0, targetY: 0, lastAttackT: 0, belled: false, defendT: 0, rebalanceT: 0, scoutT: 0, enemy: 0, landX: -1, landY: -1, loadT: 0,
-      force: [], help: 0, helpT: 0, bellT: 0, waitT: 0, chest: {}, spyT: 0, seenT: {}, learned: {}, raid: null, wall: null, said: {} };
+      force: [], help: 0, helpT: 0, bellT: 0, waitT: 0, musterT: 0, chest: {}, spyT: 0, seenT: {}, learned: {}, raid: null, wall: null, said: {} };
   }
 
   save() { return this.s; }
@@ -267,6 +270,13 @@ export class AIController {
   /** The nearest enemy whose town we have found; attack() may pick a weaker one. */
   private pickEnemy() {
     const g = this.game;
+    this.wonders();
+    const foe = this.foeWonder?.o ?? 0;
+    if (foe && this.s.enemy !== foe) { // whoever is about to win comes first
+      if (this.s.attacking) this.endMarch();
+      this.s.enemy = foe;
+    }
+    if (foe) return;
     const cur = g.players[this.s.enemy];
     if (cur && !cur.defeated && g.enemy(this.id, cur.id) && this.enemyBase()) return;
     const [cx, cy] = this.tc ? g.bcenter(this.tc) : [g.grid.size / 2, g.grid.size / 2];
@@ -285,6 +295,7 @@ export class AIController {
 
   private computeReserve() {
     this.reserve = {};
+    if (this.foeWonder) return; // everything goes into the army now
     const p = this.p, t = this.game.time;
     // no enemy looks beatable, or nobody has won in two hours: save for a Wonder
     if (this.wantWonder() && ((this.s.waitT && t - this.s.waitT > 240) || t > WONDER_FROM + 1800)) { this.reserve = { ...buildingStats(p, 'wonder').cost }; return; }
@@ -388,7 +399,8 @@ export class AIController {
   private scout() {
     const g = this.game;
     if (g.time < this.scoutPause) return;
-    const missing = g.players.filter((p) => p.id && !p.defeated && g.enemy(this.id, p.id) && !this.foeBlds.some((b) => b.o === p.id)).length;
+    const missing = g.players.filter((p) => p.id && !p.defeated && g.enemy(this.id, p.id) && !this.foeBlds.some((b) => b.o === p.id)).length
+      + (this.foeWonder && !this.foeBlds.includes(this.foeWonder) ? 1 : 0); // everybody heard of the Wonder, but where is it?
     const free = (u: Unit) => !u.task && !u.inside && !this.s.force.includes(u.id) && !unitDef(u.t).cls.includes('siege');
     const go = (u: Unit) => {
       if (missing && this.ride(u)) return;
@@ -1316,7 +1328,7 @@ export class AIController {
       const away = (u: Unit) => (force.has(u.id) || (this.isle && this.s.attacking)) && Math.hypot(u.x - bx, u.y - by) > 30;
       let home = this.soldiers().filter((u) => !away(u));
       // more than the home guard can handle: call the army back
-      if (th.n >= 4 && !this.isle && this.s.force.length && this.unitsPower(home) < th.power * 0.9) {
+      if (th.n >= 4 && !this.isle && !this.foeWonder && this.s.force.length && this.unitsPower(home) < th.power * 0.9) {
         this.endMarch();
         home = this.soldiers();
         g.cmdMove(this.id, home.filter((u) => !u.inside).map((u) => u.id), bx, by, { am: true });
@@ -1437,6 +1449,77 @@ export class AIController {
     return true;
   }
 
+  /** A finished Wonder that decides the game (everybody is told who has one and sees the clock): an enemy's, or ours or an ally's. */
+  private foeWonder: Building | null = null;
+  private ourWonder: Building | null = null;
+  private wonderLeft = 0;
+
+  private wonders() {
+    const g = this.game;
+    this.foeWonder = this.ourWonder = null;
+    let left = Infinity;
+    for (const [id, t] of g.wonderT) {
+      const b = g.buildings.get(id);
+      if (!b || WONDER_TIME - t >= left) continue;
+      left = WONDER_TIME - t; // the one that wins first counts
+      this.foeWonder = g.enemy(this.id, b.o) ? b : null;
+      this.ourWonder = this.foeWonder ? null : b;
+    }
+    this.wonderLeft = left;
+    if (!this.foeWonder) this.s.musterT = 0;
+  }
+
+  /** An enemy's Wonder stands: call everybody together. True once the army should march, strong enough or out of patience. */
+  private muster(us: Unit[]): boolean {
+    const g = this.game, s = this.s, o = s.enemy;
+    if (!s.musterT) {
+      s.musterT = g.time;
+      this.tellAllies('muster', `${g.players[o].name} has a Wonder! I am gathering my whole army, attack with me!`);
+    }
+    const [x, y] = this.gatherPoint();
+    const late = us.filter((u) => Math.hypot(u.x - x, u.y - y) > 14);
+    const call = late.filter((u) => !u.task || u.task.k === 'patrol');
+    if (call.length) g.cmdMove(this.id, call.map((u) => u.id), x, y, { am: true });
+    if (us.length < 3 || g.time - s.musterT < 60) return false; // time for stragglers and fresh troops
+    if (this.wonderLeft < 420 || g.time - s.musterT > MUSTER && us.length >= this.armyNeed() * 0.5) return true;
+    return late.length <= us.length * 0.2 && us.length >= this.armyNeed() && this.unitsPower(us) > this.strengthOf(o) * 1.2;
+  }
+
+  /** Our own or an ally's Wonder stands: the army stays around it. False if we can't get there on foot. */
+  private guardWonder(us: Unit[]): boolean {
+    const g = this.game, s = this.s, w = this.ourWonder!;
+    const [x, y] = g.bcenter(w);
+    if (this.region(x, y) !== this.region(...this.base())) return false;
+    if (s.attacking || s.help) this.endMarch();
+    if (g.time - s.defendT < 15 && w.o !== this.id) return true; // our own town first
+    s.force = us.map((u) => u.id);
+    if (w.o !== this.id) this.tell(w.o, 'wonder', 'My army is coming to guard your Wonder!');
+    let foe: Unit | null = null, fd = 22;
+    for (const u of this.foes) {
+      const d = Math.hypot(u.x - x, u.y - y);
+      if (d < fd && !unitDef(u.t).naval) { fd = d; foe = u; }
+    }
+    const go = us.filter((u) => (!u.task || u.task.k === 'move') && (foe || !u.task && Math.hypot(u.x - x, u.y - y) > 14));
+    if (go.length) g.cmdMove(this.id, go.map((u) => u.id), foe?.x ?? x, foe?.y ?? y, { am: true });
+    return true;
+  }
+
+  /** No turning back: the clock runs out, or the Wonder is about to fall. */
+  private allIn(): boolean {
+    const w = this.foeWonder;
+    return !!w && (this.wonderLeft < 600 || this.foeBlds.includes(w) && w.hp < buildingStats(this.game.players[w.o], 'wonder').hp * 0.4);
+  }
+
+  /** Troops that have reached the enemy's Wonder tear it down; returns the others. */
+  private storm(us: Unit[]): Unit[] {
+    const g = this.game, w = this.foeWonder;
+    if (!w || !this.foeBlds.includes(w)) return us;
+    const [x, y] = g.bcenter(w);
+    const there = us.filter((u) => Math.hypot(u.x - x, u.y - y) < 12);
+    if (there.length) g.cmdTarget(this.id, there.map((u) => u.id), w.id);
+    return us.filter((u) => !there.includes(u));
+  }
+
   /** March to an ally under attack if together we stand a chance. True while helping. */
   private helpAlly(home: Unit[]): boolean {
     const g = this.game, s = this.s;
@@ -1478,8 +1561,10 @@ export class AIController {
   private attack() {
     const g = this.game, s = this.s, d = this.diff;
     const military = this.soldiers();
+    if (this.ourWonder && this.guardWonder(military.filter((u) => !u.inside))) return;
+    if (!s.attacking && !s.help) s.force = []; // no Wonder left to guard
     if (this.isle) {
-      if (!this.helpAlly(military.filter((u) => !u.inside && this.region(u.x, u.y) === this.region(...this.base())))) this.seaAttack(military);
+      if (this.foeWonder || !this.helpAlly(military.filter((u) => !u.inside && this.region(u.x, u.y) === this.region(...this.base())))) this.seaAttack(military);
       return;
     }
     const alive = new Set(military.map((u) => u.id));
@@ -1487,7 +1572,8 @@ export class AIController {
     const inForce = new Set(s.force);
     const force = military.filter((u) => inForce.has(u.id));
     const home = military.filter((u) => !inForce.has(u.id) && !u.inside);
-    if (this.helpAlly(home)) return;
+    if (this.foeWonder && s.help) this.endMarch();
+    if (!this.foeWonder && this.helpAlly(home)) return;
     if (s.attacking) {
       // how does the battle go? Everybody around the fighting counts, on both sides
       const fighting = force.filter((u) => u.task?.k === 'attack' && g.get(u.task.id)?.k === 'u');
@@ -1498,7 +1584,7 @@ export class AIController {
         for (const b of this.foeBlds) if (Math.hypot(b.x - fx, b.y - fy) < 9) foes += buildingPower(g.players[b.o], b) * 0.5;
         g.unitsNear(fx, fy, 16, (u) => { if (g.allied(u.o, this.id)) ours += unitPower(g.players[u.o], u); });
       }
-      if (force.length < Math.max(3, s.launchSize * 0.3) || foes > 60 && ours < foes * 0.7) {
+      if (force.length < Math.max(3, s.launchSize * 0.3) || foes > 60 && ours < foes * 0.7 && !this.allIn()) {
         this.learn(foes);
         const gp = this.gatherPoint();
         if (force.length) g.cmdMove(this.id, force.map((u) => u.id), gp[0], gp[1]);
@@ -1514,7 +1600,8 @@ export class AIController {
         s.force.push(...fresh.map((u) => u.id));
         this.march(fresh, tgt);
       }
-      const idle = force.filter((u) => !u.task);
+      if (this.foeWonder && this.foeBlds.includes(this.foeWonder) && (s.targetX !== tgt[0] || s.targetY !== tgt[1])) this.march(force, tgt); // found it on the way
+      const idle = this.storm(force.filter((u) => !u.task));
       const stopped = idle.filter((u) => Math.hypot(u.x - tgt[0], u.y - tgt[1]) > 6 && this.foeBlds.some((b) => (buildingDef(b.t).wall || buildingDef(b.t).gate) && Math.hypot(b.x - u.x, b.y - u.y) < 7));
       // held up by a wall: break through where we stand
       for (const u of stopped) { const b = this.nearestEnemyBuilding(u.x, u.y, 0, true); if (b) g.cmdTarget(this.id, [u.id], b.id); }
@@ -1522,14 +1609,19 @@ export class AIController {
       if (go.length) this.march(go, tgt);
       return;
     }
-    if (this.raid(home)) return;
-    if (g.time < d.firstAttack || g.time - s.lastAttackT < 60 || g.time - s.defendT < 15) return;
-    const joint = this.foeBlds.some((b) => b.t === 'town_center') && g.players.some((p) => p.id && g.enemy(this.id, p.id) && this.allyAttacks(p.id));
-    if (home.length < this.armyNeed() * (joint ? 0.6 : 1)) { s.waitT = 0; return; }
-    if (!this.chooseTarget(home)) return;
+    if (this.foeWonder) {
+      if (!this.muster(home)) return;
+    } else {
+      if (this.raid(home)) return;
+      if (g.time < d.firstAttack || g.time - s.lastAttackT < 60 || g.time - s.defendT < 15) return;
+      const joint = this.foeBlds.some((b) => b.t === 'town_center') && g.players.some((p) => p.id && g.enemy(this.id, p.id) && this.allyAttacks(p.id));
+      if (home.length < this.armyNeed() * (joint ? 0.6 : 1)) { s.waitT = 0; return; }
+      if (!this.chooseTarget(home)) return;
+    }
     const tgt = this.enemyBase();
     if (!tgt) return;
     s.attacking = true;
+    s.musterT = 0;
     s.wave++;
     s.launchSize = home.length;
     s.launchPower = this.unitsPower(home);
@@ -1701,14 +1793,20 @@ export class AIController {
     const aboard = military.filter((u) => u.inside && g.units.has(u.inside));
     if (!this.s.attacking) {
       // send transports home and wait for the next wave
-      if (g.time < this.diff.firstAttack || g.time - this.s.lastAttackT < 60) return;
-      if (military.length < this.armyNeed() || !ships.length) return;
-      if (!this.chooseTarget(military)) return;
+      if (!ships.length) return;
+      if (this.foeWonder) {
+        if (!this.muster(atHome)) return;
+      } else {
+        if (g.time < this.diff.firstAttack || g.time - this.s.lastAttackT < 60) return;
+        if (military.length < this.armyNeed()) return;
+        if (!this.chooseTarget(military)) return;
+      }
       const tgt = this.enemyBase();
       if (!tgt) return;
       const land = this.landingSpot(tgt[0], tgt[1]);
       if (!land) return;
       this.s.attacking = true;
+      this.s.musterT = 0;
       this.s.wave++;
       this.s.launchSize = military.length;
       this.s.launchPower = this.unitsPower(military);
@@ -1763,7 +1861,7 @@ export class AIController {
     }
     if (!waiting && !aboard.length) this.s.loadT = g.time;
     // landed troops march on the enemy
-    const idle = ashore.filter((u) => !u.task);
+    const idle = this.storm(ashore.filter((u) => !u.task));
     if (idle.length) {
       const tgt = this.enemyBase();
       if (!tgt) { this.s.attacking = false; return; }
