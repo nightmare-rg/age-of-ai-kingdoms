@@ -2,7 +2,7 @@
 // what its team sees right now, what it has explored, and enemy buildings and troops it has met.
 
 import {
-  CIVS, TECH_BY_ID, buildingDef, unitDef,
+  CIVS, MINE, TECH_BY_ID, buildingDef, unitDef,
   type BuildingKey, type Cost, type GatherKind, type Res, type UnitKey,
 } from '../data/defs';
 import { T_WATER, nearestFree } from './grid';
@@ -39,6 +39,8 @@ interface AIState {
   chest: Cost;
   /** Since when we muster everybody against an enemy's finished Wonder (0 = not mustering). */
   musterT: number;
+  /** Troops going by train: from our station to the one near their goal, and since when (null = nobody). */
+  rail: { a: number; z: number; t: number } | null;
   /** When a spy was sent to look at the next target (0 = none). */
   spyT: number;
   /** When we last saw each enemy's town. */
@@ -62,6 +64,9 @@ const MUSTER = 240; // seconds until the army marches on a Wonder, strong enough
 /** Earliest game time at which the AI starts a Wonder. */
 export const WONDER_FROM = 90 * 60;
 const AGES = ['', 'feudal_age', 'castle_age', 'imperial_age', 'renaissance_age', 'industrial_age'];
+
+const REFUGE: BuildingKey[] = ['castle', 'watch_tower', 'town_center'];
+const carrier = (t: UnitKey) => t === 'transport_ship' || t === 'steam_ferry';
 
 /** Fighting strength: grows with toughness and damage, adds up over a group. */
 export function unitPower(p: Player, u: Unit): number {
@@ -106,7 +111,7 @@ export class AIController {
     this.id = id;
     this.timer = 1 + id * 0.37;
     this.s = { wave: 0, attacking: false, launchSize: 0, launchPower: 0, targetX: 0, targetY: 0, lastAttackT: 0, belled: false, defendT: 0, rebalanceT: 0, scoutT: 0, enemy: 0, landX: -1, landY: -1, loadT: 0,
-      force: [], help: 0, helpT: 0, bellT: 0, waitT: 0, musterT: 0, chest: {}, spyT: 0, seenT: {}, learned: {}, raid: null, wall: null, said: {} };
+      force: [], help: 0, helpT: 0, bellT: 0, waitT: 0, musterT: 0, rail: null, chest: {}, spyT: 0, seenT: {}, learned: {}, raid: null, wall: null, said: {} };
   }
 
   save() { return this.s; }
@@ -152,7 +157,7 @@ export class AIController {
       this.units.push(u);
       const d = unitDef(u.t);
       if (d.cls.includes('villager')) this.vils.push(u);
-      else if (u.t !== 'fishing_ship' && u.t !== 'transport_ship' && u.t !== 'monk' && !d.cls.includes('trade')) this.army.push(u);
+      else if (u.t !== 'fishing_ship' && !carrier(u.t) && u.t !== 'monk' && u.t !== 'train' && !d.cls.includes('trade')) this.army.push(u);
     }
     for (const b of g.buildings.values()) if (b.o === this.id) this.blds.push(b);
     this.tc = this.blds.find((b) => b.t === 'town_center' && b.done) ?? null;
@@ -244,7 +249,7 @@ export class AIController {
       }
     }
     this.pickEnemy();
-    this.isle = this.overseas();
+    this.isle = this.overseas() || this.wonderOverseas();
     this.computeReserve();
     this.staffFoundations();
     this.defend();
@@ -260,6 +265,7 @@ export class AIController {
     this.research();
     this.market();
     this.trade();
+    this.railway();
     this.trainMilitary();
     this.navy();
     this.monks();
@@ -293,13 +299,25 @@ export class AIController {
     return this.p.age === 5 && this.army.length >= Math.min(this.armyNeed(), this.game.settings.popCap * 0.3) && this.game.time - this.s.defendT > 20 && !this.game.researchedOrQueued(this.p, 'industrial_age');
   }
 
+  /** Industrial Age savings: the next station or track, the next technology for the fleet. */
+  private railWish: Cost | null = null;
+  private wishTech = '';
+
   private computeReserve() {
     this.reserve = {};
     if (this.foeWonder) return; // everything goes into the army now
     const p = this.p, t = this.game.time;
     // no enemy looks beatable, or nobody has won in two hours: save for a Wonder
     if (this.wantWonder() && ((this.s.waitT && t - this.s.waitT > 240) || t > WONDER_FROM + 1800)) { this.reserve = { ...buildingStats(p, 'wonder').cost }; return; }
-    if (p.age >= 6) return;
+    if (p.age >= 6) {
+      // the railway first, then mines and Steam Ferries: without savings they would never get their turn
+      if (t - this.s.defendT < 20 || this.army.length < 6) return;
+      const strong = this.army.length >= Math.min(this.armyNeed(), this.game.settings.popCap * 0.2);
+      const ships = this.isle && this.units.some((u) => unitDef(u.t).naval && unitDef(u.t).atk > 0);
+      this.wishTech = !this.railWish && ships && strong ? ['naval_mines', 'steam_ferry_up'].find((k) => !this.game.researchedOrQueued(p, k)) ?? '' : '';
+      this.reserve = { ...this.railWish ?? (this.wishTech ? techCost(p, this.wishTech) : {}) };
+      return;
+    }
     if (p.age === 5) {
       const cost = techCost(p, 'industrial_age'), saving = this.saveUp();
       if (this.game.researchedOrQueued(p, 'industrial_age')) return;
@@ -427,7 +445,7 @@ export class AIController {
     // enemies may live overseas: a ship has a look
     if (missing && !this.units.some((u) => unitDef(u.t).naval && this.scouts.has(u.id))) {
       const ships = this.units.filter((u) => unitDef(u.t).naval && !u.cargo?.length && !unitDef(u.t).cls.includes('trade') && (free(u) || u.t === 'fishing_ship'));
-      const ship = ships.find((u) => unitDef(u.t).atk > 0) ?? ships.find((u) => u.t === 'transport_ship') ?? (this.isle ? ships[0] : undefined);
+      const ship = ships.find((u) => unitDef(u.t).atk > 0) ?? ships.find((u) => carrier(u.t)) ?? (this.isle ? ships[0] : undefined);
       if (ship) go(ship);
     }
   }
@@ -855,7 +873,14 @@ export class AIController {
   private repair() {
     const g = this.game;
     if (g.time - this.s.defendT < 8 || this.vils.some((v) => v.task?.k === 'repair')) return;
-    const b = this.blds.find((o) => o.done && o.t !== 'farm' && o.hp < buildingStats(this.p, o.t).hp * 0.75);
+    const hurt = this.blds.filter((o) => o.done && o.t !== 'farm' && o.hp < buildingStats(this.p, o.t).hp * 0.75), b = hurt[0];
+    if (hurt.length >= 3 && this.vils.length >= 20) {
+      // a lot to do: a crew goes from one damaged building to the next until all is well
+      const crew: number[] = [], ex = new Set<number>();
+      for (let k = 0; k < 3; k++) { const v = this.closestVil(b.x, b.y, ex); if (v) { ex.add(v.id); crew.push(v.id); } }
+      g.cmdRepairCrew(this.id, crew);
+      return;
+    }
     const v = b && this.closestVil(b.x, b.y);
     if (b && v) g.cmdTarget(this.id, [v.id], b.id);
   }
@@ -1066,7 +1091,9 @@ export class AIController {
         list.push('interchangeable_parts', 'smokeless_powder', 'bessemer_steel', 'gun_batteries', 'reinforced_concrete', 'guard_regiments', 'telegraph');
         if (has('cavalry')) list.push('veterinary_corps');
         if (has('siege')) list.push('breech_loading');
-        if (this.isle) list.push('steam_engines');
+        if (this.isle) list.push('steam_engines', 'steam_ferry_up');
+        if (this.units.some((u) => unitDef(u.t).naval && unitDef(u.t).atk > 0)) list.push('naval_mines');
+        if (this.count('train_station')) list.push('steel_rails');
         if (this.units.some((u) => u.t === 'monk')) list.push('field_hospital');
       }
       if (p.age >= 3 && this.count('castle')) {
@@ -1083,7 +1110,7 @@ export class AIController {
       if (!t || g.researchedOrQueued(p, id) || g.techBlock(this.id, id)) continue;
       if (t.civ && t.civ !== p.civ) continue;
       const cost = techCost(p, id);
-      if (!this.afford(cost)) continue;
+      if (!(id === this.wishTech ? canAfford(p, cost) : this.afford(cost))) continue;
       const b = this.blds.find((bb) => bb.t === t.at && bb.done && bb.q.length === 0);
       if (!b) continue;
       if (id === 'loom' && this.vils.length < 18 && g.time < 600) continue;
@@ -1113,7 +1140,7 @@ export class AIController {
     const p = this.p;
     if (p.age === 1 && this.vils.length < 14) return;
     // island maps: keep a little room under the population cap for transports and warships
-    if (this.isle && p.pop + this.queuedPop() >= g.settings.popCap - 8) return;
+    if (this.isle && p.pop + this.queuedPop() >= g.settings.popCap - 8 - this.shipRoom()) return;
     const comp = this.enemyComp();
     const fav = new Set(CIVS[p.civ].favour);
     const unique = CIVS[p.civ].unique;
@@ -1205,6 +1232,11 @@ export class AIController {
     return best ? g.bcenter(best) : null;
   }
 
+  /** Population kept free for the first six warships. */
+  private shipRoom() {
+    return Math.max(0, 6 - this.units.filter((u) => unitDef(u.t).naval && unitDef(u.t).atk > 0).length);
+  }
+
   private navy() {
     const g = this.game;
     const docks = this.blds.filter((b) => b.t === 'dock' && b.done);
@@ -1213,16 +1245,17 @@ export class AIController {
     const target = this.p.diff >= 2 ? 8 : 5;
     for (const d of docks) {
       if (d.q.length >= 1) continue;
-      if (fishers.length + this.queued('fishing_ship') < target && this.afford({ wood: 75 }) && !(this.isle && this.p.pop + this.queuedPop() >= g.settings.popCap - 4)) g.cmdTrain(this.id, d.id, 'fishing_ship', 1);
+      if (fishers.length + this.queued('fishing_ship') < target && this.afford({ wood: 75 }) && !(this.isle && this.p.pop + this.queuedPop() >= g.settings.popCap - 4 - this.shipRoom())) g.cmdTrain(this.id, d.id, 'fishing_ship', 1);
       else {
         const comp = this.enemyComp();
         const war = this.units.filter((u) => unitDef(u.t).naval && unitDef(u.t).atk > 0).length;
-        const ferries = this.units.filter((u) => u.t === 'transport_ship').length + this.queued('transport_ship');
+        const kind: UnitKey = this.p.techs.includes('steam_ferry_up') ? 'steam_ferry' : 'transport_ship';
+        const ferries = this.units.filter((u) => carrier(u.t)).length + this.queued(kind);
         let foeWar = 0; // enemy warships only (fishing and transport ships don't fight)
         for (const e of this.intel.values()) if (unitDef(e.t).naval) foeWar++;
         const military = this.army.filter((u) => !unitDef(u.t).naval).length;
-        if (this.isle && (foeWar <= war || ferries === 0) && this.p.age >= 2 && military >= 4 && ferries < Math.min(5, Math.ceil(this.armyNeed() / unitStats(this.p, 'transport_ship').cargo))) {
-          if (this.afford(unitStats(this.p, 'transport_ship').cost)) g.cmdTrain(this.id, d.id, 'transport_ship', 1);
+        if (this.isle && (foeWar <= war || ferries === 0) && this.p.age >= 2 && military >= 4 && ferries < Math.max(kind === 'steam_ferry' ? 2 : 1, Math.min(5, Math.ceil(this.armyNeed() / unitStats(this.p, kind).cargo)))) {
+          if (this.afford(unitStats(this.p, kind).cost)) g.cmdTrain(this.id, d.id, kind, 1);
         } else if (((this.isle ? foeWar : comp.ship) > war || (this.isle && war < Math.min(10, 3 + this.s.wave * 2))) && this.p.age >= 2) {
           // ironclads and frigates first; otherwise mostly galleys, with fire ships and a few cannon galleons among them
           const guns = this.units.filter((u) => u.t === 'cannon_galleon').length;
@@ -1237,10 +1270,11 @@ export class AIController {
       const n = g.findResource(this.id, 'fish', f.x, f.y, 30);
       if (n) g.cmdTarget(this.id, [f.id], n.id);
     }
+    this.layMines(docks);
     // warships hunt enemy ships
     for (const u of this.units) {
       const d = unitDef(u.t);
-      if (!d.naval || d.atk <= 0 || u.task) continue;
+      if (!d.naval || d.atk <= 0 || u.task && u.task.k !== 'patrol') continue;
       let best: Unit | null = null, bd = 60;
       for (const e of this.foes) {
         if (!unitDef(e.t).naval) continue;
@@ -1256,7 +1290,39 @@ export class AIController {
           const dist = Math.hypot(b.x - u.x, b.y - u.y);
           if (dist < dd) { dd = dist; dock = b; }
         }
-        if (dock) g.cmdTarget(this.id, [u.id], dock.id);
+        if (dock) { g.cmdTarget(this.id, [u.id], dock.id); continue; }
+      }
+      if (!best && !u.task) this.patrol(u, docks);
+    }
+  }
+
+  /** Nothing to sink and nothing to shell: patrol the waters off a Dock. */
+  private patrol(u: Unit, docks: Building[]) {
+    const g = this.game, gr = g.grid, [x, y] = g.bcenter(docks[u.id % docks.length]);
+    for (let k = 0; k < 12; k++) {
+      const a = g.rnd() * Math.PI * 2, px = x + Math.cos(a) * 12, py = y + Math.sin(a) * 12;
+      if (!gr.passable(px, py, true) || gr.waterRegionAt(px, py) !== gr.waterRegionAt(u.x, u.y) || Math.hypot(px - u.x, py - u.y) < 6) continue;
+      g.cmdMove(this.id, [u.id], px, py, { patrol: true });
+      return;
+    }
+  }
+
+  /** A warship that is not in a fight guards the waters off our Docks with mines. */
+  private layMines(docks: Building[]) {
+    const g = this.game, gr = g.grid;
+    const own = [...g.mines.values()].filter((m) => m.o === this.id);
+    if (own.length >= Math.min(12, docks.length * 6) || !canAfford(this.p, MINE.cost) || this.units.some((u) => u.task?.k === 'mine')) return;
+    for (const d of docks) {
+      const [x, y] = g.bcenter(d);
+      if (own.filter((m) => Math.hypot(m.x - x, m.y - y) < 12).length >= 6) continue;
+      const ship = this.units.filter((u) => g.canMine(u) && u.task?.k !== 'guard' && Math.hypot(u.x - x, u.y - y) < 60 && !this.foes.some((f) => unitDef(f.t).naval && Math.hypot(f.x - u.x, f.y - u.y) < 14)).sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))[0];
+      if (!ship) continue;
+      const wr = gr.waterRegionAt(ship.x, ship.y);
+      for (let k = 0; k < 24; k++) {
+        const a = g.rnd() * Math.PI * 2, r = 7 + g.rnd() * 3, mx = Math.floor(x + Math.cos(a) * r) + 0.5, my = Math.floor(y + Math.sin(a) * r) + 0.5;
+        if (!g.mineSpot(mx, my) || gr.waterRegionAt(mx, my) !== wr || own.some((m) => Math.hypot(m.x - mx, m.y - my) < MINE.range * 1.5)) continue;
+        g.cmdMine(this.id, [ship.id], mx, my);
+        return;
       }
     }
   }
@@ -1315,6 +1381,12 @@ export class AIController {
     return near && { u: near, n, power };
   }
 
+  /** Soldiers who took refuge come out again (villagers wait for the bell). */
+  private sally() {
+    if (this.s.belled) return;
+    for (const b of this.blds) if (REFUGE.includes(b.t) && b.gar.length) this.game.cmdUngarrison(this.id, b.id);
+  }
+
   private defend() {
     const g = this.game;
     if (!this.blds.length) return;
@@ -1334,12 +1406,21 @@ export class AIController {
         g.cmdMove(this.id, home.filter((u) => !u.inside).map((u) => u.id), bx, by, { am: true });
       }
       const defenders = home.filter((u) => !u.inside && (!u.task || u.task.k === 'move' || u.task.k === 'patrol'));
-      const guns = this.tc ? buildingPower(this.p, this.tc) : 0;
+      const guns = this.tc ? buildingPower(this.p, this.tc) : 0, sent = new Map<number, number>();
       if (this.unitsPower(home) + guns * 0.5 < th.power * 0.6 && this.tc) {
         // hopeless in the open: gather under the arrows of the Town Center
-        const late = defenders.filter((u) => Math.hypot(u.x - bx, u.y - by) > 6);
+        // archers and foot soldiers shoot from inside, as long as there is room
+        const forts = this.blds.filter((b) => b.done && REFUGE.includes(b.t));
+        const out: Unit[] = [];
+        for (const u of defenders) {
+          const fort = forts.filter((b) => g.canGarrison(u, b) && Math.hypot(b.x - u.x, b.y - u.y) < 15 && b.gar.length + (sent.get(b.id) ?? 0) < (buildingStats(this.p, b.t).garrison ?? 0) / 2)
+            .sort((a, b) => Math.hypot(a.x - u.x, a.y - u.y) - Math.hypot(b.x - u.x, b.y - u.y))[0];
+          if (fort) { sent.set(fort.id, (sent.get(fort.id) ?? 0) + 1); g.cmdGarrison(this.id, [u.id], fort.id); } else out.push(u);
+        }
+        const late = out.filter((u) => Math.hypot(u.x - bx, u.y - by) > 6);
         if (late.length) g.cmdMove(this.id, late.map((u) => u.id), bx + 3, by + 3);
       } else {
+        this.sally();
         // archers man the wall if the enemy stands before it
         const wall = this.s.wall && Math.max(Math.abs(threat.x - this.s.wall.x), Math.abs(threat.y - this.s.wall.y)) > this.s.wall.r
           ? this.blds.find((b) => b.t === 'stone_wall' && b.done && Math.hypot(b.x - threat.x, b.y - threat.y) < 9) : undefined;
@@ -1362,6 +1443,7 @@ export class AIController {
       }
       if (th.n >= 5) this.tellAllies('sos', `My town is under attack by ${g.players[threat.o].name}, please help!`);
     } else if (g.time - this.s.defendT > 15) {
+      this.sally();
       for (const b of this.blds) if (b.t === 'stone_wall' && b.gar.length) { g.cmdUngarrison(this.id, b.id); break; }
     }
     if (this.s.belled && g.time - this.s.bellT > 8) {
@@ -1374,6 +1456,9 @@ export class AIController {
   private endMarch() {
     this.s.attacking = false;
     this.s.help = 0;
+    const a = this.s.rail && this.game.buildings.get(this.s.rail.a);
+    if (a?.gar.length) this.game.cmdUngarrison(this.id, a.id);
+    this.s.rail = null;
     this.s.force = [];
     this.s.lastAttackT = this.game.time;
   }
@@ -1485,14 +1570,49 @@ export class AIController {
     return late.length <= us.length * 0.2 && us.length >= this.armyNeed() && this.unitsPower(us) > this.strengthOf(o) * 1.2;
   }
 
-  /** Our own or an ally's Wonder stands: the army stays around it. False if we can't get there on foot. */
-  private guardWonder(us: Unit[]): boolean {
+  /** Does an ally's Wonder stand on another island? */
+  private wonderOverseas(): boolean {
+    return !!this.ourWonder && this.region(...this.game.bcenter(this.ourWonder)) !== this.region(...this.base());
+  }
+
+  /** Take soldiers across the water, island by island; ships that are already loaded change course. */
+  private ship(us: Unit[], x: number, y: number) {
+    const g = this.game, to = nearestFree(g.grid, x, y, false, 8);
+    if (!to) return;
+    const from = new Map<number, Unit[]>();
+    for (const u of us) {
+      if (u.inside || u.task && u.task.k !== 'move') continue;
+      const r = g.grid.landRegionAt(u.x, u.y);
+      from.set(r, [...(from.get(r) ?? []), u]);
+    }
+    for (const group of from.values()) g.ferryOver(this.id, group, to[0], to[1], { k: 'move', x: to[0], y: to[1], am: true });
+    const ids = new Set(us.map((u) => u.id)), region = g.grid.landRegionAt(to[0], to[1]);
+    for (const sh of this.units) {
+      if (!carrier(sh.t) || !sh.cargo?.some((id) => ids.has(id)) || g.ferries.some((f) => f.ship === sh.id)) continue;
+      const land = g.shoreSpot(region, g.grid.waterRegionAt(sh.x, sh.y), to[0], to[1]);
+      if (land && (sh.task?.k !== 'unload' || sh.task.x !== land[0] || sh.task.y !== land[1])) g.cmdUnload(this.id, [sh.id], land[0], land[1]);
+    }
+  }
+
+  /** Our own or an ally's Wonder stands: the army stays around it, on another island all but a third that watches our town. */
+  private guardWonder(all: Unit[]) {
     const g = this.game, s = this.s, w = this.ourWonder!;
-    const [x, y] = g.bcenter(w);
-    if (this.region(x, y) !== this.region(...this.base())) return false;
+    const [x, y] = g.bcenter(w), isle = this.region(x, y), home = this.region(...this.base());
     if (s.attacking || s.help) this.endMarch();
-    if (g.time - s.defendT < 15 && w.o !== this.id) return true; // our own town first
+    const there = (u: Unit) => !u.inside && this.region(u.x, u.y) === isle;
+    const busy = g.time - s.defendT < 15 && w.o !== this.id; // our own town first
+    let us = all;
+    if (isle !== home) {
+      const stay = all.filter((u) => !u.inside && this.region(u.x, u.y) === home && u.task?.k !== 'garrison');
+      const keep = new Set(busy ? stay : stay.slice(0, Math.ceil(all.length / 3)));
+      us = all.filter((u) => !keep.has(u));
+      this.ship(us.filter((u) => !there(u)), x, y);
+    } else if (busy) return;
+    const set = us.filter((u) => !u.inside && !u.task && Math.hypot(u.x - x, u.y - y) > 60);
+    if (isle === home && !s.rail && set.length >= 10 && !s.force.length) this.catchTrain(set, x, y);
     s.force = us.map((u) => u.id);
+    if (this.byRail(us, x, y)) return;
+    us = us.filter(there);
     if (w.o !== this.id) this.tell(w.o, 'wonder', 'My army is coming to guard your Wonder!');
     let foe: Unit | null = null, fd = 22;
     for (const u of this.foes) {
@@ -1500,8 +1620,21 @@ export class AIController {
       if (d < fd && !unitDef(u.t).naval) { fd = d; foe = u; }
     }
     const go = us.filter((u) => (!u.task || u.task.k === 'move') && (foe || !u.task && Math.hypot(u.x - x, u.y - y) > 14));
+    // on the defensive: nobody lets himself be lured away
+    const lax = us.filter((u) => !u.stance && Math.hypot(u.x - x, u.y - y) <= 14);
+    if (lax.length) g.cmdStance(this.id, lax.map((u) => u.id), 1);
     if (go.length) g.cmdMove(this.id, go.map((u) => u.id), foe?.x ?? x, foe?.y ?? y, { am: true });
-    return true;
+  }
+
+  /** The Wonder is gone: guards on another island sail home again, the others are free at once. */
+  private guardsHome(military: Unit[]): Unit[] {
+    const s = this.s, [bx, by] = this.base(), home = this.region(bx, by), force = new Set(s.force);
+    const stiff = military.filter((u) => u.stance === 1);
+    if (stiff.length) this.game.cmdStance(this.id, stiff.map((u) => u.id), 0);
+    const away = military.filter((u) => force.has(u.id) && (u.inside || this.region(u.x, u.y) !== home));
+    s.force = away.map((u) => u.id);
+    if (away.length) this.ship(away, bx, by);
+    return military.filter((u) => !away.includes(u));
   }
 
   /** No turning back: the clock runs out, or the Wonder is about to fall. */
@@ -1533,6 +1666,7 @@ export class AIController {
         if (this.unitsPower(home) + theirs < th.power * 0.8) continue;
         s.help = a.id; s.helpT = g.time;
         s.force = home.map((u) => u.id);
+        this.catchTrain(home, th.u.x, th.u.y);
         this.tell(a.id, 'help', 'Hold on, my army is on its way to help you!');
         break;
       }
@@ -1541,7 +1675,9 @@ export class AIController {
     const th = this.threatTo(s.help);
     if (th) s.helpT = g.time;
     if (!th && g.time - s.helpT > 5 || !s.force.length || g.players[s.help].defeated) { this.endMarch(); return false; }
-    const move = this.army.filter((u) => s.force.includes(u.id) && (!u.task || u.task.k === 'move'));
+    const men = this.army.filter((u) => s.force.includes(u.id));
+    if (th && this.byRail(men, th.u.x, th.u.y)) return true;
+    const move = men.filter((u) => !u.task || u.task.k === 'move');
     if (th && move.length) g.cmdMove(this.id, move.map((u) => u.id), th.u.x, th.u.y, { am: true });
     return true;
   }
@@ -1558,11 +1694,33 @@ export class AIController {
     }
   }
 
+  /** Stone throwers and cannons fire at the ground where enemies stand close together, never near our own people. */
+  private bombard(us: Unit[]) {
+    const g = this.game;
+    const crowd = (x: number, y: number) => this.foes.filter((f) => !unitDef(f.t).naval && Math.hypot(f.x - x, f.y - y) < 1.6).length;
+    for (const u of us) {
+      const d = unitDef(u.t);
+      if (!d.cls.includes('siege') || d.proj !== 'stone' && d.proj !== 'cannon' || u.t === 'trebuchet') continue;
+      const own = (x: number, y: number) => { let n = 0; g.unitsNear(x, y, 3, (v) => { if (g.allied(v.o, this.id)) n++; }); return n > 0; };
+      if (u.task?.k === 'attackGround') { if (crowd(u.task.x!, u.task.y!) < 2 || own(u.task.x!, u.task.y!)) g.cmdStop(this.id, [u.id]); continue; }
+      const range = unitStats(this.p, u.t).range;
+      let best: Unit | null = null, most = 3;
+      for (const f of this.foes) {
+        const dist = Math.hypot(f.x - u.x, f.y - u.y);
+        if (dist > range || dist < 4) continue;
+        const n = crowd(f.x, f.y);
+        if (n > most && !own(f.x, f.y)) { most = n; best = f; }
+      }
+      if (best) g.cmdAttackGround(this.id, [u.id], best.x, best.y);
+    }
+  }
+
   private attack() {
     const g = this.game, s = this.s, d = this.diff;
-    const military = this.soldiers();
-    if (this.ourWonder && this.guardWonder(military.filter((u) => !u.inside))) return;
-    if (!s.attacking && !s.help) s.force = []; // no Wonder left to guard
+    let military = this.soldiers();
+    this.bombard(military);
+    if (this.ourWonder) { this.guardWonder(military); return; }
+    if (!s.help && (this.isle || !s.attacking)) military = this.guardsHome(military);
     if (this.isle) {
       if (this.foeWonder || !this.helpAlly(military.filter((u) => !u.inside && this.region(u.x, u.y) === this.region(...this.base())))) this.seaAttack(military);
       return;
@@ -1592,6 +1750,7 @@ export class AIController {
         this.endMarch();
         return;
       }
+      if (s.rail && this.byRail(force, s.targetX, s.targetY)) return;
       const tgt = this.enemyBase();
       if (!tgt) { delete s.learned[s.enemy]; this.endMarch(); return; } // nothing left there that we know of
       // reinforcements follow as a group, not one by one
@@ -1626,7 +1785,9 @@ export class AIController {
     s.launchSize = home.length;
     s.launchPower = this.unitsPower(home);
     s.force = home.map((u) => u.id);
-    this.march(home, tgt);
+    s.targetX = tgt[0]; s.targetY = tgt[1];
+    this.catchTrain(home, tgt[0], tgt[1]);
+    if (!s.rail) this.march(home, tgt);
     const name = g.players[s.enemy].name;
     this.tellAllies('attack', this.allyAttacks(s.enemy) ? `I am joining the attack on ${name}!` : `I am attacking ${name}. Join me!`);
     if (g.isHuman(s.enemy) && s.wave === 1) g.events.push({ k: 'msg', o: s.enemy, to: s.enemy, text: `${this.p.name} is marching on your town!` });
@@ -1718,9 +1879,13 @@ export class AIController {
       }
       if (best && g.cmdTrade(this.id, [t.id], best.to, best.give, best.take) && best.give) this.tell(best.to, 'trade', `I am sending you some ${best.give}.`);
     }
+    // enemies on the road: whoever travels without protection turns back
+    const lost = traders.filter((t) => !t.inside && t.task?.k === 'trade' && !t.task.home && !g.guardsOf(t).length
+      && this.foes.some((f) => unitPower(g.players[f.o], f) && Math.hypot(f.x - t.x, f.y - t.y) < 12));
+    if (lost.length) g.cmdTradeHome(this.id, lost.map((t) => t.id));
     // escort: two riders (or warships) for every trader on the road, ours first, then our allies'
     const road = [...g.units.values()].filter((u) => u.dead === undefined && u.task?.k === 'trade' && g.allied(u.o, this.id)).sort((a, b) => +(b.o === this.id) - +(a.o === this.id));
-    const spare = this.units.filter((u) => !u.inside && (!u.task || u.task.k === 'move') && !this.s.force.includes(u.id) && !this.scouts.has(u.id));
+    const spare = this.units.filter((u) => !u.inside && (!u.task || u.task.k === 'move' || u.task.k === 'patrol') && !this.s.force.includes(u.id) && !this.scouts.has(u.id));
     for (const t of road) {
       if (g.guardsOf(t).length >= 2) continue;
       const v = spare.find((u) => g.canGuard(u, t));
@@ -1729,6 +1894,97 @@ export class AIController {
       if (g.cmdTarget(this.id, [v.id], t.id) === 'guard' && t.o !== this.id) this.tell(t.o, 'guard', 'My riders are escorting your trader.');
     }
     if (this.needRiders && !this.count('stable')) this.tryBuild('stable', 2);
+  }
+
+  // ------------------------------------------------------------------ railway
+
+  private railT = 0;
+  private siteT = 0;
+
+  /** Stations at home, beside each ally we can reach on foot, and halfway to a distant enemy; a first train lays the track. */
+  private railway() {
+    const g = this.game, p = this.p;
+    if (p.age < 6 || !this.tc || g.time < this.railT) return;
+    this.railT = g.time + 10;
+    this.railWish = null;
+    if (g.time - this.s.defendT < 20 || this.vils.length < 25) return;
+    const base = this.base(), home = this.region(...base);
+    const mine = this.blds.filter((b) => b.t === 'train_station');
+    const near = (b: Building, [x, y]: [number, number], r: number) => { const [bx, by] = g.bcenter(b); return Math.hypot(bx - x, by - y) < r; };
+    const hub = mine.find((b) => near(b, base, 34));
+    if (mine.some((b) => !b.done)) return;
+    if (g.time >= this.siteT) {
+      const sites: [number, number][] = [];
+      let use = false;
+      for (const a of this.allies()) {
+        const tc = [...g.buildings.values()].find((b) => b.o === a.id && b.t === 'town_center' && b.done);
+        if (!tc) continue;
+        const at = g.bcenter(tc);
+        if (this.region(...at) !== home || Math.hypot(at[0] - base[0], at[1] - base[1]) < 50) continue;
+        use = true;
+        // an AI in the Industrial Age builds its own
+        if ((a.human || a.age < 6) && ![...g.buildings.values()].some((b) => b.t === 'train_station' && g.allied(b.o, this.id) && near(b, at, 34))) sites.push(at);
+      }
+      const foe = this.enemyBase();
+      if (foe && this.region(...foe) === home) {
+        const dist = Math.hypot(foe[0] - base[0], foe[1] - base[1]), k = 1 - 35 / dist;
+        const at: [number, number] = [base[0] + (foe[0] - base[0]) * k, base[1] + (foe[1] - base[1]) * k];
+        if (dist > 70 && !mine.some((b) => b !== hub && near(b, at, 25))) sites.push(at);
+      }
+      if (!hub && (use || sites.length)) sites.unshift(base);
+      if (sites.length) {
+        this.railWish = buildingStats(p, 'train_station').cost;
+        if (!canAfford(p, this.railWish)) return;
+        this.reserve = {};
+      }
+      for (const at of sites) if (this.tryBuild('train_station', 3, at, at === base ? 8 : 0, at === base ? 30 : 24)) { this.siteT = g.time + (at === base ? 20 : 300); this.railWish = null; return; }
+    }
+    if (!hub || this.s.rail || [...g.units.values()].some((u) => u.t === 'train' && g.allied(u.o, this.id))) return;
+    for (const s of g.railTargets(hub)) {
+      const plan = g.railPlan(this.id, hub, s);
+      if (!plan?.gaps) continue;
+      const c = buildingStats(p, 'rail_track').cost;
+      this.railWish = { wood: (c.wood ?? 0) * plan.gaps, gold: (c.gold ?? 0) * plan.gaps };
+      if (canAfford(p, this.railWish) && g.cmdRail(this.id, hub.id, s.id)) this.railWish = null;
+      return;
+    }
+  }
+
+  /** Troops with a long way to go take the train where the track is complete. True while they gather at the far station: no other orders yet. */
+  private byRail(us: Unit[], x: number, y: number): boolean {
+    const g = this.game, s = this.s;
+    const off = () => { const a = s.rail && g.buildings.get(s.rail.a); if (a?.gar.length) g.cmdUngarrison(this.id, a.id); s.rail = null; };
+    if (!s.rail) return false;
+    const a = g.buildings.get(s.rail.a), z = g.buildings.get(s.rail.z);
+    const there = (u: Unit) => !!z && !u.inside && Math.hypot(u.x - z.x - 3.5, u.y - z.y - 2) < 16;
+    const left = us.filter((u) => !there(u));
+    if (!a || !z || !left.length || g.time - s.rail.t > 200 || this.foes.some((f) => unitPower(g.players[f.o], f) && (Math.hypot(f.x - z.x, f.y - z.y) < 14 || Math.hypot(f.x - x, f.y - y) < 14 && us.some((u) => Math.hypot(u.x - x, u.y - y) < 20)))) { off(); return false; }
+    const walk = left.filter((u) => !u.inside && u.task?.k !== 'garrison');
+    const room = 20 - a.gar.length - left.filter((u) => u.task?.k === 'garrison').length;
+    if (room > 0 && walk.length) g.cmdGarrison(this.id, walk.slice(0, room).map((u) => u.id), a.id);
+    const coming = left.filter((u) => u.task?.k === 'garrison').length;
+    if (a.gar.length && (a.gar.length >= 20 || !coming && !walk.length)) g.cmdRail(this.id, a.id, z.id);
+    return true;
+  }
+
+  /** Is there a train that saves these troops a long walk? */
+  private catchTrain(us: Unit[], x: number, y: number) {
+    const g = this.game;
+    this.s.rail = null;
+    if (us.length < 4) return;
+    let cx = 0, cy = 0;
+    for (const u of us) { cx += u.x / us.length; cy += u.y / us.length; }
+    const way = Math.hypot(cx - x, cy - y);
+    let best = way - 25;
+    for (const a of this.blds) {
+      if (a.t !== 'train_station' || !a.done) continue;
+      const da = Math.hypot(a.x - cx, a.y - cy);
+      if (da > 40) continue;
+      for (const z of g.railTargets(a)) {
+        const d = da + Math.hypot(z.x - x, z.y - y);
+        if (d < best && g.railPlan(this.id, a, z)?.gaps === 0) { best = d; this.s.rail = { a: a.id, z: z.id, t: g.time }; }
+      }
+    }
   }
 
   private armyNeed() {
@@ -1787,7 +2043,7 @@ export class AIController {
   private seaAttack(military: Unit[]) {
     const g = this.game;
     const home = this.region(...this.base());
-    const ships = this.units.filter((u) => u.t === 'transport_ship' && u.cargo);
+    const ships = this.units.filter((u) => carrier(u.t) && u.cargo && !g.ferries.some((f) => f.ship === u.id));
     const ashore = military.filter((u) => !u.inside && this.region(u.x, u.y) !== home);
     const atHome = military.filter((u) => !u.inside && this.region(u.x, u.y) === home);
     const aboard = military.filter((u) => u.inside && g.units.has(u.inside));
