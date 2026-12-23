@@ -1,8 +1,9 @@
 /** Computer opponents: fog of war, scouting, target choice, retreat, fortress, Wonder, allies: node --import tsx scripts/aicheck.ts */
 import assert from 'node:assert/strict';
 import { WONDER_FROM, type AIController } from '../src/sim/ai';
+import { nearestFree } from '../src/sim/grid';
 import { Game, RELIC_TIME, TICK, WONDER_TIME } from '../src/sim/game';
-import type { UnitKey } from '../src/data/defs';
+import { TECHS, unitDef, type UnitKey } from '../src/data/defs';
 import type { Settings, Unit } from '../src/sim/types';
 
 console.warn = (...a) => { throw new Error(a.join(' ')); }; // the AI reports its own errors as warnings
@@ -26,6 +27,17 @@ const show = (g: Game, o: number, [x, y]: [number, number], r = 12) => {
   const exp = g.exploredOf(o)!, S = g.grid.size;
   for (let yy = Math.floor(y - r); yy < y + r; yy++) for (let xx = Math.floor(x - r); xx < x + r; xx++) if (g.grid.inb(xx, yy)) exp[yy * S + xx] = 1;
   for (const b of g.buildings.values()) if (Math.hypot(b.x - x, b.y - y) < r) b.seen |= 1 << o;
+};
+
+/** Free ground for a Wonder near a person's town. */
+const spotNear = (g: Game, [x, y]: [number, number]): [number, number] => {
+  for (let r = 7; r < 24; r++) for (let k = 0; k < 32; k++) {
+    const sx = Math.floor(x + Math.cos(k * Math.PI / 16) * r), sy = Math.floor(y + Math.sin(k * Math.PI / 16) * r);
+    let free = true;
+    for (let j = -1; j < 6; j++) for (let i = -1; i < 6; i++) free &&= g.grid.inb(sx + i, sy + j) && !g.grid.occ[(sy + j) * g.grid.size + sx + i] && g.grid.passable(sx + i, sy + j, false);
+    if (free) return [sx, sy];
+  }
+  throw new Error('no room for a Wonder');
 };
 
 // 1. Same fog as for people: nothing known about the enemy at the start, he has to be found by a scout
@@ -211,5 +223,159 @@ const show = (g: Game, o: number, [x, y]: [number, number], r = 12) => {
   const rich = () => { g.players[2].res = { food: 12000, wood: 12000, gold: 12000, stone: 12000 }; };
   ok(until(g, () => { if (g.tickCount % 50 === 0) rich(); return g.players[2].age === 6; }, 900), 'it builds the bank and advances');
   ok(until(g, () => { if (g.tickCount % 50 === 0) rich(); return [...g.buildings.values()].some((b) => b.o === 2 && b.t === 'factory' && b.done); }, 600), 'and builds a factory');
+}
+
+// 9. A person finishes a Wonder: every enemy AI gathers its army and marches on it, an allied AI guards it
+{
+  const g = make([P('Ann', true, 1), P('Pal', false, 1), P('Foe', false, 2), P('Rex', false, 3)], { startAge: 4, startRes: 'high', seed: 11 });
+  const pal = ai(g, 2), foes = [ai(g, 3), ai(g, 4)], at = tcOf(g, 1);
+  run(g, 5);
+  for (const a of [pal, ...foes]) army(g, a.id, 'champion', 20, tcOf(g, a.id));
+  for (const a of foes) show(g, a.id, at, 30);
+  g.time = 1500;
+  // Foe is busy with somebody else
+  Object.assign(foes[0].s, { enemy: 4, attacking: true, wave: 1, launchSize: 3, force: [] });
+  show(g, 1, at, 30);
+  const w = g.addBuilding('wonder', 1, ...spotNear(g, at), false);
+  run(g, 5);
+  ok(foes.every((a) => !a.s.musterT), 'nothing happens while it is being built');
+  w.done = true; w.hp = 4800;
+  g.events = [];
+  run(g, 5);
+  ok(foes.every((a) => a.s.enemy === 1 && (a.s.musterT > 0 || a.s.attacking)), 'every enemy turns on its owner');
+  ok(foes.every((a) => a.s.lastAttackT > 0 || a.s.wave === 0 || a.s.attacking), 'and drops other plans');
+  ok(msgs(g, 1).some((t) => t.includes('guard your Wonder')), 'the ally says that it comes');
+  const [x, y] = g.bcenter(w);
+  const near = (o: number, r: number) => [...g.units.values()].filter((u) => u.o === o && u.t === 'champion' && Math.hypot(u.x - x, u.y - y) < r).length;
+  let guards = 0, hurt = false; const sizes: Record<number, number> = {};
+  until(g, () => { guards = Math.max(guards, near(2, 16)); for (const a of foes) { if (a.s.attacking) sizes[a.id] ??= a.s.launchSize; } hurt ||= w.hp < 4800; return guards >= 12 && hurt && Object.keys(sizes).length === 2; }, 700);
+  ok(guards >= 12, `the ally's army stands at the Wonder (${guards})`);
+  ok(foes.every((a) => sizes[a.id] >= 15), `the enemies march with everybody they have (${JSON.stringify(sizes)})`);
+  ok(hurt, 'and attack the Wonder');
+  if (g.buildings.has(w.id)) g.destroyBuilding(w, 0);
+  run(g, 5);
+  ok(!pal.s.force.length || pal.s.attacking || pal.s.help, 'without the Wonder the guards are free again');
+}
+
+// 10. Nobody defends it: the Wonder falls. A Wonder never seen has to be found first
+{
+  const g = make([P('Ann', true), P('Bot', false)], { startAge: 4, startRes: 'high' });
+  const a = ai(g, 2), at = tcOf(g, 1);
+  run(g, 5);
+  army(g, 2, 'champion', 30, tcOf(g, 2));
+  const w = g.addBuilding('wonder', 1, ...spotNear(g, at), true);
+  run(g, 5);
+  ok(!g.aiKnows(2, w) && a.s.enemy === 1 && !a.s.attacking, 'an unseen Wonder: it knows whose, not where, and looks for it');
+  ok(until(g, () => g.aiKnows(2, w), 900), 'finds it');
+  ok(until(g, () => !g.buildings.has(w.id), 900), 'and tears it down');
+  run(g, 5);
+  eq(a.s.musterT, 0, 'then it goes back to normal');
+}
+
+// 11. Islands: an allied AI ships its army over to guard a Wonder, and brings it home when there is nothing left to guard
+{
+  const g = make([P('Ann', true, 1), P('Pal', false, 1), P('Eve', true, 2)], { startAge: 4, startRes: 'high', mapType: 'islands', coastalStarts: true, evenIslands: true });
+  const pal = ai(g, 2), at = tcOf(g, 1), home = tcOf(g, 2);
+  const isle = (u: Unit) => g.grid.landRegionAt(u.x, u.y);
+  run(g, 5);
+  show(g, 2, home, 30);
+  const men = army(g, 2, 'champion', 24, home), mine = isle(men[0]);
+  for (let k = 0; k < 25; k++) g.spawnUnit('villager', 2, ...home);
+  g.players[2].res = { food: 9000, wood: 9000, gold: 9000, stone: 9000 };
+  g.time = 1500;
+  const w = g.addBuilding('wonder', 1, ...spotNear(g, at), true), [x, y] = g.bcenter(w);
+  const troops = () => [...g.units.values()].filter((u) => u.o === 2 && u.dead === undefined && unitDef(u.t).atk > 0 && !unitDef(u.t).naval && !unitDef(u.t).cls.includes('villager') && u.t !== 'monk');
+  const near = () => troops().filter((u) => !u.inside && Math.hypot(u.x - x, u.y - y) < 18).length;
+  ok(until(g, () => near() >= 14, 900), `the ally's army crosses the sea to the Wonder (${near()})`);
+  ok(troops().filter((u) => !u.inside && isle(u) === mine).length >= 8, 'part of it stays to watch its own town');
+  g.destroyBuilding(w, 0);
+  run(g, 5);
+  ok(pal.s.force.length >= 14, 'the Wonder is gone: the guards are called home');
+  ok(until(g, () => troops().every((u) => !u.inside && isle(u) === mine), 900), 'and sail back');
+}
+
+/** An Industrial Age town that lacks nothing. */
+const rich = (g: Game, o: number) => { g.players[o].res = { food: 9000, wood: 9000, gold: 9000, stone: 9000 }; };
+
+// 12. Industrial ships: Steam Ferries and mines off the own Dock that blow up enemy ships only
+{
+  const g = make([P('Ann', true, 1), P('Bot', false, 2)], { startAge: 6, startRes: 'high', mapType: 'islands' });
+  const home = tcOf(g, 2);
+  run(g, 5);
+  show(g, 2, home, 30);
+  for (let k = 0; k < 40; k++) g.spawnUnit('villager', 2, ...home);
+  g.players[2].techs.push(...TECHS.filter((t) => t.at === 'dock' && t.age < 6).map((t) => t.id)); // the Dock has nothing older to research
+  const mines = () => [...g.mines.values()].filter((m) => m.o === 2);
+  ok(until(g, () => { if (g.tickCount % 50 === 0) rich(g, 2); return [...g.buildings.values()].some((b) => b.o === 2 && b.t === 'dock' && b.done); }, 300), 'the AI has a Dock');
+  const dock = [...g.buildings.values()].find((b) => b.o === 2 && b.t === 'dock')!, [sx, sy] = nearestFree(g.grid, ...g.bcenter(dock), true, 8)!;
+  for (let k = 0; k < 2; k++) g.spawnUnit('ironclad_ship', 2, sx, sy);
+  ok(until(g, () => { if (g.tickCount % 50 === 0) rich(g, 2); return mines().length >= 3; }, 900), 'it researches and lays mines');
+  const docks = [...g.buildings.values()].filter((b) => b.o === 2 && b.t === 'dock');
+  ok(mines().every((m) => docks.some((d) => Math.hypot(d.x - m.x, d.y - m.y) < 14)), 'off its own Dock');
+  ok(until(g, () => { if (g.tickCount % 50 === 0) rich(g, 2); return [...g.units.values()].some((u) => u.o === 2 && u.t === 'steam_ferry'); }, 600), 'and builds Steam Ferries');
+}
+
+// 13. Railway: station at home and beside the ally, a train lays the track, the army rides to the Wonder
+{
+  const g = make([P('Ann', true, 1), P('Pal', false, 1), P('Eve', true, 2)], { startAge: 6, startRes: 'high', mapSize: 144, seed: 11 });
+  const pal = ai(g, 2), home = tcOf(g, 2), ann = tcOf(g, 1);
+  run(g, 5);
+  show(g, 2, home, 34);
+  for (let k = 0; k < 45; k++) g.spawnUnit('villager', 2, ...home);
+  const stations = () => [...g.buildings.values()].filter((b) => b.o === 2 && b.t === 'train_station' && b.done);
+  const feed = () => { if (g.tickCount % 50 === 0) rich(g, 2); };
+  const line = () => { const [a, z] = stations(); return !!z && g.railPlan(2, a, z)?.gaps === 0; };
+  ok(until(g, () => { feed(); return stations().length >= 2; }, 900), 'the AI builds two stations');
+  ok(until(g, () => { feed(); return g.tickCount % 100 === 0 && line(); }, 600), 'and a train lays the track');
+  army(g, 2, 'champion', 24, home);
+  const w = g.addBuilding('wonder', 1, ...spotNear(g, ann), true), [x, y] = g.bcenter(w);
+  let rode = 0;
+  ok(until(g, () => { feed(); for (const u of g.units.values()) if (u.t === 'train' && u.o === 2) rode = Math.max(rode, u.cargo!.length); return [...g.units.values()].filter((u) => u.o === 2 && !u.inside && Math.hypot(u.x - x, u.y - y) < 18).length >= 20; }, 400), 'the army reaches the Wonder');
+  ok(rode >= 10, `by train (${rode})`);
+  eq(pal.s.attacking, false, 'and stays there');
+  run(g, 20);
+  ok([...g.units.values()].some((u) => u.o === 2 && u.stance === 1), 'on the defensive');
+}
+
+// 14. Orders people have as well: repair crew, refuge in towers and castles, fire at the ground, patrols, traders called home
+{
+  const g = make([P('Ann', true, 1), P('Bot', false, 1), P('Eve', true, 2)], { startAge: 4, startRes: 'high' });
+  const a = ai(g, 2), home = tcOf(g, 2), [hx, hy] = home;
+  const all = (f: (u: Unit) => unknown) => [...g.units.values()].filter((u) => u.o === 2 && u.dead === undefined && f(u));
+  run(g, 5);
+  show(g, 2, home, 30);
+  for (let k = 0; k < 25; k++) g.spawnUnit('villager', 2, ...home);
+  g.addBuilding('castle', 2, ...(a.findSpot('castle', ...home, 7, 20)!), true);
+  rich(g, 2);
+  for (const b of g.buildings.values()) if (b.o === 2) b.hp *= 0.5;
+  for (let k = 0; k < 2; k++) g.addBuilding('house', 2, ...(a.findSpot('house', ...home, 6, 24)!), true).hp = 50;
+  ok(until(g, () => all((u) => u.crew).length >= 3, 20), 'many damaged buildings: a repair crew');
+  // far too strong an enemy
+  const foes = army(g, 3, 'champion', 60, [hx + 9, hy + 9]);
+  for (const f of foes) f.stance = 3;
+  army(g, 2, 'arbalester', 10, home);
+  ok(until(g, () => all((u) => u.t === 'arbalester' && u.inside).length >= 3, 30), 'hopeless: archers shoot from inside');
+  for (const f of foes) g.units.delete(f.id);
+  ok(until(g, () => !all((u) => u.t === 'arbalester' && u.inside).length, 60), 'and come out when it is over');
+  // a crowd in range of an onager
+  const [ox, oy] = [hx + 14, hy], crowd = Array.from({ length: 8 }, (_, k) => g.spawnUnit('archer', 3, ox + (k % 3) * 0.5, oy + Math.floor(k / 3) * 0.5));
+  for (const f of crowd) f.stance = 3;
+  const gun = g.spawnUnit('onager', 2, ox - 6, oy), i = a as unknown as { snapshot(): void; bombard(us: Unit[]): void };
+  i.snapshot(); i.bombard([gun]);
+  eq(gun.task?.k, 'attackGround', 'an onager fires at the ground below a crowd');
+  for (const f of crowd) g.units.delete(f.id);
+  i.snapshot(); i.bombard([gun]);
+  ok(gun.task?.k !== 'attackGround', 'and stops when nobody is left');
+  // a trader without escort meets the enemy
+  g.players[2].techs.push('merchants');
+  g.addBuilding('market', 2, ...(a.findSpot('market', ...home, 6, 24)!), true);
+  for (const u of all((v) => unitDef(v.t).atk > 0 && v.t !== 'villager')) g.units.delete(u.id);
+  const at = tcOf(g, 1), cart = g.spawnUnit('trade_cart', 2, (hx + at[0]) / 2, (hy + at[1]) / 2);
+  g.cmdTrade(2, [cart.id], 1, 'food', undefined, 0);
+  const thief = g.spawnUnit('champion', 3, cart.x + 4, cart.y);
+  thief.stance = 3;
+  (a as unknown as { snapshot(): void; trade(): void }).snapshot();
+  (a as unknown as { trade(): void }).trade();
+  ok(cart.task?.home, 'a trader without escort turns back');
 }
 console.log(`aicheck: ${checks} checks passed`);

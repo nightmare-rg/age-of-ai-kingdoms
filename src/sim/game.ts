@@ -3142,7 +3142,7 @@ export class Game {
   // ------------------------------------------------------------------ auto ferry
 
   /** Shore tile of land region `reg` next to water region `wr`, nearest to (x, y). */
-  private shoreSpot(reg: number, wr: number, x: number, y: number): [number, number] | null {
+  shoreSpot(reg: number, wr: number, x: number, y: number): [number, number] | null {
     const g = this.grid, S = g.size;
     g.landRegionAt(0, 0); g.waterRegionAt(0, 0); // refresh the region maps
     let best: [number, number] | null = null, bd = Infinity;
@@ -3161,7 +3161,10 @@ export class Game {
    *  near shore, land them on the far shore next to the target, and the units then carry out the order.
    *  Returns the units that still need the plain order (already on the right island, or no room on a ship). */
   private autoFerry(o: number, us: Unit[], x: number, y: number, then: Ferry['then']): Unit[] {
-    if (!this.isHuman(o)) return us;
+    return this.isHuman(o) ? this.ferryOver(o, us, x, y, then) : us; // the AI plans its crossings itself
+  }
+
+  ferryOver(o: number, us: Unit[], x: number, y: number, then: Ferry['then']): Unit[] {
     const g = this.grid;
     const tr = g.landRegionAt(x, y);
     if (tr < 0) return us;
@@ -3193,6 +3196,7 @@ export class Game {
       for (const u of load) this.assign(u, { k: 'garrison', id: ship.id }, false);
       this.ferries.push({ ship: ship.id, units: load.map((u) => u.id), lx: land[0], ly: land[1], then, phase: 0, t: this.time });
     }
+    if (!this.isHuman(o)) return [...stay, ...queue];
     if (queue.length && queue.length === go.length) {
       this.events.push({ k: 'msg', o, to: o, text: ships.length ? 'Your transport ships cannot reach that shore.' : 'Build a Transport Ship at a Dock to cross the water.' });
     } else if (queue.length) {

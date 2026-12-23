@@ -101,7 +101,8 @@ All additions are by [nightmare-rg](https://github.com/nightmare-rg) on top of t
 - **Multiplayer chat** in the lobby and in the game, with name and time, on every device.
 - **Traders and Trade Cogs** exchange resources between allies in multiplayer, riders and warships escort them. If the ally lives overseas, the trader drives (or takes the train) to your Dock, a ship brings it to an allied Dock, and it goes on from there by train or on the road. Raided traders lose their cargo, a destroyed Town Center costs 25 % of the resources. See [above](#lan-multiplayer-beta).
 - **Coastal starts**: on Islands, Lakes and Coastal, towns start about 12 tiles from the water where the land allows it, whatever the map size.
-- **Smarter computer opponents**: they play under the same fog of war as you. They scout first, compare strength before attacking, retreat from lost fights and go for the weaker enemy after a defeat. They ring their town with walls, gates and towers, help their allies and, in multiplayer, trade with them.
+- **Smarter computer opponents**: they play under the same fog of war as you. They scout first, compare strength before attacking, retreat from lost fights and go for the weaker enemy after a defeat. They ring their town with walls, gates and towers, help their allies and, in multiplayer, trade with them. They send repair crews, take refuge in castles and towers when outnumbered, and patrol with idle warships.
+- **Fight for the Wonder**: once a Wonder is finished, all enemy computer opponents gather their troops and make an all-out attack on it. Allied ones guard it, on island maps by ship.
 - **Repair crew**: a villager command (own icon) that keeps repairing damaged own buildings while idle.
 - **Bigger maps**: Huge (216), Giant (256), Enormous (320), Colossal (400) and Ludicrous (512).
 - **Higher population limits**: 250, 300, 400 and 500 in addition to the original 75 to 200.
@@ -118,10 +119,10 @@ All additions are by [nightmare-rg](https://github.com/nightmare-rg) on top of t
   - Factory (up to 2): delivers 1.5 food or gold per second, your choice.
   - 21 new technologies, for example Telegraph, Dynamite, Bessemer Steel and Gun Batteries.
   - Watch Towers and Castles fire exploding cannonballs instead of arrows, for at least twice the damage. Gun Batteries adds another 50 %. Garrisoned soldiers fire rifles.
-  - All buildings get an industrial look, different in four regions of the world. Games can start in this age, and the AI uses it too (except the railway).
+  - All buildings get an industrial look, different in four regions of the world. Games can start in this age, and the AI uses it too, including the railway, Steam Ferries and mines.
 - **Railway** (Industrial Age): build a Train Station (up to 4), press *Send Train* and pick another station, your own or an ally's, on the same land. The train carries up to 20 units and its crew lays missing track on the way, for 3 wood and 2 gold per tile. Trains and track can be attacked. In multiplayer, traders and their escort take the train by themselves once the line to the ally is complete and faster than walking.
 - **Steam Ferry** (Industrial Age, Dock): turns Transport Ships into ferries for up to 300 units. If a ferry sinks, everyone aboard is lost.
-- **Naval Mines** (Industrial Age, Dock): after the research, warships lay mines (50 wood, 50 gold each). A mine blows up when an enemy ship comes within 2.5 tiles. It floats so deep that you only spot it when you look closely. The AI lays none.
+- **Naval Mines** (Industrial Age, Dock): after the research, warships lay mines (50 wood, 50 gold each). A mine blows up when an enemy ship comes within 2.5 tiles. It floats so deep that you only spot it when you look closely. The AI lays them off its own Docks.
 - **Transport upgrades** at the Dock, one per age: Larger Hulls (Feudal), Reinforced Hulls (Castle), Great Transports (Imperial). Each adds +5 units (5 → 20) plus HP, armour or speed.
 - **Archers on stone walls**: foot archers and crossbowmen can man stone walls (one per segment, a group spreads out), shoot from the top with +1 range and step down on the home side with Exit.
 - **More fish**: about three to five times more fish on water maps.

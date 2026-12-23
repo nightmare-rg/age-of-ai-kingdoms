@@ -2,6 +2,7 @@
 // Start: node --import tsx server/server.ts   (PORT, DIST env vars; default 5300, ./dist)
 // PORT is for the own network. INTERNET_PORT (off by default) opens a second port that asks for an invite code: docs/internet-multiplayer.md
 
+import { createHash } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises';
 import { writeFileSync, renameSync, mkdirSync } from 'node:fs';
@@ -144,6 +145,15 @@ export async function startHost(opts: HostOptions) {
     }
   };
 
+  /** Sends everything that changed since the last update to all players (but `skip`). */
+  const sendDelta = (full: boolean, skip?: Client) => {
+    if (!game || !enc) return;
+    const ev = game.events;
+    game.events = [];
+    const d = JSON.stringify({ t: 'd', d: enc.encode(game, ev, full) } satisfies ServerMsg);
+    for (const c of clients) if (c !== skip && c.slot !== null && c.ws.readyState === c.ws.OPEN) c.ws.send(d);
+  };
+
   const sendInit = (c: Client) => {
     if (!game || c.slot === null) return;
     const snap = snapshot(game);
@@ -230,10 +240,7 @@ export async function startHost(opts: HostOptions) {
       // at most ~10 updates a second: at higher game speeds one update covers several ticks
       const every = Math.max(1, Math.round(rules.speed));
       if (!paused && !game.over && !justPaused && game.tickCount % every !== 0) return;
-      const ev = game.events;
-      game.events = [];
-      const d = JSON.stringify({ t: 'd', d: enc.encode(game, ev, paused || game.over) } satisfies ServerMsg);
-      for (const c of clients) if (c.slot !== null && c.ws.readyState === c.ws.OPEN) c.ws.send(d);
+      sendDelta(paused || game.over);
     } catch (e) {
       // a bug in the simulation must not take the host (and the match) down: pause and let the players decide
       log(`simulation error: ${(e as Error).stack ?? e}`);
@@ -389,7 +396,12 @@ export async function startHost(opts: HostOptions) {
         c.slot = idx >= 0 ? idx : null;
         log(`${c.name} joined${c.slot !== null ? ` as slot ${c.slot + 1}` : ' (watching the lobby)'}`);
         send(c, { t: 'welcome', you: c.slot, lobby: lobby(c) });
-        if (game && c.slot !== null) sendInit(c);
+        if (game && c.slot !== null) {
+          // the updates only carry changes since the last one: bring everybody to the state of the snapshot first,
+          // or a value that changes back before the next update would stay wrong for the player who joins
+          sendDelta(true, c);
+          sendInit(c);
+        }
         broadcastLobby();
         return;
       }
@@ -547,6 +559,7 @@ export async function startHost(opts: HostOptions) {
     '.ogg': 'audio/ogg', '.wav': 'audio/wav', '.hdr': 'application/octet-stream', '.ktx2': 'application/octet-stream',
   };
   const fileCache = new Map<string, Buffer>(); // dist/ does not change while the host runs
+  const etags = new Map<string, string>();
   const serveFile = async (req: IncomingMessage, res: ServerResponse, internet: boolean) => {
     res.setHeader('x-content-type-options', 'nosniff');
     if (internet) { res.setHeader('x-frame-options', 'DENY'); res.setHeader('referrer-policy', 'no-referrer'); }
@@ -572,6 +585,10 @@ export async function startHost(opts: HostOptions) {
       if (!fileCache.has(file) && body.length < 8e6) fileCache.set(file, body);
       const type = MIME[extname(file).toLowerCase()] ?? 'application/octet-stream';
       const cache = rel.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache';
+      // without a tag the browser would fetch 25 MB of graphics again for every game
+      const etag = etags.get(file) ?? `"${createHash('sha1').update(body).digest('hex')}"`;
+      etags.set(file, etag);
+      if (req.headers['if-none-match']?.includes(etag)) { res.writeHead(304, { etag, 'cache-control': cache }); res.end(); return; }
       // byte ranges: Safari streams audio this way
       const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '');
       if (range && (range[1] || range[2])) {
@@ -579,11 +596,11 @@ export async function startHost(opts: HostOptions) {
         let b = range[1] && range[2] ? +range[2] : body.length - 1;
         a = Math.max(0, a); b = Math.min(body.length - 1, b);
         if (a > b) { res.writeHead(416, { 'content-range': `bytes */${body.length}` }); res.end(); return; }
-        res.writeHead(206, { 'content-type': type, 'cache-control': cache, 'accept-ranges': 'bytes', 'content-range': `bytes ${a}-${b}/${body.length}`, 'content-length': b - a + 1 });
+        res.writeHead(206, { 'content-type': type, 'cache-control': cache, etag, 'accept-ranges': 'bytes', 'content-range': `bytes ${a}-${b}/${body.length}`, 'content-length': b - a + 1 });
         res.end(req.method === 'HEAD' ? undefined : body.subarray(a, b + 1));
         return;
       }
-      res.writeHead(200, { 'content-type': type, 'cache-control': cache, 'accept-ranges': 'bytes', 'content-length': body.length });
+      res.writeHead(200, { 'content-type': type, 'cache-control': cache, etag, 'accept-ranges': 'bytes', 'content-length': body.length });
       res.end(req.method === 'HEAD' ? undefined : body);
     } catch {
       res.writeHead(404); res.end('not found');
