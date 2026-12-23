@@ -473,7 +473,7 @@ export class Game {
   recountPop() {
     for (const p of this.players) { p.pop = 0; p.popCap = 0; }
     for (const u of this.units.values()) {
-      if (u.dead !== undefined || u.o === 0) continue;
+      if (u.dead !== undefined || u.o === 0 || u.to !== undefined) continue;
       const d = unitDef(u.t);
       if (d.cls.includes('animal')) continue;
       this.players[u.o].pop += d.pop ?? 1;
@@ -940,7 +940,8 @@ export class Game {
     }
     const speed = st!.speed;
     if (!u.task && u.q.length) u.task = u.q.shift()!;
-    if (u.task) {
+    if (u.to !== undefined) this.updateTradeFerry(u, dt, speed);
+    else if (u.task) {
       u.idleT = 0;
       switch (u.task.k) {
         case 'move': this.taskMove(u, dt, speed); break;
@@ -2191,7 +2192,12 @@ export class Game {
       tgt.task = null; tgt.q = []; tgt.path = null;
       const ns = unitStats(this.players[u.o], tgt.t);
       tgt.hp = Math.min(tgt.hp, ns.hp);
-      if (tgt.cargo) for (const id of tgt.cargo) { const c = this.units.get(id); if (c) c.o = u.o; }
+      if (tgt.cargo) for (const id of tgt.cargo) {
+        const c = this.units.get(id);
+        if (!c) continue;
+        if (unitDef(c.t).cls.includes('trade')) { this.plunderTrader(c, u.o); c.task = null; }
+        c.o = u.o;
+      }
       this.players[u.o].stats.converted++;
       this.events.push({ k: 'convert', o: u.o, from, x: tgt.x, y: tgt.y });
       u.rest = 62 * eco(this.players[u.o], 'monkRest');
@@ -2457,7 +2463,6 @@ export class Game {
     const d = buildingDef(t);
     if (d.age > p.age) return `Requires ${AGE_NAMES[d.age]}`;
     if (d.req && !this.hasBuilding(o, d.req)) return `Requires a ${buildingDef(d.req).name}`;
-    if (t === 'train_station' && this.settings.mapType === 'islands') return 'No railways on island maps';
     if (d.max && this.countBuildings(o, t) >= d.max) return 'Limit reached';
     return null;
   }
@@ -2618,7 +2623,7 @@ export class Game {
     const out: Unit[] = [];
     for (const id of ids) {
       const u = this.units.get(id);
-      if (u && u.o === o && u.dead === undefined && !u.inside) out.push(u);
+      if (u && u.o === o && u.dead === undefined && !u.inside && u.to === undefined) out.push(u); // trains and trade ferries keep to their route
     }
     return out;
   }
@@ -2740,7 +2745,7 @@ export class Game {
           const ts = unitStats(this.players[tu.o], tu.t);
           if (tu.hp < ts.hp) { this.assign(u, { k: 'heal', id: tu.id }, queue); did = 'heal'; continue; }
         }
-        if (tu.cargo !== undefined && tu.t !== 'train' && !d.naval && tu.o === o) { this.assign(u, { k: 'garrison', id: tu.id }, queue); did = 'garrison'; continue; }
+        if (tu.cargo !== undefined && tu.to === undefined && !d.naval && tu.o === o) { this.assign(u, { k: 'garrison', id: tu.id }, queue); did = 'garrison'; continue; }
         if (this.canGuard(u, tu)) { this.assign(u, { k: 'guard', id: tu.id, n: this.guardSlot(tu) }, queue); did = 'guard'; continue; }
         this.assign(u, { k: 'follow', id: tu.id }, queue);
         continue;
@@ -2850,8 +2855,22 @@ export class Game {
     const S = this.grid.size, t = this.spawnUnit('train', o, (route[0] % S) + 0.5, ((route[0] / S) | 0) + 0.5);
     t.route = route; t.ri = 1; t.to = to.id;
     t.a = Math.atan2(((route[1] / S) | 0) - ((route[0] / S) | 0), (route[1] % S) - (route[0] % S));
+    this.board(t, ids);
+  }
+
+  private board(t: Unit, ids: number[]) {
     t.cargo = ids;
     for (const id of ids) { const u = this.units.get(id); if (u) { u.inside = t.id; u.path = null; u.anim = 'idle'; } }
+  }
+
+  /** A trader and the escort close enough to get on with it. */
+  private party(u: Unit): number[] {
+    return [u, ...this.guardsOf(u).filter((v) => !v.inside && Math.hypot(v.x - u.x, v.y - u.y) < 6).slice(0, 19)].map((v) => v.id);
+  }
+
+  /** Escorts and enemies go by where a trader is. */
+  private moveAboard(u: Unit) {
+    for (const id of u.cargo!) { const c = this.units.get(id); if (c && unitDef(c.t).cls.includes('trade')) { c.x = u.x; c.y = u.y; } }
   }
 
   private updateTrain(u: Unit, dt: number) {
@@ -2876,8 +2895,7 @@ export class Game {
       if (k === 1) u.ri!++;
       step -= d;
     }
-    // escorts and enemies go by where a trader is
-    for (const id of u.cargo!) { const c = this.units.get(id); if (c && unitDef(c.t).cls.includes('trade')) { c.x = u.x; c.y = u.y; } }
+    this.moveAboard(u);
   }
 
   /** The crew lays the next tile of track, or finds another way when something stands there. */
@@ -2902,14 +2920,15 @@ export class Game {
     u.lay = 0;
   }
 
-  /** Everyone gets off: at a station, or wherever the train had to stop. */
+  /** Everyone gets off: at a station or Dock, or wherever the train (or trade ferry) had to stop. */
   private trainStops(u: Unit, text?: string, at?: Building) {
     if (text) this.events.push({ k: 'msg', o: u.o, to: u.o, text });
+    const [x, y] = at?.t === 'dock' ? this.quay(at, false) ?? this.bcenter(at) : [u.x + (at ? 1 : 0), u.y];
     for (const id of u.cargo!) {
       const c = this.units.get(id);
       if (!c) continue;
       c.inside = undefined;
-      const f = nearestFree(this.grid, u.x + (at ? 1 : 0), u.y, false, 10, this.alliedFn(c.o)) ?? [u.x, u.y];
+      const f = nearestFree(this.grid, x, y, false, 10, this.alliedFn(c.o)) ?? [u.x, u.y];
       c.x = c.px = f[0] + (this.rnd() - 0.5) * 0.3; c.y = c.py = f[1] + (this.rnd() - 0.5) * 0.3;
       if (at?.rally && at.o === c.o && !c.task) c.task = { k: 'move', x: at.rally.x, y: at.rally.y };
     }
@@ -2941,11 +2960,69 @@ export class Game {
       u.anim = 'idle';
       if (this.trainAt(a!)) return true; // the train before is still leaving
       const route = this.railRoute(u.o, z!, this.platform(a!), true);
-      const escort = this.guardsOf(u).filter((v) => !v.inside && Math.hypot(v.x - u.x, v.y - u.y) < 6).slice(0, 19);
-      if (route) this.startTrain(u.o, z!, route, [u.id, ...escort.map((v) => v.id)]);
+      if (route) this.startTrain(u.o, z!, route, this.party(u));
     }
     t.st = null; u.path = null;
     return !!u.inside;
+  }
+
+  // ------------------------------------------------------------------ trade ferry
+
+  /** To an ally overseas: the Dock where a trader goes aboard, and the Dock from which it reaches a Market of player `o`. */
+  private seaLeg(u: Unit, o: number): [number, number] | null {
+    if (unitDef(u.t).naval) return null;
+    const docks = [...this.buildings.values()].filter((b) => b.t === 'dock' && b.done && this.allied(b.o, u.o));
+    const ends = docks.flatMap((z) => {
+      const shore = this.quay(z, false), stop = shore && this.tradeStop(u, o, ...shore);
+      return stop ? [{ z, d: this.distTo(...shore!, stop) }] : [];
+    });
+    let best = Infinity, leg: [number, number] | null = null;
+    for (const a of docks) {
+      const sea = this.quay(a, true);
+      if (!sea || !this.sameRegion(u.x, u.y, this.stopGoal(u, a), false)) continue;
+      for (const { z, d } of ends) {
+        const way = this.distTo(u.x, u.y, a) + this.distTo(...sea, z) + d;
+        if (z === a || way >= best || !this.sameRegion(...sea, this.stopGoal(u, z), true)) continue;
+        best = way; leg = [a.id, z.id];
+      }
+    }
+    return leg;
+  }
+
+  /** Where one gets off (or a ship casts off) at a Dock: the most open tile around it, never a puddle or a nook behind it. */
+  private quay(b: Building, naval: boolean): [number, number] | null {
+    const g = this.grid, s = this.bsize(b), al = this.alliedFn(b.o);
+    const free = (x: number, y: number) => g.inb(x, y) && (naval ? g.waterOk(y * g.size + x) : g.landOk(y * g.size + x, al));
+    let best: [number, number] | null = null, most = 0;
+    for (let y = b.y - 2; y < b.y + s + 2; y++) for (let x = b.x - 2; x < b.x + s + 2; x++) {
+      if (!free(x, y)) continue;
+      let n = 0;
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) if (free(x + dx, y + dy)) n++;
+      if (n > most) { most = n; best = [x + 0.5, y + 0.5]; }
+    }
+    return best;
+  }
+
+  /** A Trade Cog takes the trader and its escort from Dock to Dock, like a train between stations. */
+  private startTradeFerry(u: Unit, from: Building, to: Building) {
+    const [x, y] = this.quay(from, true) ?? this.bcenter(from);
+    const ship = this.spawnUnit('trade_cog', u.o, x, y);
+    ship.to = to.id;
+    this.board(ship, this.party(u));
+  }
+
+  private updateTradeFerry(u: Unit, dt: number, speed: number) {
+    let to = this.buildings.get(u.to!);
+    if (!to || !this.allied(to.o, u.o)) {
+      // that Dock is gone: make for the nearest other one, or else for the shore
+      to = [...this.buildings.values()].filter((b) => b.t === 'dock' && b.done && this.allied(b.o, u.o) && this.sameRegion(u.x, u.y, this.stopGoal(u, b), true))
+        .sort((a, b) => this.distTo(u.x, u.y, a) - this.distTo(u.x, u.y, b))[0];
+      if (to) { u.to = to.id; u.path = null; }
+    }
+    const [x, y] = to ? this.bcenter(to) : nearestFree(this.grid, u.x, u.y, false, this.grid.size, this.alliedFn(u.o)) ?? [u.x, u.y];
+    const r = this.goTo(u, to ? this.stopGoal(u, to) : { x0: x, y0: y, x1: x, y1: y, range: 2 }, dt, speed);
+    if (r === 'arrived' || (r === 'blocked' && !to)) this.trainStops(u, undefined, to);
+    else this.moveAboard(u);
   }
 
   cmdStop(o: number, ids: number[]) {
@@ -2980,7 +3057,7 @@ export class Game {
         continue;
       }
       if (b && this.canGarrison(u, b)) this.assign(u, { k: 'garrison', id: bid }, false);
-      else if (ship && ship.cargo && ship.t !== 'train' && !unitDef(u.t).naval) this.assign(u, { k: 'garrison', id: bid }, false);
+      else if (ship && ship.cargo && ship.to === undefined && !unitDef(u.t).naval) this.assign(u, { k: 'garrison', id: bid }, false);
     }
   }
 
@@ -3278,13 +3355,13 @@ export class Game {
   }
 
   /** Where a trader loads and unloads at player o: the nearest Market (else Town Center), ships at a Dock. */
-  private tradeStop(u: Unit, o: number): Building | null {
+  private tradeStop(u: Unit, o: number, x = u.x, y = u.y): Building | null {
     const naval = !!unitDef(u.t).naval;
     let best: Building | null = null, bd = Infinity;
     for (const b of this.buildings.values()) {
       if (b.o !== o || !b.done || (naval ? b.t !== 'dock' : b.t !== 'market' && b.t !== 'town_center')) continue;
-      const d = this.distTo(u.x, u.y, b) + (b.t === 'town_center' ? 1e5 : 0);
-      if (d >= bd || !this.sameRegion(u.x, u.y, this.stopGoal(u, b), naval)) continue;
+      const d = this.distTo(x, y, b) + (b.t === 'town_center' ? 1e5 : 0);
+      if (d >= bd || !this.sameRegion(x, y, this.stopGoal(u, b), naval)) continue;
       bd = d; best = b;
     }
     return best;
@@ -3299,24 +3376,29 @@ export class Game {
     const t = u.task!, me = this.players[u.o];
     const say = (text: string) => this.events.push({ k: 'msg', o: u.o, to: u.o, text });
     const quit = (text: string) => { this.endTask(u); say(text); };
-    const leave = (sub: number) => { u.sub = sub; t.id = undefined; t.st = undefined; t.tries = undefined; t.wait = undefined; u.path = null; };
+    const leave = (sub: number) => { u.sub = sub; t.id = undefined; t.sea = undefined; t.st = undefined; t.tries = undefined; t.wait = undefined; u.path = null; };
     // no way on to the ally: bring the cargo back home; no way home: stop where it stands
     const giveUp = (text: string) => { if (u.sub !== 1) { quit(text); return; } say(text); t.home = true; leave(2); };
     const ally = this.players[t.to ?? 0];
     if (!t.home && ally.defeated) { say(`${ally.name} is out of the game: your trader comes home.`); t.home = true; leave(2); }
     const host = u.sub === 1 ? ally : me, naval = !!unitDef(u.t).naval;
-    const noWay = naval ? `${ally.name} has no Dock that your Trade Cog can reach.` : `No way by land to a Market or Town Center of ${ally.name}. Overseas, trade by Trade Cog from Dock to Dock.`;
-    // setting out: don't load anything for an ally on another island
-    if (!t.home && u.sub === 0 && !t.id && !this.tradeStop(u, ally.id)) { quit(noWay); return; }
+    const noWay = naval ? `${ally.name} has no Dock that your Trade Cog can reach.` : `No way to a Market or Town Center of ${ally.name}. Overseas, you both need a Dock.`;
+    // setting out: don't load anything for an ally out of reach
+    if (!t.home && u.sub === 0 && !t.id && !this.tradeStop(u, ally.id) && !this.seaLeg(u, ally.id)) { quit(noWay); return; }
     let b = t.id ? this.buildings.get(t.id) : undefined;
-    if (!b || !b.done || b.o !== host.id) {
+    if (!b || !b.done || (t.sea ? !this.allied(b.o, u.o) : b.o !== host.id)) {
       b = this.tradeStop(u, host.id) ?? undefined;
+      const leg = b ? null : this.seaLeg(u, host.id);
+      t.sea = leg?.[1];
+      if (leg) b = this.buildings.get(leg[0]);
       if (!b) { giveUp(host === me ? `Your trader finds no ${naval ? 'Dock' : 'Market or Town Center'} to unload at.` : noWay); return; }
       t.id = b.id;
     }
     if (t.st === undefined) t.st = naval ? null : this.railLeg(u, b);
     if (t.st && this.boardTrain(u, dt, speed)) return;
-    const r = this.goTo(u, this.stopGoal(u, b), dt, speed);
+    const goal = this.stopGoal(u, b);
+    if (t.sea) goal.range += 1.2; // a station may stand between the shore and the Dock
+    const r = this.goTo(u, goal, dt, speed);
     if (r === 'blocked') {
       u.stuck = 0; u.path = null;
       t.tries = (t.tries ?? 0) + 1;
@@ -3326,6 +3408,12 @@ export class Game {
     if (r !== 'arrived') return;
     u.anim = 'idle';
     t.tries = undefined;
+    if (t.sea) {
+      const to = this.buildings.get(t.sea);
+      if (to) this.startTradeFerry(u, b, to);
+      t.id = t.sea = t.st = undefined; // from the other Dock it goes on by land
+      return;
+    }
     t.wait = (t.wait ?? 0) + dt;
     if (t.wait < TRADE.loading) return;
     // unload

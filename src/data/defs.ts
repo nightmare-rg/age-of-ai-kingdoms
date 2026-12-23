@@ -163,7 +163,7 @@ export const UNITS: Record<UnitKey, UnitDef> = {
   transport_ship: U({ name: 'Transport Ship', desc: 'Carries up to 5 land units across water.', cls: ['ship'], hp: 100, speed: 1.45, atk: 0, armor: [4, 8], cost: { wood: 125 }, time: 46, at: 'dock', age: 1, line: 'transport', naval: true, radius: 0.6, cargo: 5, los: 5 }),
   trade_cog: U({ name: 'Trade Cog', desc: 'Carries up to 200 resources between your Dock and an ally\'s Dock. Enemies who sink it get the cargo. Select warships and tap it: they escort it.', cls: ['ship', 'trade'], hp: 100, speed: 1.3, atk: 0, armor: [0, 6], cost: { wood: 100, gold: 50 }, time: 36, at: 'dock', age: 2, naval: true, radius: 0.5 }),
 
-  trade_cart: U({ name: 'Trader', desc: 'Travelling merchant. Carries up to 200 resources between you and an ally. Enemies who catch it get the cargo. Select riders and tap it: they escort it.', cls: ['trade'], hp: 100, speed: 1.1, atk: 0, armor: [0, 1], cost: { wood: 100, gold: 50 }, time: 36, at: 'market', age: 2, radius: 0.36, los: 5 }),
+  trade_cart: U({ name: 'Trader', desc: 'Travelling merchant. Carries up to 200 resources between you and an ally. Overseas, a ship takes it from your Dock to an allied Dock. Enemies who catch it get the cargo. Select riders and tap it: they escort it.', cls: ['trade'], hp: 100, speed: 1.1, atk: 0, armor: [0, 1], cost: { wood: 100, gold: 50 }, time: 36, at: 'market', age: 2, radius: 0.36, los: 5 }),
 
   // ---- Infantry ----
   militia: U({ name: 'Militia', desc: 'Basic swordsman.', cls: ['infantry'], hp: 40, speed: 0.9, atk: 4, armor: [0, 1], cost: { food: 60, gold: 20 }, time: 21, at: 'barracks', age: 1, line: 'sword' }),

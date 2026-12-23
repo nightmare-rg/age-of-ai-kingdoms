@@ -715,7 +715,7 @@ for (const [mapType, size, n, far] of [['islands', 120, 2, 15], ['islands', 256,
   ok(!trains().length && there.every((u) => !u.inside && u.dead === undefined), 'Destination destroyed: the train stops and everyone gets off');
   const isle = base('islands'); isle.startAge = 6;
   const gi = fresh(isle);
-  ok(gi.buildBlock(gi.human, 'train_station') !== null && g.buildBlock(me, 'train_station') === null, 'No Train Station on island maps');
+  ok(gi.buildBlock(gi.human, 'train_station') === null, 'Train Stations on island maps too');
   const s6 = base('coastal'); s6.startAge = 6;
   const g6 = fresh(s6);
   ok(g6.players[g6.human].age === 6, 'A game can start in the Industrial Age');
