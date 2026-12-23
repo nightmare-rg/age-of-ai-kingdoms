@@ -27,6 +27,7 @@ jobs:
       - run: npm run check:lobby
         env:
           SHOTS: shots
+      - run: npm run check:autosave
       - run: npm run check:devices
         env:
           SHOTS: shots
