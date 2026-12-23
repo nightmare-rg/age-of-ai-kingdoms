@@ -13,6 +13,10 @@ Im Spiel gilt: Pause (Knopf oder Taste P) hält das Spiel für alle an, fortsetz
 
 Verliert ein Gerät die Verbindung (iPad gesperrt, WLAN weg), pausiert das Spiel mit „Waiting for …“. Das Gerät kommt über **LAN Multiplayer** wieder auf seinen Platz. Hat das Gerät seinen Speicher verloren (anderer Browser, privates Fenster), bietet die Lobby **Play as …** für den freien Platz an.
 
+### Einzelspieler
+
+Auch Einzelspieler-Partien speichert der Host jede Minute mit, zusätzlich zum Browser. Vergisst ein Browser seine Daten (Kinder-Browser, privates Fenster), bietet das Hauptmenü nach dem Neuladen trotzdem **Continue** an, und zwar die letzte Partie von einem Browser gleicher Art. **Load Game** listet die letzten 20 Partien aller Geräte im Netz. Die Dateien liegen unter `saves/solo/`. Über den Internet-Port gibt es das nicht.
+
 ## Aufbau
 
 - Der Server (`server/server.ts`) rechnet die Partie, die Browser zeigen nur an und schicken Befehle. Grund: Safari und Chrome rechnen Gleitkomma-Mathematik nicht garantiert gleich, deshalb kein Lockstep.
@@ -36,7 +40,7 @@ ssh <user>@<host> 'cat > /volume1/docker/kingdoms-lan/src.tgz' < /tmp/kingdoms.t
 ssh <user>@<host> 'cd /volume1/docker/kingdoms-lan && tar -xzf src.tgz && rm src.tgz && docker compose up -d --build'
 ```
 
-Tablets und Handys testen: `npm run build && npm run check:devices` prüft auf nachgebildeten iPads, Android-Tablets und Handys (hoch und quer), ob der Chat mit eingeblendeter Bildschirmtastatur bedienbar ist. `npm run check:lobby` spielt den Lobby-Chat mit zwei Browsern durch. `npm run check:android` prüft die Bedienung in echtem Chrome mit echter Bildschirmtastatur auf einem Android-Emulator oder angeschlossenen Gerät. Alles läuft bei jedem Pull Request automatisch.
+Tablets und Handys testen: `npm run build && npm run check:devices` prüft auf nachgebildeten iPads, Android-Tablets und Handys (hoch und quer), ob der Chat mit eingeblendeter Bildschirmtastatur bedienbar ist. `npm run check:lobby` spielt den Lobby-Chat mit zwei Browsern durch. `npm run check:android` prüft die Bedienung in echtem Chrome mit echter Bildschirmtastatur auf einem Android-Emulator oder angeschlossenen Gerät. `npm run check:autosave` prüft das Speichern im Einzelspieler. Alles läuft bei jedem Pull Request automatisch.
 
 Lokal ohne Docker: `npm run build && npm run host` (Port 5300).
 

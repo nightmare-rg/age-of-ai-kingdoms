@@ -9,6 +9,7 @@ import { extname, join, normalize, resolve, sep } from 'node:path';
 import { networkInterfaces } from 'node:os';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { AttemptLimiter, clientIp, makeCode, normalizeCode, RateLimit, sameSecret } from './gate';
+import { soloSaves } from './solo';
 import { Game, TICK, type SaveData } from '../src/sim/game';
 import type { Settings } from '../src/sim/types';
 import { BUILDINGS, CIV_LIST, POP_CAPS, RES, TECH_BY_ID, UNITS } from '../src/data/defs';
@@ -100,6 +101,7 @@ export async function startHost(opts: HostOptions) {
   let errorPause = '';
   let timer: ReturnType<typeof setInterval> | null = null;
   const saveDir = opts.saveDir ? resolve(opts.saveDir) : null;
+  const solo = saveDir ? soloSaves(join(saveDir, 'solo')) : null;
   let saves: SaveInfo[] = [];
   const net = opts.internet;
   if (net?.key && net.key.length < 16) throw new Error('HOST_KEY is too short: use at least 16 random characters.');
@@ -556,6 +558,7 @@ export async function startHost(opts: HostOptions) {
       res.end(JSON.stringify(internet ? { v: NET_VERSION, internet } : { v: NET_VERSION, phase: game ? 'game' : 'lobby', players: slots.length }));
       return;
     }
+    if (solo && !internet && /^\/mp\/solo(\/|$)/.test(url.pathname)) { await solo(req, res, url.pathname.slice('/mp/solo'.length)); return; }
     if (!dist) { res.writeHead(404); res.end(); return; }
     let rel: string;
     try { rel = decodeURIComponent(url.pathname); } catch { res.writeHead(400); res.end(); return; }

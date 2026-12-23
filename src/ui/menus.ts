@@ -3,6 +3,7 @@ import type { Settings } from '../sim/types';
 import { applyAudioSettings, audioSettings, music, play } from '../audio/sfx';
 import { SAVE_KEYS, type App } from './app';
 import { NetClient, netName, setNetName } from '../net/client';
+import { listSolo, UA, type SaveMeta } from '../net/solo';
 import type { LobbyState } from '../net/protocol';
 
 interface SetupPlayer { civ: CivId | 'random'; human: boolean; team: number; diff: number; color: number; name: string }
@@ -29,6 +30,7 @@ const DIFF_DESC = [
   'Relentless: very fast decisions, +40% gathering, early and growing attacks.',
 ];
 const SETUP_KEY = 'aoak-setup';
+const continueLabel = (m: SaveMeta) => `Continue <small style="opacity:.7">(${fmtTime(m.time)}, ${AGE_NAMES[m.age]})</small>`;
 
 export class Menus {
   app: App;
@@ -77,7 +79,7 @@ export class Menus {
       <h1>Age of AI: Kingdoms</h1>
       <div class="sub">A real-time strategy game of four ages</div>
       <div class="menu-btns">
-        ${auto ? `<button class="btn primary" id="m-continue">Continue <small style="opacity:.7">(${fmtTime(auto.time)}, ${AGE_NAMES[auto.age]})</small></button>` : ''}
+        <button class="btn primary${auto ? '' : ' hidden'}" id="m-continue">${auto ? continueLabel(auto) : ''}</button>
         <button class="btn ${auto ? '' : 'primary'}" id="m-new">New Game</button>
         <button class="btn hidden" id="m-lan">LAN Multiplayer <small style="opacity:.7">(beta)</small></button>
         <button class="btn" id="m-load">Load Game</button>
@@ -87,14 +89,25 @@ export class Menus {
         <div class="sub hidden" id="m-lan-info" style="font-size:12px;opacity:.75;max-width:340px">Multiplayer (beta) needs the host server from the project, in your own network or on a server of yours.</div>
       </div>
       <div class="version">Single player vs AI · Built with Three.js · Inspired by Age of Empires II and <a style="color:#c8a060" href="https://github.com/alexvilelabah/age-of-ai" target="_blank" rel="noopener">Age of AI</a></div>`);
-    this.on('#m-continue', () => this.app.loadFrom(SAVE_KEYS[0]));
+    let remote = 0;
+    this.on('#m-continue', () => { if (remote) void this.app.loadSolo(remote); else this.app.loadFrom(SAVE_KEYS[0]); });
     this.on('#m-new', () => this.showSetup());
     this.on('#m-lan', () => this.app.openNet());
-    void NetClient.available().then((where) => {
+    void NetClient.available().then(async (where) => {
+      this.app.soloHost = where === 'lan';
       const btn = this.root.querySelector(where ? '#m-lan' : '#m-lan-info');
       if (!btn) return; // the menu was left in the meantime
       if (where === 'internet') btn.firstChild!.textContent = 'Internet Multiplayer ';
       btn.classList.remove('hidden');
+      // a browser that forgot its autosave: go on with the last game this kind of device saved on the host
+      if (auto || where !== 'lan') return;
+      const last = (await listSolo()).find((s) => s.ua === UA);
+      const cont = this.root.querySelector('#m-continue');
+      if (!last || !cont) return;
+      remote = last.id;
+      cont.innerHTML = continueLabel(last);
+      cont.classList.remove('hidden');
+      this.root.querySelector('#m-new')!.classList.remove('primary');
     });
     this.on('#m-load', () => this.showLoad(() => this.showMain()));
     this.on('#m-civs', () => this.showCivs());
@@ -302,14 +315,23 @@ export class Menus {
   }
 
   showLoad(back: () => void) {
+    const label = (m: SaveMeta) => `${CIVS[m.civ as CivId]?.name ?? ''} · ${fmtTime(m.time)} · ${AGE_NAMES[m.age]} · ${new Date(m.t).toLocaleString()}`;
     const slots = SAVE_KEYS.map((k, i) => {
       const m = this.app.saveMeta(k);
       if (!m) return '';
-      return `<button class="btn" data-k="${k}">${i === 0 ? 'Autosave' : 'Slot ' + i}: ${CIVS[m.civ as CivId]?.name ?? ''} · ${fmtTime(m.time)} · ${AGE_NAMES[m.age]} · ${new Date(m.t).toLocaleString()}</button>`;
+      return `<button class="btn" data-k="${k}">${i === 0 ? 'Autosave' : 'Slot ' + i}: ${label(m)}</button>`;
     }).join('');
-    this.open(`<h2>Load Game</h2><div class="menu-btns">${slots || '<div class="sub">No saved games yet.</div>'}<button class="btn" id="ld-back">Back</button></div>`, !!this.app.game);
+    this.open(`<h2>Load Game</h2><div class="menu-btns">${slots || '<div class="sub" id="ld-none">No saved games yet.</div>'}<button class="btn" id="ld-back">Back</button></div>`, !!this.app.game);
     this.on('[data-k]', (el) => this.app.loadFrom(el.dataset.k!));
     this.on('#ld-back', back);
+    if (!this.app.soloHost) return;
+    void listSolo().then((list) => {
+      const at = this.root.querySelector('#ld-back');
+      if (!at || !list.length) return;
+      this.root.querySelector('#ld-none')?.remove();
+      at.insertAdjacentHTML('beforebegin', '<div class="sub">Autosaves on the host, all devices</div>' + list.map((m) => `<button class="btn" data-solo="${m.id}">${label(m)}</button>`).join(''));
+      this.on('[data-solo]', (el) => void this.app.loadSolo(+el.dataset.solo!));
+    });
   }
 
   // ------------------------------------------------------------------ settings

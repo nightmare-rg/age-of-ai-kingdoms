@@ -12,6 +12,7 @@ import { Hud } from './hud';
 import { Input } from './input';
 import { Menus } from './menus';
 import { NetClient } from '../net/client';
+import { deleteSolo, getSolo, putSolo, type SaveMeta } from '../net/solo';
 import type { LobbyState } from '../net/protocol';
 
 export interface Cmd {
@@ -90,6 +91,8 @@ export class App {
   private lastT = 0;
   private autosaveT = 0;
   private saveWarned = false;
+  /** This page comes from a LAN host, which keeps single-player autosaves too. */
+  soloHost = false;
   private running = false;
   private overShown = false;
   private battleT = 0;
@@ -109,7 +112,7 @@ export class App {
     this.menus = new Menus(this);
     window.addEventListener('resize', () => this.renderer?.resize());
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden && this.game && !this.game.over && !this.net) this.saveTo(SAVE_KEYS[0]);
+      if (document.hidden && this.game && !this.game.over && !this.net) void this.autosave();
     });
     const unlock = () => { initAudio(); music.resume(); };
     window.addEventListener('pointerdown', unlock);
@@ -180,7 +183,7 @@ export class App {
 
   quitToMenu() {
     if (this.net) { this.leaveNet(); return; }
-    if (this.game && !this.game.over) this.saveTo(SAVE_KEYS[0]);
+    if (this.game && !this.game.over) void this.autosave();
     this.stop();
     this.menus.showMain();
     music.play('menu');
@@ -255,7 +258,9 @@ export class App {
       this.autosaveT += dt;
       if (this.autosaveT > 60) {
         this.autosaveT = 0;
-        if (!this.saveTo(SAVE_KEYS[0]) && !this.saveWarned) { this.saveWarned = true; this.hud.toast('Autosave failed: the storage of this browser is full.', 'bad', 6000); }
+        void this.autosave().then((ok) => {
+          if (!ok && !this.saveWarned) { this.saveWarned = true; this.hud.toast('Autosave failed: the storage of this browser is full.', 'bad', 6000); }
+        });
       }
     }
     this.processEvents();
@@ -287,7 +292,10 @@ export class App {
     if (g.over && !this.overShown) {
       this.overShown = true;
       setTimeout(() => this.menus.showGameOver(), 1500);
-      if (!this.net) try { localStorage.removeItem(SAVE_KEYS[0]); } catch { /* ignore */ }
+      if (!this.net) {
+        try { localStorage.removeItem(SAVE_KEYS[0]); } catch { /* ignore */ }
+        if (this.soloHost) void deleteSolo(g.settings.seed);
+      }
     }
   };
 
@@ -1118,17 +1126,32 @@ export class App {
 
   // ------------------------------------------------------------------ save / load
 
+  private currentMeta(): SaveMeta {
+    const g = this.game!, me = g.players[g.human];
+    return { t: Date.now(), civ: me.civ, time: g.time, map: g.settings.mapType, age: me.age };
+  }
+
   saveTo(key: string): boolean {
     if (!this.game) return false;
     try {
-      const data = this.game.save();
-      const meta = { t: Date.now(), civ: this.game.players[this.game.human].civ, time: this.game.time, map: this.game.settings.mapType, age: this.game.players[this.game.human].age };
-      localStorage.setItem(key, JSON.stringify({ meta, data }));
+      localStorage.setItem(key, JSON.stringify({ meta: this.currentMeta(), data: this.game.save() }));
       return true;
     } catch (e) {
       console.warn('save failed', e);
       return false;
     }
+  }
+
+  /** Save in this browser and, when there is one, on the LAN host. False if neither worked. */
+  private async autosave(): Promise<boolean> {
+    const g = this.game!;
+    const remote = this.soloHost && putSolo(g.settings.seed, this.currentMeta(), JSON.stringify(g.save()));
+    return this.saveTo(SAVE_KEYS[0]) || await remote;
+  }
+
+  async loadSolo(id: number) {
+    const data = await getSolo(id) as SaveData | undefined;
+    if (data) this.start(data.settings, data); else alert('This save could not be loaded.');
   }
 
   loadFrom(key: string): boolean {
@@ -1145,7 +1168,7 @@ export class App {
     }
   }
 
-  saveMeta(key: string): { t: number; civ: string; time: number; map: string; age: number } | null {
+  saveMeta(key: string): SaveMeta | null {
     try {
       const raw = localStorage.getItem(key);
       if (!raw) return null;

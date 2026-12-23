@@ -90,6 +90,7 @@ Setup and security notes: [docs/internet-multiplayer.md](docs/internet-multiplay
 All additions are by [nightmare-rg](https://github.com/nightmare-rg) on top of the original project:
 
 - **LAN multiplayer (beta)**: host-authoritative Node server (`server/`), lobby with teams, AI players you add or remove yourself, pause for all with an overlay, saving and loading, chat, rejoin after a lost connection, compressed state updates. Docker image for a home server or NAS.
+- **Single-player autosaves on the host**: when the page comes from the LAN host, single-player games are saved there every minute too. A browser that forgets its data (private window, children's browser) offers **Continue** again after a reload; **Load Game** lists the last 20 games of all devices.
 - **Internet multiplayer (beta)**: the lobby owner creates an invite code or link; guests join through a separate port and cannot change the game setup.
 - **Multiplayer chat** in the lobby and in the game, with name and time, on every device.
 - **Traders and Trade Cogs** exchange resources between allies in multiplayer, riders and warships escort them. Raided traders lose their cargo, a destroyed Town Center costs 25 % of the resources. See [above](#lan-multiplayer-beta).
@@ -140,6 +141,7 @@ npm run check:trade   # traders between allies, raids, Town Center loot
 npm run check:devices  # chat with the on-screen keyboard on simulated iPads, Android tablets and phones (after a build)
 npm run check:tradedevices  # a trade played by touch on simulated tablets and phones (after a build)
 npm run check:lobby    # lobby chat with two browsers (after a build)
+npm run check:autosave # single-player autosaves on the LAN host (after a build)
 npm run check:android  # the same on an Android emulator or connected device
 npm run check:wishes  # fish, moving on, regrowth, wall archers, Islands and team islands
 npm run check:perf    # path search, ships meeting head-on, size of saves on the biggest map
