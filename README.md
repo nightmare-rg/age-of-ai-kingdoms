@@ -14,7 +14,8 @@ This is a fork of [robjos1-coder/age-of-ai-kingdoms](https://github.com/robjos1-
 ## At a glance
 
 - Six ages up to the **Industrial Age**, 10 civilizations, about 60 unit types and 120 technologies
-- Railways whose trains lay their own track, steam ferries for 300 units
+- Railways whose trains lay their own track, steam ferries for 300 units, naval mines
+- Day, night and weather: rain, mist and snow, can be turned off per device
 - Single player against the AI, or **multiplayer** with friends and AI players in teams: in your own network, or over the internet with an invite code
 - Multiplayer extras: chat, traders and trade ships between allies with escorts, plunder
 - Maps up to 512 × 512, including Islands with the same land for every player; towns start near the coast on water maps
@@ -34,6 +35,10 @@ This is a fork of [robjos1-coder/age-of-ai-kingdoms](https://github.com/robjos1-
 | Train Station: the crew lays the track ahead of the train | The dots show the planned route to the other station |
 | ![Freight train with goods wagons](docs/screenshots/freight-train.jpg) | ![Steam Ferry next to a Transport Ship](docs/screenshots/steam-ferry.jpg) |
 | A trader's goods travel by freight train | Steam Ferry for up to 300 units, next to the old Transport Ship |
+| ![Industrial Age town at night with lit windows](docs/screenshots/night.jpg) | ![Snow-covered town](docs/screenshots/snow.jpg) |
+| Night: windows light up | Snow settles on roofs and ground |
+| ![Naval mines floating next to an Ironclad](docs/screenshots/naval-mines.jpg) | |
+| Naval mines: four of them, look closely | |
 
 ## LAN multiplayer (beta)
 
