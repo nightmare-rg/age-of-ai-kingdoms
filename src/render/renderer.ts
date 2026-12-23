@@ -11,10 +11,14 @@ import { MOUNTED, QUADS, RIGGED, TAG } from './people';
 import { CLIP, QCLIP, makeRigMaterial } from './rig';
 import { Terrain, WATER_Y } from './terrain';
 import './grading';
+import { Precipitation } from './precipitation';
+import { DAYLIGHT, skyAt, type Sky } from './weather';
 import { RealismAssets, groundDetail, makeRealismMaterial } from './realism';
 
 export type Quality = 'low' | 'medium' | 'high';
 const GROUND_DETAIL: Record<Quality, number> = { low: -1, medium: 0, high: 1 };
+/** Share of the rain drops and snow flakes drawn. */
+const DROPS: Record<Quality, number> = { low: 0.35, medium: 0.6, high: 1 };
 
 interface Particle {
   key: string;
@@ -42,6 +46,11 @@ const tmpC = new THREE.Color();
 const tmpM = new THREE.Matrix4();
 const tmpQ = new THREE.Quaternion();
 const tmpS = new THREE.Vector3();
+const UP = new THREE.Vector3(0, 1, 0);
+const C_LOW_SUN = new THREE.Color('#ff9a52');
+const C_MOON = new THREE.Color('#9db8ff');
+const C_NIGHT_SKY = new THREE.Color('#7390d8');
+const C_NIGHT_AIR = new THREE.Color('#1c2a44');
 const C_SEL = new THREE.Color('#5dff6a');
 const C_ENEMY = new THREE.Color('#ff4a3d');
 const C_ALLY = new THREE.Color('#5ad0ff');
@@ -73,6 +82,7 @@ export class Renderer {
   fog: FogUniforms = {
     fogMap: { value: null }, fogSize: { value: 1 }, cloudMap: { value: makeCloudTexture() }, cloudT: { value: 0 },
     atmosphere: { hazeColor: { value: new THREE.Color('#c8d6d8').convertLinearToSRGB() }, hazeNear: { value: 78 }, hazeRange: { value: 15 }, hazeStrength: { value: 0 } },
+    sky: { lampLight: { value: 0 }, mist: { value: 0 }, snowCover: { value: 0 }, wetness: { value: 0 } },
   };
   game: Game;
   quality: Quality = 'high';
@@ -80,6 +90,12 @@ export class Renderer {
   fullRes = false;
   realism = true;
   haze = true;
+  /** Day, night and weather; off: always the same daylight. */
+  weather = true;
+  sky: Sky = DAYLIGHT;
+  private precipitation: Precipitation;
+  private sunAt = { x: 0, y: 0, z: 0 };
+  private lampsOn = false;
   private realismAssets: RealismAssets | null = null;
   private wind = { value: 0 };
   get ready(): Promise<void> { return this.realismAssets?.ready ?? Promise.resolve(); }
@@ -126,7 +142,7 @@ export class Renderer {
   }
   biome: string;
 
-  constructor(canvas: HTMLCanvasElement, game: Game, view: ViewState, quality: Quality, realism = true, haze = true, perspective = true) {
+  constructor(canvas: HTMLCanvasElement, game: Game, view: ViewState, quality: Quality, realism = true, haze = true, perspective = true, weather = true) {
     this.canvas = canvas;
     this.game = game;
     this.view = view;
@@ -134,6 +150,7 @@ export class Renderer {
     groundDetail.value = GROUND_DETAIL[quality];
     this.realism = realism;
     this.haze = haze;
+    this.weather = weather;
     this.gl = new THREE.WebGLRenderer({ canvas, antialias: quality !== 'low', powerPreference: 'high-performance' });
     this.gl.outputColorSpace = THREE.SRGBColorSpace;
     this.gl.toneMapping = THREE.ACESFilmicToneMapping;
@@ -159,7 +176,7 @@ export class Renderer {
     this.realismAssets = realism ? new RealismAssets(this.gl, this.scene, quality) : null;
     this.trackAssets();
     const lit = this.realismAssets ? makeRealismMaterial(this.realismAssets.model, this.fog, this.wind) : new THREE.MeshLambertMaterial({ vertexColors: true });
-    if (!realism) applyFog(lit, this.fog);
+    if (!realism) applyFog(lit, this.fog, 'model');
     this.mats = {
       lit,
       unlit: new THREE.MeshBasicMaterial({ vertexColors: false, transparent: true, opacity: 0.9, depthWrite: false }),
@@ -171,6 +188,8 @@ export class Renderer {
     this.batches.setShadows(quality !== 'low');
     this.biome = game.settings.mapType === 'oasis' ? 'palm' : game.settings.mapType === 'arabia' ? 'arid' : '';
     this.terrain = new Terrain(this.scene, game.grid, this.fog, this.biome === 'palm', this.realismAssets?.ground, this.biome === '', this.biome === 'arid', quality === 'low');
+    this.precipitation = new Precipitation(this.fog);
+    this.scene.add(this.precipitation.mesh);
     this.configureLighting();
     for (const p of game.players) this.teamColors[p.id] = new THREE.Color(p.color);
     this.resize();
@@ -216,6 +235,10 @@ export class Renderer {
     this.updateCamera();
   }
 
+  setWeather(on: boolean) {
+    this.weather = on;
+  }
+
   setHaze(on: boolean) {
     this.haze = on;
     this.updateAtmosphere();
@@ -237,7 +260,7 @@ export class Renderer {
     this.realismAssets = this.realism ? new RealismAssets(this.gl, this.scene, this.quality) : null;
     this.trackAssets();
     const lit = this.realismAssets ? makeRealismMaterial(this.realismAssets.model, this.fog, this.wind) : new THREE.MeshLambertMaterial({ vertexColors: true });
-    if (!this.realism) applyFog(lit, this.fog);
+    if (!this.realism) applyFog(lit, this.fog, 'model');
     this.mats.lit = lit;
     this.batches = new Batches(this.scene, this.mats, this.fog, this.realism, this.realismAssets?.model, this.wind);
     this.batches.setShadows(this.quality !== 'low');
@@ -250,12 +273,7 @@ export class Renderer {
     // Realistic mode is graded towards AoE4: warm golden sun, cool blue sky fill, rich saturation.
     this.gl.toneMapping = this.realism ? THREE.CustomToneMapping : THREE.ACESFilmicToneMapping;
     this.gl.toneMappingExposure = this.realism ? 1.0 : 1.15;
-    this.hemi.intensity = this.realism ? 0.85 : 1.25;
-    this.hemi.color.set(this.realism ? '#a9c9ff' : '#dbeeff');
     this.hemi.groundColor.set(this.realism ? '#56622f' : '#5a4a32');
-    this.sun.intensity = this.realism ? 3.4 : 2.4;
-    this.sun.color.set(this.realism ? '#ffe0b2' : '#fff1d6');
-    this.scene.environmentIntensity = 0.6;
     const sm = this.shadowResolution();
     if (this.sun.shadow.map && this.sun.shadow.mapSize.x !== sm) {
       this.sun.shadow.map.dispose();
@@ -264,8 +282,49 @@ export class Renderer {
     this.sun.shadow.mapSize.set(sm, sm);
     this.sun.shadow.normalBias = this.realism ? 0.015 : 0.03;
     this.sun.shadow.radius = this.realism ? 2 : 1;
-    this.scene.background = this.realism ? new THREE.Color('#9fc1dd') : SKY;
+    this.scene.background = new THREE.Color();
     this.updateAtmosphere();
+    this.applySky();
+  }
+
+  /** Lights, colours and surfaces for the time of day and the weather. */
+  private applySky() {
+    const g = this.game, real = this.realism;
+    const s = this.sky = this.weather ? skyAt(g.settings.seed, g.time, g.settings.mapType) : DAYLIGHT;
+    const dull = 1 - 0.6 * s.cloud;
+    // the moon stands in for the sun at night: one light, one shadow map
+    this.sun.intensity = (real ? 3.4 : 2.4) * (s.sun * dull + s.moon * (0.3 - 0.12 * s.cloud));
+    this.sun.color.set(real ? '#ffe0b2' : '#fff1d6').lerp(C_LOW_SUN, s.glow * 0.55 * (1 - s.cloud));
+    if (s.moon > 0) this.sun.color.set(C_MOON);
+    this.hemi.intensity = (real ? 0.85 : 1.25) * (1 + 0.2 * s.cloud) * (1 - 0.3 * s.night);
+    this.hemi.color.set(real ? '#a9c9ff' : '#dbeeff').lerp(C_NIGHT_SKY, s.night * 0.85);
+    this.scene.environmentIntensity = 0.6 * (1 - 0.62 * s.night);
+    (this.scene.background as THREE.Color).set(real ? '#9fc1dd' : SKY).lerp(C_NIGHT_AIR, s.night * 0.85);
+    this.fog.atmosphere!.hazeColor.value.set('#c8d6d8').lerp(C_NIGHT_AIR, s.night * 0.85).convertLinearToSRGB();
+    const u = this.fog.sky!;
+    u.lampLight.value = s.night; u.mist.value = s.mist; u.snowCover.value = s.cover; u.wetness.value = s.wet;
+    // the way of the sun: low in the morning and evening, always from the side the shadows were made for
+    const turn = this.weather ? (s.path - 0.5) * 1.7 : 0, rise = this.weather ? (s.moon > 0 ? 0.85 : 0.5 + 0.38 * Math.sin(Math.PI * s.path)) : 0;
+    const sd = real ? tmpV.set(-0.62, 0.74, 0.42).normalize() : tmpV.set(-0.55, 1, 0.35).normalize();
+    if (this.weather) {
+      const flat = Math.cos(rise) / Math.hypot(sd.x, sd.z);
+      sd.set(sd.x * flat, Math.sin(rise), sd.z * flat).applyAxisAngle(UP, turn);
+    }
+    const { x, y, z } = this.sunAt;
+    this.sun.position.set(x + sd.x * 70, y + sd.y * 70, z + sd.z * 70);
+    this.sun.target.position.set(x, y, z);
+    if (this.lampsOn !== s.night > 0) { this.lampsOn = s.night > 0; this.lastFog = -1; }
+  }
+
+  /** Finished buildings that light up their surroundings at night. */
+  private *lamps(): Generator<[number, number, number]> {
+    const g = this.game;
+    for (const b of g.buildings.values()) {
+      const def = buildingDef(b.t);
+      if (!b.done || def.wall || b.t === 'farm' || b.t === 'rail_track' || !g.canSee(b)) continue;
+      const [x, y] = g.bcenter(b);
+      yield [x, y, g.bsize(b) * 0.7 + 1.6];
+    }
   }
 
   private shadowResolution() {
@@ -336,10 +395,7 @@ export class Renderer {
     x0 = Math.max(x0, this.tx - lim); x1 = Math.min(x1, this.tx + lim); y0 = Math.max(y0, this.tz - lim); y1 = Math.min(y1, this.tz + lim);
     this.bounds = { x0: x0 - 4, y0: y0 - 4, x1: x1 + 4, y1: y1 + 6 };
     // sun follows the visible area: a lowish warm sun gives long, readable shadows
-    const sd = this.realism ? new THREE.Vector3(-0.62, 0.74, 0.42).normalize() : new THREE.Vector3(-0.55, 1, 0.35).normalize();
-    const scx = (x0 + x1) / 2, scz = (y0 + y1) / 2;
-    this.sun.position.set(scx + sd.x * 70, ty + sd.y * 70, scz + sd.z * 70);
-    this.sun.target.position.set(scx, ty, scz);
+    this.sunAt = { x: (x0 + x1) / 2, y: ty, z: (y0 + y1) / 2 };
     const r = Math.max(x1 - x0, y1 - y0) * 0.62 + 3;
     const sc = this.sun.shadow.camera;
     sc.left = -r; sc.right = r; sc.top = r; sc.bottom = -r; sc.near = 1; sc.far = 180;
@@ -812,9 +868,11 @@ export class Renderer {
     this.terrain.animate(this.time);
     this.wind.value = this.time;
     this.fog.cloudT.value = this.time;
+    this.applySky();
+    this.precipitation.update(this.sky, this.time, this.tx, g.grid.h(this.tx, this.tz), this.tz, this.zoom, this.width / this.height, this.height, DROPS[this.quality]);
     if (this.lastFog !== g.visVersion) {
       this.lastFog = g.visVersion;
-      this.terrain.updateFog(g.explored, g.visible, this.wornTiles());
+      this.terrain.updateFog(g.explored, g.visible, this.wornTiles(), this.lampsOn ? this.lamps() : []);
     }
     B.begin();
     const sel = this.view.selection;
@@ -1045,7 +1103,12 @@ export class Renderer {
     }
 
     B.end();
-    if (this.terrain.realisticWater && this.terrain.waterInView(b.x0, b.y0, b.x1, b.y1)) this.terrain.realisticWater.reflect(this.gl, this.scene, this.camera, this.quality);
+    if (this.terrain.realisticWater && this.terrain.waterInView(b.x0, b.y0, b.x1, b.y1)) {
+      const falling = this.precipitation.mesh.visible;
+      this.precipitation.mesh.visible = false;
+      this.terrain.realisticWater.reflect(this.gl, this.scene, this.camera, this.quality);
+      this.precipitation.mesh.visible = falling;
+    }
     // medium: shadows every other frame; the eye doesn't notice, tablets save a sixth of the frame
     this.gl.shadowMap.autoUpdate = this.quality === 'high';
     if (this.quality === 'medium' && this.frameNo++ % 2 === 0) this.gl.shadowMap.needsUpdate = true;
@@ -1251,6 +1314,7 @@ export class Renderer {
   dispose() {
     this.batches.dispose();
     this.terrain.dispose(this.scene);
+    this.precipitation.dispose();
     this.iconRT?.dispose();
     for (const material of Object.values(this.mats)) material.dispose();
     this.realismAssets?.dispose();

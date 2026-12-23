@@ -42,6 +42,8 @@ export interface Prefs {
   quality: Quality;
   realism: boolean;
   haze: boolean;
+  /** Day and night, rain, mist and snow. */
+  weather: boolean;
   perspective: boolean;
   /** On-screen FPS / performance overlay. */
   showFps: boolean;
@@ -105,7 +107,7 @@ export class App {
 
   constructor() {
     this.canvas = document.getElementById('game') as HTMLCanvasElement;
-    this.prefs = { quality: defaultQuality(), realism: true, haze: true, perspective: true, showFps: false, fullRes: false, sfx: 0.7, music: 0.35, extraMusic: true, muted: false, speed: 1.7, showHotkeys: !isTouch(), edgeScroll: false, oneFinger: 'pan', twistRotate: true };
+    this.prefs = { quality: defaultQuality(), realism: true, haze: true, weather: true, perspective: true, showFps: false, fullRes: false, sfx: 0.7, music: 0.35, extraMusic: true, muted: false, speed: 1.7, showHotkeys: !isTouch(), edgeScroll: false, oneFinger: 'pan', twistRotate: true };
     try { Object.assign(this.prefs, JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}')); } catch { /* ignore */ }
     this.hud = new Hud(this);
     this.input = new Input(this);
@@ -136,7 +138,7 @@ export class App {
         if (token !== this.startToken) return;
         this.game = mirror ?? new Game(settings, save);
         this.view = { selection: new Set(), hover: 0, ghost: null, markers: [], flashIds: new Map() };
-        this.renderer = new Renderer(this.canvas, this.game, this.view, this.prefs.quality, this.prefs.realism, this.prefs.haze, this.prefs.perspective);
+        this.renderer = new Renderer(this.canvas, this.game, this.view, this.prefs.quality, this.prefs.realism, this.prefs.haze, this.prefs.perspective, this.prefs.weather);
         this.renderer.setFullRes(this.prefs.fullRes);
         await this.renderer.ready;
         if (token !== this.startToken) return;

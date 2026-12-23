@@ -48,6 +48,26 @@ const fakeViewport = () => {
   localStorage.setItem('aoak-prefs', JSON.stringify({ quality: 'low', muted: true }));
 };
 
+/** In the page: draws the match at noon, at night and in the rain and compares the pictures. */
+const nightAndRain = () => {
+  const { game, renderer: r } = window.app, gl = r.gl.getContext(), now = game.time, problems = [];
+  const at = (want) => {
+    for (game.time = 0; game.time < 40000; game.time += 30) { r.applySky(); if (want(r.sky)) break; }
+    Object.getPrototypeOf(r).render.call(r, 1, 0.03); // startMatch switched drawing off
+    const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight, px = new Uint8Array(w * h * 4);
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    let sum = 0, n = 0;
+    for (let i = 0; i < px.length; i += 4) { const v = px[i] + px[i + 1] + px[i + 2]; if (v) { sum += v / 3; n++; } }
+    return sum / n;
+  };
+  const day = at((s) => s.sun === 1 && !s.cloud), night = at((s) => s.moon === 1 && !s.cloud), share = night / day;
+  if (!(share > 0.35 && share < 0.8)) problems.push(`night is ${Math.round(share * 100)}% as bright as the day`);
+  at((s) => s.rain === 1);
+  if (!r.precipitation.mesh.visible) problems.push('no rain to be seen');
+  game.time = now;
+  return problems;
+};
+
 async function check(name) {
   const { defaultBrowserType, ...opts } = devices[name];
   const apple = defaultBrowserType === 'webkit';
@@ -60,6 +80,7 @@ async function check(name) {
     const p = await ctx.newPage();
     const errors = [];
     p.on('pageerror', (e) => errors.push(e.message));
+    p.on('console', (m) => { if (/shader error|program info log/i.test(m.text())) errors.push(m.text().slice(0, 300)); });
     await p.addInitScript(fakeViewport);
     await p.goto(`http://127.0.0.1:${host.port}`);
     await openLobby(p);
@@ -89,6 +110,7 @@ async function check(name) {
       if (SHOTS) await p.screenshot({ path: `${SHOTS}/${name.replace(/\W+/g, '-')}-lobby-${turn}.png` });
     }
     await startMatch(p);
+    report('night and rain', await p.evaluate(nightAndRain));
     for (const turn of ['portrait', 'landscape']) {
       const size = turn === 'portrait' ? { width: w, height: h } : { width: h, height: w };
       const kb = Math.round(size.height * KEYBOARD[turn]);

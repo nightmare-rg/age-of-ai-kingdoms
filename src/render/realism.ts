@@ -171,9 +171,9 @@ export function makeRealismMaterial(atlas: ScanAtlas, fog: FogUniforms | null, w
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, map: atlas.color, normalMap: atlas.normal, roughness: 0.95, metalness: 0, normalScale: new THREE.Vector2(0.65, 0.65) });
   material.onBeforeCompile = (shader) => {
     applyModelScans(shader, atlas, wind);
-    if (fog) applyFogToShader(shader, fog);
+    if (fog) applyFogToShader(shader, fog, 'model');
   };
-  material.customProgramCacheKey = () => `realism-model-v2-${!!fog}`;
+  material.customProgramCacheKey = () => `realism-model-v3-${!!fog}`;
   return material;
 }
 
@@ -265,8 +265,8 @@ export function makeGroundMaterial(atlas: ScanAtlas, mask: THREE.Texture, fog: F
           normal = normalize(tbn * mapN);
         }
       `);
-    applyFogToShader(shader, fog);
+    applyFogToShader(shader, fog, 'ground');
   };
-  material.customProgramCacheKey = () => 'realism-ground-v5';
+  material.customProgramCacheKey = () => 'realism-ground-v6';
   return material;
 }
