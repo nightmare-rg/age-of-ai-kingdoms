@@ -2,7 +2,7 @@
 
 import {
   AGE_NAMES,
-  BUILDINGS, CIVS, CIV_LIST, GATHER_RATE, GATHER_RES, LINES, NODE_DEFS, PLAYER_COLORS, RELIC_GOLD_PER_S, BANK_GOLD_PER_S, FACTORY_PER_S, RAIL_SPEED, RAIL_LAY, RES, TECH_BY_ID, TRADE, TRAIN_QUEUE_MAX, FISH_SHIP_CARRY, WALL_TOP,
+  BUILDINGS, CIVS, CIV_LIST, GATHER_RATE, GATHER_RES, LINES, NODE_DEFS, PLAYER_COLORS, RELIC_GOLD_PER_S, BANK_GOLD_PER_S, FACTORY_PER_S, RAIL_SPEED, RAIL_LAY, RES, TECH_BY_ID, TECHS, TRADE, TRAIN_QUEUE_MAX, FISH_SHIP_CARRY, WALL_TOP,
   buildingDef, unitDef,
   type BuildingKey, type CivId, type Cost, type GatherKind, type NodeKind, type Res, type UnitClass, type UnitKey,
 } from '../data/defs';
@@ -2369,7 +2369,7 @@ export class Game {
     }
   }
 
-  private completeTech(p: Player, id: string, b: Building) {
+  private completeTech(p: Player, id: string, b?: Building) {
     const t = TECH_BY_ID[id];
     // remember old max HP (before the tech counts) to scale current HP
     const oldHp = new Map<string, number>();
@@ -2383,7 +2383,7 @@ export class Game {
       p.stats.ageT[p.age] = this.time;
       this.events.push({ k: 'age', o: p.id, text: `${p.name} advanced to the ${AGE_NAMES[p.age]}.` });
     } else {
-      this.events.push({ k: 'research', o: p.id, t: id, text: this.isHuman(p.id) ? `${t.name} researched.` : undefined, x: b.x, y: b.y });
+      this.events.push({ k: 'research', o: p.id, t: id, text: this.isHuman(p.id) ? `${t.name} researched.` : undefined, x: b?.x, y: b?.y });
     }
     clearStatCache();
     if (t.upgrade) {
@@ -2407,6 +2407,23 @@ export class Game {
       const after = buildingStats(p, bb.t).hp;
       if (before !== undefined && after !== before) bb.hp = Math.max(1, bb.hp * (after / before));
     }
+  }
+
+  /** The 'einstein' cheat: every technology open to this civilization, up to the last age. */
+  private researchAll(p: Player) {
+    // research still in a queue would complete a second time
+    for (const b of this.buildings.values()) {
+      if (b.o !== p.id) continue;
+      for (const q of b.q) if (q.tech) this.refundQueue(b, q);
+      b.q = b.q.filter((q) => !q.tech);
+    }
+    const age = p.age, seen = this.events.length;
+    for (const t of [...TECHS].sort((a, b) => a.age - b.age)) {
+      if (p.techs.includes(t.id) || (t.civ && t.civ !== p.civ) || (t.isAge && t.isAge <= p.age)) continue;
+      this.completeTech(p, t.id);
+    }
+    this.events.length = seen; // one message instead of more than a hundred
+    if (p.age > age) this.events.push({ k: 'age', o: p.id, text: `${p.name} advanced to the ${AGE_NAMES[p.age]}.` });
   }
 
   private refundQueue(b: Building, q: QueueItemLike) {
@@ -3446,6 +3463,7 @@ export class Game {
       case 'marco': this.exploredOf(o)?.fill(1); return 'Map revealed';
       case 'polo': this.settings.reveal = this.settings.reveal === 'all' ? 'explored' : 'all'; this.exploredOf(o)?.fill(1); return this.settings.reveal === 'all' ? 'Fog of war removed' : 'Fog of war restored';
       case 'aegis': if (this.aegis.has(o)) this.aegis.delete(o); else this.aegis.add(o); return this.aegis.has(o) ? 'Aegis: instant build & train' : 'Aegis off';
+      case 'einstein': this.researchAll(p); return 'Everything researched';
       case 'i r winner': for (const q of this.players) if (q.id && this.enemy(o, q.id)) this.defeat(q); return 'Victory!';
       case 'wimpywimpywimpy': this.defeat(p); return 'You gave up...';
     }
