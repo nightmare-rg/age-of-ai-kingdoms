@@ -26,6 +26,8 @@ export interface Task {
   tries?: number;
   /** trade: take the train on this leg, from one station to another (null: on foot) */
   st?: [number, number] | null;
+  /** trade: `id` is a Dock where a ship takes the trader on, to this other Dock */
+  sea?: number;
   /** trade: seconds spent loading at this stop */
   wait?: number;
 }
@@ -98,7 +100,7 @@ export interface Unit {
   /** Formation slot offset for group moves. */
   ox?: number;
   oy?: number;
-  /** Train: tiles of its route, the next one, the station it goes to, seconds spent laying the next tile, waiting for resources. */
+  /** Train: tiles of its route, the next one, the station it goes to (also: the Dock a trade ferry goes to), seconds spent laying the next tile, waiting for resources. */
   route?: number[];
   ri?: number;
   to?: number;

@@ -955,7 +955,7 @@ export class App {
       const others = units.filter((u) => u.t !== 'villager');
       if (vils.length && !others.length) {
         if (this.menuPath === 'eco' || this.menuPath === 'mil') {
-          const list = (Object.keys(BUILDINGS) as BuildingKey[]).filter((t) => buildingDef(t).menu === this.menuPath && buildingDef(t).build && !(t === 'train_station' && g.settings.mapType === 'islands')).sort((a, b) => buildingDef(a).age - buildingDef(b).age);
+          const list = (Object.keys(BUILDINGS) as BuildingKey[]).filter((t) => buildingDef(t).menu === this.menuPath && buildingDef(t).build).sort((a, b) => buildingDef(a).age - buildingDef(b).age);
           for (const t of list) {
             const d = buildingDef(t);
             const cost = buildingStats(p, t).cost;
@@ -989,6 +989,7 @@ export class App {
         out.push({ key: 'del', icon: ICON.del, name: 'Delete', desc: 'Remove the train. Everyone aboard gets off, the track stays.', act: () => { g.cmdDelete(me, units.map((u) => u.id)); this.deselect(); } });
         return out;
       }
+      if (units.every((u) => u.to !== undefined)) return out; // a ship with a trader aboard finds its own way
       if (units.every((u) => unitDef(u.t).cls.includes('trade'))) {
         out.push(...this.tradeCommands(units));
         out.push({ key: 'del', icon: ICON.del, name: 'Delete', desc: 'Delete the selected traders. Their cargo is lost.', act: () => { g.cmdDelete(me, units.map((u) => u.id)); this.deselect(); } });
