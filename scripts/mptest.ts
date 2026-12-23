@@ -272,6 +272,12 @@ try {
   b.ws.close();
   await until(() => !!a.lobby?.paused && !!a.lobby.pauseReason?.includes('iPad'), 3000, 'auto-pause on disconnect');
   ok(true, `auto-pause on disconnect ("${a.lobby!.pauseReason}")`);
+  // a value that differs only in the moment of the snapshot (between two updates) must not stick on the iPad
+  await sleep(300);
+  const deer = [...g.units.values()].find((u) => u.o === 0)!;
+  const calm = deer.hp;
+  deer.hp = calm - 1;
+  g.tick = () => { deer.hp = calm; g.tick = realTick; realTick(); };
   const b2 = new TestClient(url, 'tok-b', 'iPad');
   await b2.connect();
   await until(() => !!b2.game && a.lobby?.paused === false, 15000, 'rejoin + resume');
@@ -280,6 +286,7 @@ try {
   a.send({ t: 'pause', on: true });
   await until(() => !!b2.lobby?.paused, 3000, 'paused again');
   await sleep(400);
+  ok(b2.game!.units.get(deer.id)?.hp === g.units.get(deer.id)?.hp, 'a value from between two updates does not stick after rejoin');
   ok(stateHash(b2.game!) === stateHash(g) && stateHash(a.game!) === stateHash(g), 'state identical after rejoin');
 
   // a new device without the token takes over a disconnected seat
