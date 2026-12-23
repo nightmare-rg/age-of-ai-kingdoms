@@ -1,5 +1,5 @@
 import {
-  AGE_NAMES, BUILDINGS, CIVS, RES, TECH_BY_ID, TRADE, buildingDef, unitDef,
+  AGE_NAMES, BUILDINGS, CIVS, RES, TECH_BY_ID, TRADE, buildingDef, unitDef, MINE,
   type BuildingKey, type Cost, type Res, type UnitKey,
 } from '../data/defs';
 import { Game, TICK, type Entity, type SaveData } from '../sim/game';
@@ -36,7 +36,7 @@ export type Mode =
   | { k: 'normal' }
   | { k: 'place'; type: BuildingKey; x: number; y: number; set: boolean }
   | { k: 'wall'; type: BuildingKey; sx?: number; sy?: number; ex?: number; ey?: number }
-  | { k: 'target'; action: 'attackmove' | 'patrol' | 'garrison' | 'unload' | 'rally' | 'attackground' | 'repair' | 'rail'; label: string };
+  | { k: 'target'; action: 'attackmove' | 'patrol' | 'garrison' | 'unload' | 'rally' | 'attackground' | 'repair' | 'rail' | 'mine'; label: string };
 
 export interface Prefs {
   quality: Quality;
@@ -472,6 +472,7 @@ export class App {
         if (e.t === 'melee') play('sword', 0.7);
         else if (e.t === 'stone') play('thud');
         else if (e.t === 'cannon') play('thud');
+        else if (e.t === 'mine') play('cannon');
         break;
       case 'fire':
         if (e.t === 'arrow' || e.t === 'bolt') play('arrow', 0.6);
@@ -756,7 +757,8 @@ export class App {
     const hit = r.pickEntity(sx, sy);
     if (m.k === 'target') {
       this.execTarget(m.action, hit, ground);
-      if (!opts.shift) this.setMode({ k: 'normal' });
+      // a minefield takes many taps
+      if (!opts.shift && m.action !== 'mine') this.setMode({ k: 'normal' });
       return;
     }
     const own = (e: Entity | null) => !!e && (e.k === 'u' || e.k === 'b') && e.o === g.human;
@@ -910,6 +912,12 @@ export class App {
         if (ground) g.cmdAttackGround(g.human, ids, ground.x, ground.y);
         play('attackCmd');
         break;
+      case 'mine':
+        if (!ground || !g.mineSpot(ground.x, ground.y)) { this.hud.toast('Mines need open water, one per tile.', 'bad', 1800); play('error'); return; }
+        if (!this.ownUnits().some((u) => g.canMine(u))) { this.setMode({ k: 'normal' }); return; } // the ships were sunk
+        g.cmdMine(g.human, ids, ground.x, ground.y);
+        play('move');
+        break;
       case 'rail': {
         const b = this.ownBuilding();
         if (b && hit) this.sendTrain(b, hit.id); else play('error');
@@ -1011,6 +1019,9 @@ export class App {
       }
       if (units.some((u) => ['mangonel', 'onager', 'trebuchet', 'bombard_cannon', 'howitzer', 'field_cannon', 'cannon_galleon'].includes(u.t))) {
         out.push({ key: 'ag', icon: ICON.target, name: 'Attack Ground', desc: 'Bombard an area.', act: () => this.setMode({ k: 'target', action: 'attackground', label: 'Tap the ground to bombard' }) });
+      }
+      if (units.some((u) => g.canMine(u))) {
+        out.push({ key: 'mine', icon: ICON.mine, name: 'Lay Mines', desc: `Tap the water once for each mine. It blows up when an enemy ship comes within ${MINE.range} tiles.`, cost: MINE.cost, poor: !canAfford(p, MINE.cost), act: () => this.setMode({ k: 'target', action: 'mine', label: 'Tap the water for each mine, ✕ when done' }) });
       }
       if (units.some((u) => u.cargo && u.cargo.length)) {
         out.push({ key: 'unload', icon: ICON.unload, name: 'Unload', desc: 'Tap the shore to unload.', act: () => this.setMode({ k: 'target', action: 'unload', label: 'Tap the shore to unload' }) });

@@ -674,6 +674,7 @@ export class Hud {
       case 'follow': return `Following ${name(tgt)}`;
       case 'guard': return t.foe ? 'Defending the trader' : `Guarding ${name(tgt)}`;
       case 'attackGround': return 'Bombarding';
+      case 'mine': return 'Laying a mine';
       case 'trade': {
         if (t.home) return 'Returning home' + carry;
         const trips = t.n ? ` · ${t.n} trip${t.n > 1 ? 's' : ''}` : '';

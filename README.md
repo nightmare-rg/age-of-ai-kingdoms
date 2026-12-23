@@ -110,11 +110,12 @@ All additions are by [nightmare-rg](https://github.com/nightmare-rg) on top of t
 - **Industrial Age (6th age)**: research it at the Town Center in the Renaissance. It is meant to be hard to reach: 10,000 of every resource, plus a Bank and a University.
   - Units: Rifleman (Barracks), Dragoon (Stable), Gatling Gun and Howitzer (Siege Workshop), Ironclad (Dock).
   - Factory (up to 2): delivers 1.5 food or gold per second, your choice.
-  - 20 new technologies, for example Telegraph, Dynamite, Bessemer Steel and Gun Batteries.
+  - 21 new technologies, for example Telegraph, Dynamite, Bessemer Steel and Gun Batteries.
   - Watch Towers and Castles fire exploding cannonballs instead of arrows, for at least twice the damage. Gun Batteries adds another 50 %. Garrisoned soldiers fire rifles.
   - All buildings get an industrial look, different in four regions of the world. Games can start in this age, and the AI uses it too (except the railway).
 - **Railway** (Industrial Age): build a Train Station (up to 4), press *Send Train* and pick another station, your own or an ally's, on the same land. The train carries up to 20 units and its crew lays missing track on the way, for 3 wood and 2 gold per tile. Trains and track can be attacked. In multiplayer, traders and their escort take the train by themselves once the line to the ally is complete and faster than walking.
 - **Steam Ferry** (Industrial Age, Dock): turns Transport Ships into ferries for up to 300 units. If a ferry sinks, everyone aboard is lost.
+- **Naval Mines** (Industrial Age, Dock): after the research, warships lay mines (50 wood, 50 gold each). A mine blows up when an enemy ship comes within 2.5 tiles. It floats so deep that you only spot it when you look closely. The AI lays none.
 - **Transport upgrades** at the Dock, one per age: Larger Hulls (Feudal), Reinforced Hulls (Castle), Great Transports (Imperial). Each adds +5 units (5 → 20) plus HP, armour or speed.
 - **Archers on stone walls**: foot archers and crossbowmen can man stone walls (one per segment, a group spreads out), shoot from the top with +1 range and step down on the home side with Exit.
 - **More fish**: about three to five times more fish on water maps.

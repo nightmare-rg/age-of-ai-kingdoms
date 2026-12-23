@@ -2,14 +2,14 @@
 
 import {
   AGE_NAMES,
-  BUILDINGS, CIVS, CIV_LIST, GATHER_RATE, GATHER_RES, LINES, NODE_DEFS, PLAYER_COLORS, RELIC_GOLD_PER_S, BANK_GOLD_PER_S, FACTORY_PER_S, RAIL_SPEED, RAIL_LAY, RES, TECH_BY_ID, TECHS, TRADE, TRAIN_QUEUE_MAX, FISH_SHIP_CARRY, WALL_TOP,
+  BUILDINGS, CIVS, CIV_LIST, GATHER_RATE, GATHER_RES, LINES, NODE_DEFS, PLAYER_COLORS, RELIC_GOLD_PER_S, BANK_GOLD_PER_S, FACTORY_PER_S, RAIL_SPEED, RAIL_LAY, MINE, RES, TECH_BY_ID, TECHS, TRADE, TRAIN_QUEUE_MAX, FISH_SHIP_CARRY, WALL_TOP,
   buildingDef, unitDef,
   type BuildingKey, type CivId, type Cost, type GatherKind, type NodeKind, type Res, type UnitClass, type UnitKey,
 } from '../data/defs';
 import { Grid, T_WATER, T_SHALLOW, findPath, smoothPath, nearestFree, rectDist, lineClear, type Goal } from './grid';
 import { generateMap, mulberry32 } from './mapgen';
 import { CANNON_MUL, buildingStats, canAfford, eco, hasCannons, pay, refund, techCost, unitStats, clearStatCache } from './stats';
-import type { Building, GameEvent, Player, Projectile, Relic, ResNode, Settings, Task, Unit } from './types';
+import type { Building, GameEvent, Mine, Player, Projectile, Relic, ResNode, Settings, Task, Unit } from './types';
 import { AIController } from './ai';
 
 export const TICK = 0.1;
@@ -57,6 +57,7 @@ export class Game {
   buildings = new Map<number, Building>();
   nodes = new Map<number, ResNode>();
   relics = new Map<number, Relic>();
+  mines = new Map<number, Mine>();
   projectiles: Projectile[] = [];
   events: GameEvent[] = [];
   time = 0;
@@ -433,6 +434,7 @@ export class Game {
     for (const b of this.buildings.values()) this.updateBuilding(b, dt);
     for (const u of this.units.values()) this.updateUnit(u, dt);
     this.updateProjectiles(dt);
+    if (this.mines.size) this.updateMines();
     if (this.tickCount % 2 === 0) this.separate();
     this.updateSheep();
     // relic gold
@@ -557,6 +559,7 @@ export class Game {
     this.events.push({ k: 'defeat', o: p.id, text: `${p.name} has been defeated.` });
     for (const u of [...this.units.values()]) if (u.o === p.id && !this.isAnimal(u)) this.killUnit(u, 0, true);
     for (const b of [...this.buildings.values()]) if (b.o === p.id) this.destroyBuilding(b, 0);
+    for (const m of this.mines.values()) if (m.o === p.id) this.mines.delete(m.id);
   }
 
   timeLeftWonder(): { o: number; t: number } | null {
@@ -948,6 +951,7 @@ export class Game {
         case 'patrol': this.taskPatrol(u, dt, speed); break;
         case 'attack': this.taskAttack(u, dt, speed); break;
         case 'attackGround': this.taskAttackGround(u, dt, speed); break;
+        case 'mine': this.taskMine(u, dt, speed); break;
         case 'gather': this.taskGather(u, dt, speed); break;
         case 'build': case 'repair': this.taskBuild(u, dt, speed); break;
         case 'garrison': this.taskGarrison(u, dt, speed); break;
@@ -1382,6 +1386,54 @@ export class Game {
       tx: t.x!, ty: t.y!, tz: this.grid.h(t.x!, t.y!), t: 0, dur: Math.max(0.3, dist / 7), atk: st.atk, pierce: d.atkType === 'p',
       bonus: st.bonus, splash: Math.max(0.6, d.splash ?? 0.6), friendly: true, arc: 0.35,
     });
+  }
+
+  /** Warships lay mines once the Dock has researched them. */
+  canMine(u: Unit): boolean {
+    const d = unitDef(u.t);
+    return !!d.naval && d.atk > 0 && this.players[u.o].techs.includes('naval_mines');
+  }
+
+  /** One mine per tile, on open water. */
+  mineSpot(x: number, y: number): boolean {
+    const g = this.grid, tx = Math.floor(x), ty = Math.floor(y);
+    if (!g.inb(tx, ty) || !g.waterOk(ty * g.size + tx)) return false;
+    for (const m of this.mines.values()) if (Math.floor(m.x) === tx && Math.floor(m.y) === ty) return false;
+    return true;
+  }
+
+  private taskMine(u: Unit, dt: number, speed: number) {
+    const t = u.task!, p = this.players[u.o];
+    if (!t.wait) {
+      const r = this.goTo(u, { x0: t.x!, y0: t.y!, x1: t.x!, y1: t.y!, range: 0.6 }, dt, speed);
+      if (r === 'moving') return;
+      if (r === 'blocked' || Math.hypot(t.x! - u.x, t.y! - u.y) > 2) { this.endTask(u); return; }
+    }
+    u.anim = 'idle';
+    t.wait = (t.wait ?? 0) + dt;
+    if (t.wait < MINE.lay) return;
+    this.endTask(u);
+    if (!this.mineSpot(t.x!, t.y!)) return;
+    if (!canAfford(p, MINE.cost)) {
+      u.q = u.q.filter((q) => q.k !== 'mine');
+      this.events.push({ k: 'msg', o: u.o, to: u.o, text: 'Not enough wood or gold for more mines.' });
+      return;
+    }
+    pay(p, MINE.cost);
+    const id = this.nextId++;
+    this.mines.set(id, { id, o: u.o, x: t.x!, y: t.y!, at: this.time + MINE.arm });
+  }
+
+  private updateMines() {
+    for (const m of this.mines.values()) {
+      if (this.time < m.at) continue;
+      const hits: Unit[] = [];
+      this.unitsNear(m.x, m.y, MINE.range, (u) => { if (unitDef(u.t).naval && this.enemy(m.o, u.o)) hits.push(u); });
+      if (!hits.length) continue;
+      this.mines.delete(m.id);
+      this.events.push({ k: 'hit', t: 'mine', x: m.x, y: m.y, o: m.o });
+      for (const u of hits) this.damage(m.o, MINE.atk, false, {}, u);
+    }
   }
 
   // ------------------------------------------------------------------ combat resolution
@@ -2777,6 +2829,15 @@ export class Game {
     }
   }
 
+  /** One mine at this spot, laid by the ship with the fewest orders (the nearest of them). */
+  cmdMine(o: number, ids: number[], x: number, y: number) {
+    if (!this.mineSpot(x, y)) return;
+    const load = (u: Unit) => (u.task?.k === 'mine' ? 1 : 0) + u.q.length;
+    const u = this.ownUnits(o, ids).filter((v) => this.canMine(v))
+      .sort((a, b) => load(a) - load(b) || Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))[0];
+    if (u) this.assign(u, { k: 'mine', x, y }, u.task?.k === 'mine');
+  }
+
   cmdAutoVillagers(o: number, bid: number, on: boolean) {
     const b = this.buildings.get(bid);
     if (b && b.o === o && b.t === 'town_center') b.autoVil = on;
@@ -3576,6 +3637,7 @@ export class Game {
       buildings: [...this.buildings.values()],
       nodes: packNodes([...this.nodes.values()]),
       relics: [...this.relics.values()],
+      mines: [...this.mines.values()],
       explored: rleEncode(this.explored),
       exploredBy: [...this.exploredBy.entries()].map(([o, e]) => [o, rleEncode(e)] as [number, number[]]),
       wonderT: [...this.wonderT.entries()],
@@ -3602,6 +3664,7 @@ export class Game {
     for (const b of s.buildings) { this.buildings.set(b.id, b); this.occupy(b, true); }
     for (const u of s.units) this.units.set(u.id, u);
     for (const r of s.relics) this.relics.set(r.id, r);
+    for (const m of s.mines ?? []) this.mines.set(m.id, m);
     const N = this.grid.size * this.grid.size;
     this.human = this.players.find((p) => p.human)?.id ?? 1;
     this.exploredBy.clear();
@@ -3628,6 +3691,8 @@ export interface SaveData {
   /** Column by column (see packNodes); older saves have the plain list. */
   nodes: string[] | ResNode[];
   relics: Relic[];
+  /** Older saves have none. */
+  mines?: Mine[];
   explored: number[];
   /** Explored tiles per player; older saves only have `explored`. */
   exploredBy?: [number, number[]][];
