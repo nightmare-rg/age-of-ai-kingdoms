@@ -40,7 +40,7 @@ interface AIState {
   /** Since when we muster everybody against an enemy's finished Wonder (0 = not mustering). */
   musterT: number;
   /** Troops going by train: from our station to the one near their goal, and since when (null = nobody). */
-  rail: { a: number; z: number; t: number } | null;
+  rail: { a: number; z: number; t: number; ids: number[] } | null;
   /** When a spy was sent to look at the next target (0 = none). */
   spyT: number;
   /** When we last saw each enemy's town. */
@@ -1611,8 +1611,7 @@ export class AIController {
     const set = us.filter((u) => !u.inside && !u.task && Math.hypot(u.x - x, u.y - y) > 60);
     if (isle === home && !s.rail && set.length >= 10 && !s.force.length) this.catchTrain(set, x, y);
     s.force = us.map((u) => u.id);
-    if (this.byRail(us, x, y)) return;
-    us = us.filter(there);
+    us = this.byRail(us, x, y).filter(there);
     if (w.o !== this.id) this.tell(w.o, 'wonder', 'My army is coming to guard your Wonder!');
     let foe: Unit | null = null, fd = 22;
     for (const u of this.foes) {
@@ -1676,8 +1675,7 @@ export class AIController {
     if (th) s.helpT = g.time;
     if (!th && g.time - s.helpT > 5 || !s.force.length || g.players[s.help].defeated) { this.endMarch(); return false; }
     const men = this.army.filter((u) => s.force.includes(u.id));
-    if (th && this.byRail(men, th.u.x, th.u.y)) return true;
-    const move = men.filter((u) => !u.task || u.task.k === 'move');
+    const move = (th ? this.byRail(men, th.u.x, th.u.y) : men).filter((u) => !u.task || u.task.k === 'move');
     if (th && move.length) g.cmdMove(this.id, move.map((u) => u.id), th.u.x, th.u.y, { am: true });
     return true;
   }
@@ -1750,7 +1748,7 @@ export class AIController {
         this.endMarch();
         return;
       }
-      if (s.rail && this.byRail(force, s.targetX, s.targetY)) return;
+      if (this.byRail(force, s.targetX, s.targetY).length < force.length) return; // attack together
       const tgt = this.enemyBase();
       if (!tgt) { delete s.learned[s.enemy]; this.endMarch(); return; } // nothing left there that we know of
       // reinforcements follow as a group, not one by one
@@ -1786,7 +1784,7 @@ export class AIController {
     s.launchPower = this.unitsPower(home);
     s.force = home.map((u) => u.id);
     s.targetX = tgt[0]; s.targetY = tgt[1];
-    this.catchTrain(home, tgt[0], tgt[1]);
+    if (home.length <= 40) this.catchTrain(home, tgt[0], tgt[1]);
     if (!s.rail) this.march(home, tgt);
     const name = g.players[s.enemy].name;
     this.tellAllies('attack', this.allyAttacks(s.enemy) ? `I am joining the attack on ${name}!` : `I am attacking ${name}. Join me!`);
@@ -1950,21 +1948,22 @@ export class AIController {
     }
   }
 
-  /** Troops with a long way to go take the train where the track is complete. True while they gather at the far station: no other orders yet. */
-  private byRail(us: Unit[], x: number, y: number): boolean {
+  /** Troops with a long way to go take the train where the track is complete. Returns everybody who is not on the way by rail. */
+  private byRail(us: Unit[], x: number, y: number): Unit[] {
     const g = this.game, s = this.s;
     const off = () => { const a = s.rail && g.buildings.get(s.rail.a); if (a?.gar.length) g.cmdUngarrison(this.id, a.id); s.rail = null; };
-    if (!s.rail) return false;
+    if (!s.rail) return us;
     const a = g.buildings.get(s.rail.a), z = g.buildings.get(s.rail.z);
-    const there = (u: Unit) => !!z && !u.inside && Math.hypot(u.x - z.x - 3.5, u.y - z.y - 2) < 16;
-    const left = us.filter((u) => !there(u));
-    if (!a || !z || !left.length || g.time - s.rail.t > 200 || this.foes.some((f) => unitPower(g.players[f.o], f) && (Math.hypot(f.x - z.x, f.y - z.y) < 14 || Math.hypot(f.x - x, f.y - y) < 14 && us.some((u) => Math.hypot(u.x - x, u.y - y) < 20)))) { off(); return false; }
+    // at the far station, or already past it
+    const there = (u: Unit) => !!z && !u.inside && (Math.hypot(u.x - z.x - 3.5, u.y - z.y - 2) < 16 || Math.hypot(u.x - x, u.y - y) < Math.hypot(z.x - x, z.y - y) + 4);
+    const ids = new Set(s.rail.ids), left = us.filter((u) => ids.has(u.id) && !there(u)); // later recruits walk
+    if (!a || !z || !left.length || g.time - s.rail.t > 200 || this.foes.some((f) => unitPower(g.players[f.o], f) && (Math.hypot(f.x - z.x, f.y - z.y) < 14 || Math.hypot(f.x - x, f.y - y) < 14 && us.some((u) => Math.hypot(u.x - x, u.y - y) < 20)))) { off(); return us; }
     const walk = left.filter((u) => !u.inside && u.task?.k !== 'garrison');
     const room = 20 - a.gar.length - left.filter((u) => u.task?.k === 'garrison').length;
     if (room > 0 && walk.length) g.cmdGarrison(this.id, walk.slice(0, room).map((u) => u.id), a.id);
     const coming = left.filter((u) => u.task?.k === 'garrison').length;
     if (a.gar.length && (a.gar.length >= 20 || !coming && !walk.length)) g.cmdRail(this.id, a.id, z.id);
-    return true;
+    return us.filter((u) => !left.includes(u));
   }
 
   /** Is there a train that saves these troops a long walk? */
@@ -1972,6 +1971,7 @@ export class AIController {
     const g = this.game;
     this.s.rail = null;
     if (us.length < 4) return;
+    const ride = us.slice(0, 40); // two trains full, more would wait too long
     let cx = 0, cy = 0;
     for (const u of us) { cx += u.x / us.length; cy += u.y / us.length; }
     const way = Math.hypot(cx - x, cy - y);
@@ -1982,7 +1982,7 @@ export class AIController {
       if (da > 40) continue;
       for (const z of g.railTargets(a)) {
         const d = da + Math.hypot(z.x - x, z.y - y);
-        if (d < best && g.railPlan(this.id, a, z)?.gaps === 0) { best = d; this.s.rail = { a: a.id, z: z.id, t: g.time }; }
+        if (d < best && g.railPlan(this.id, a, z)?.gaps === 0) { best = d; this.s.rail = { a: a.id, z: z.id, t: g.time, ids: ride.map((u) => u.id) }; }
       }
     }
   }
