@@ -110,7 +110,8 @@ All additions are by [nightmare-rg](https://github.com/nightmare-rg) on top of t
 - **Industrial Age (6th age)**: research it at the Town Center in the Renaissance. It is meant to be hard to reach: 10,000 of every resource, plus a Bank and a University.
   - Units: Rifleman (Barracks), Dragoon (Stable), Gatling Gun and Howitzer (Siege Workshop), Ironclad (Dock).
   - Factory (up to 2): delivers 1.5 food or gold per second, your choice.
-  - 20 new technologies, for example Telegraph, Dynamite, Bessemer Steel and Gun Batteries, which let towers and castles fire cannons.
+  - 20 new technologies, for example Telegraph, Dynamite, Bessemer Steel and Gun Batteries.
+  - Watch Towers and Castles fire exploding cannonballs instead of arrows, for at least twice the damage. Gun Batteries adds another 50 %. Garrisoned soldiers fire rifles.
   - All buildings get an industrial look, different in four regions of the world. Games can start in this age, and the AI uses it too (except the railway).
 - **Railway** (Industrial Age): build a Train Station (up to 4), press *Send Train* and pick another station, your own or an ally's, on the same land. The train carries up to 20 units and its crew lays missing track on the way, for 3 wood and 2 gold per tile. Trains and track can be attacked. In multiplayer, traders and their escort take the train by themselves once the line to the ally is complete and faster than walking.
 - **Steam Ferry** (Industrial Age, Dock): turns Transport Ships into ferries for up to 300 units. If a ferry sinks, everyone aboard is lost.
