@@ -155,7 +155,7 @@ export class Terrain {
     } else {
       this.detail = makeDetailTexture();
       mat = new THREE.MeshLambertMaterial({ vertexColors: true, map: this.detail });
-      applyFog(mat, fog);
+      applyFog(mat, fog, 'ground');
     }
     for (const [first, count, x, y] of pieces) {
       // all pieces share the vertex and index buffers; each draws its own range
@@ -244,11 +244,18 @@ export class Terrain {
     for (let y = at(y0); y <= at(y1); y++) for (let x = at(x0); x <= at(x1); x++) yield* this.decos[y * this.decoW + x];
   }
 
-  /** worn: tiles with trodden earth around buildings (kept in the green channel). */
-  updateFog(explored: Uint8Array, visible: Uint8Array, worn: Iterable<number> = []) {
+  /** worn: tiles with trodden earth around buildings (green channel); lamps: x, y and reach of lights at night (blue channel). */
+  updateFog(explored: Uint8Array, visible: Uint8Array, worn: Iterable<number> = [], lamps: Iterable<[number, number, number]> = []) {
     const d = new Uint32Array(this.fogData.buffer);
-    for (let i = 0; i < d.length; i++) d[i] = visible[i] ? 0xffffffff : explored[i] ? 0xff7dff7d : 0xff00ff00;
+    for (let i = 0; i < d.length; i++) d[i] = visible[i] ? 0xff00ffff : explored[i] ? 0xff00ff7d : 0xff00ff00;
     for (const i of worn) this.fogData[i * 4 + 1] = 0;
+    const S = this.grid.size;
+    for (const [lx, ly, reach] of lamps) {
+      for (let y = Math.max(0, Math.floor(ly - reach)); y < Math.min(S, ly + reach); y++) for (let x = Math.max(0, Math.floor(lx - reach)); x < Math.min(S, lx + reach); x++) {
+        const near = 1 - Math.hypot(x + 0.5 - lx, y + 0.5 - ly) / reach, i = (y * S + x) * 4 + 2;
+        if (near > 0) this.fogData[i] = Math.max(this.fogData[i], 255 * Math.min(1, near * 1.5));
+      }
+    }
     this.fogTex.needsUpdate = true;
   }
 

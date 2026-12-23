@@ -347,6 +347,7 @@ export class Menus {
         <label class="f"><span><input type="checkbox" id="o-fps"> Show FPS</span><small class="sub">Frame rate, frame time, draw calls and triangles on screen. Tap the counter to hide it.</small></label>
         <label class="f"><span><input type="checkbox" id="o-persp"> Perspective camera</span><small class="sub">AoE4-style camera with depth. Turn off for a classic flat isometric view.</small></label>
         <label class="f"><span><input type="checkbox" id="o-haze"> Atmospheric haze</span><small class="sub">Soft distance haze in realistic graphics.</small></label>
+        <label class="f"><span><input type="checkbox" id="o-weather"> Weather, day and night</span><small class="sub">Rain, mist, snow and dark evenings with lit windows. Only for the eye, the rules stay the same.</small></label>
         <label class="f">Game speed<select id="o-speed"><option value="1">Slow (1.0×)</option><option value="1.5">Normal (1.5×)</option><option value="1.7">AoE2 Normal (1.7×)</option><option value="2">Fast (2.0×)</option><option value="3">Very fast (3.0×)</option></select></label>
         <label class="f">Sound effects<input type="range" id="o-sfx" min="0" max="1" step="0.05"></label>
         <label class="f">Music<input type="range" id="o-music" min="0" max="1" step="0.05"></label>
@@ -362,6 +363,7 @@ export class Menus {
     q<HTMLSelectElement>('#o-q').value = pr.quality;
     q<HTMLInputElement>('#o-realism').checked = pr.realism;
     q<HTMLInputElement>('#o-haze').checked = pr.haze;
+    q<HTMLInputElement>('#o-weather').checked = pr.weather;
     q<HTMLInputElement>('#o-persp').checked = pr.perspective;
     q<HTMLInputElement>('#o-fps').checked = pr.showFps;
     q<HTMLInputElement>('#o-fullres').checked = pr.fullRes;
@@ -378,6 +380,7 @@ export class Menus {
       pr.quality = q<HTMLSelectElement>('#o-q').value as typeof pr.quality;
       pr.realism = q<HTMLInputElement>('#o-realism').checked;
       pr.haze = q<HTMLInputElement>('#o-haze').checked;
+      pr.weather = q<HTMLInputElement>('#o-weather').checked;
       pr.perspective = q<HTMLInputElement>('#o-persp').checked;
       pr.showFps = q<HTMLInputElement>('#o-fps').checked;
       pr.fullRes = q<HTMLInputElement>('#o-fullres').checked;
@@ -397,6 +400,7 @@ export class Menus {
       this.app.renderer?.setQuality(pr.quality);
       this.app.renderer?.setRealism(pr.realism);
       this.app.renderer?.setHaze(pr.haze);
+      this.app.renderer?.setWeather(pr.weather);
       this.app.renderer?.setPerspective(pr.perspective);
       this.app.renderer?.setFullRes(pr.fullRes);
       this.app.savePrefs();
