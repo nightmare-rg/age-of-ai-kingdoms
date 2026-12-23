@@ -6,6 +6,9 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { SURFACE, SURFACE_SCALE, surfaceFor, type Surface } from './surfaces';
 import { gableDetails, pyramidDetails } from './realism-models';
 
+/** Colours of window panes, dark openings and embers on buildings: these light up at night. */
+const PANES = new Set<Col>(['#2a2a2e', '#1e1a16', '#efe6cf', '#eadfc4', '#2e2822', '#a8ccd2', '#ffd27a', '#2a2018', '#30353f', '#2e3f5a', '#26344a', '#ff9a3a', '#ffb347']);
+
 const tmpM = new THREE.Matrix4();
 const tmpC = new THREE.Color();
 const tmpP = new THREE.Vector3();
@@ -90,6 +93,9 @@ export class MB {
       tmpC.lerp(WHITE, surface === 'gold' ? 0.12 : surface === 'rock' ? 0.2 : surface === 'slate' ? 0.32 : surface === 'tile' ? 0.6 : surface === 'thatch' ? 0.65 : 0.8);
     }
     const density = SURFACE_SCALE[slot];
+    // buildings have no tools to show or hide: their tag marks a lit pane, its fraction tells the panes apart
+    const pane = this.context === 'building' && !o.team && surface !== 'wood' && PANES.has(color);
+    const tag = pane ? 1 + Math.abs(Math.sin(x * 12.9 + y * 78.2 + z * 37.7) * 437.5) % 0.99 : this.tag;
     const n = pos.count;
     for (let i = 0; i < n; i += 3) {
       const j = 1 + (this.rand() - 0.5) * this.jitter * 2;
@@ -106,7 +112,7 @@ export class MB {
           ? 0.62 + 0.38 * Math.min(1, Math.max(0, (pos.getY(i + k) - 0.08) / 0.45)) : 1;
         tgt.col.push(tmpC.r * j * ao, tmpC.g * j * ao, tmpC.b * j * ao);
         tgt.bone.push(this.bone);
-        tgt.tag.push(this.tag);
+        tgt.tag.push(tag);
         tgt.surface.push(slot);
         // Piece-space projection keeps grain attached to moving limbs and tools.
         // Select one plane per triangle to avoid UV discontinuities on rounded surfaces.

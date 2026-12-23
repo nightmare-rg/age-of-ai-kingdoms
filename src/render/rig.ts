@@ -348,8 +348,44 @@ export function makeRigDepthMaterial(r: Rig): THREE.MeshDepthMaterial {
   return m;
 }
 
+/** What the weather does to a surface: ground gets wet and white, models as well and their windows light up. */
+export type SkyKind = 'none' | 'ground' | 'model';
+
+function applySky(shader: THREE.WebGLProgramParametersWithUniforms, sky: NonNullable<FogUniforms['sky']>, kind: SkyKind) {
+  Object.assign(shader.uniforms, sky);
+  shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform float lampLight;\nuniform float mist;\nuniform float snowCover;\nuniform float wetness;');
+  if (kind === 'none') return;
+  shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+  if (snowCover > 0.0) {
+    // snow settles on what faces the sky, in patches that grow together
+    float skyward = inverseTransformDirection(normalize(vNormal), viewMatrix).y;
+    vec2 sp = vFogUv * fogSize;
+    float patches = 0.45 + 0.2 * sin(sp.x * 1.7 + sin(sp.y * 1.3) * 1.6) + 0.2 * sin(sp.y * 2.3 + sin(sp.x * 0.9) * 1.9);
+    float lying = smoothstep(0.5, 0.9, skyward) * smoothstep(patches - 0.25, patches + 0.25, snowCover * 1.15 - 0.15);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5, 0.55, 0.62), lying * ${kind === 'ground' ? '0.85' : '0.55'});
+  }
+  diffuseColor.rgb *= 1.0 - 0.25 * wetness;`);
+  if (kind !== 'model') return;
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nattribute float aTag;\nvarying float vPane;\nvarying float vPaneTurn;')
+    .replace('#include <project_vertex>', `#include <project_vertex>
+  vPane = 0.0;
+  vPaneTurn = 0.0;
+  #ifdef USE_INSTANCING
+    // finished buildings only (a site is squashed in height); every building lights other windows
+    vPane = step(0.99, aTag) * step(0.99, instanceMatrix[1][1]);
+    vPaneTurn = fract(aTag + dot(instanceMatrix[3].xz, vec2(0.37, 0.71)));
+  #endif`);
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', '#include <common>\nvarying float vPane;\nvarying float vPaneTurn;')
+    .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+  // the lamps are lit one after the other, a quarter of the windows stays dark
+  if (vPane > 0.5) totalEmissiveRadiance += vec3(2.0, 0.3, 0.04) * smoothstep(vPaneTurn, vPaneTurn + 0.2, lampLight * 0.95);`);
+}
+
 /** Same fog / cloud injection used by the other lit materials (kept in sync with batches.applyFog). */
-export function applyFogToShader(shader: THREE.WebGLProgramParametersWithUniforms, u: FogUniforms) {
+export function applyFogToShader(shader: THREE.WebGLProgramParametersWithUniforms, u: FogUniforms, kind: SkyKind = 'none') {
+  if (u.sky) applySky(shader, u.sky, kind);
   if (u.atmosphere) {
     Object.assign(shader.uniforms, u.atmosphere);
     // Evaluated per vertex and interpolated: no extra textures or rendering pass.
@@ -385,9 +421,12 @@ export function applyFogToShader(shader: THREE.WebGLProgramParametersWithUniform
   if (texture2D(fogMap, vFogUv).r == 0.0) { gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }`)
     .replace('#include <dithering_fragment>', `#include <dithering_fragment>
   ${u.atmosphere ? 'gl_FragColor.rgb = mix(gl_FragColor.rgb, hazeColor, vHaze);' : ''}
-  float fogV = texture2D( fogMap, vFogUv ).r;
+  vec4 fogT = texture2D( fogMap, vFogUv );
+  float fogV = fogT.r;
   if (vFogUv.x < 0.0 || vFogUv.y < 0.0 || vFogUv.x > 1.0 || vFogUv.y > 1.0) fogV = 0.0;
   vec2 cuv = vFogUv * fogSize / 48.0 + vec2(cloudT * 0.006, cloudT * 0.0035);
   float cl = texture2D( cloudMap, cuv ).r;
+  ${u.sky ? `gl_FragColor.rgb = mix(gl_FragColor.rgb, hazeColor, mist * (0.12 + 0.26 * smoothstep(0.35, 0.65, 1.0 - cl)));
+  if (lampLight > 0.0) gl_FragColor.rgb *= 1.0 + fogT.b * lampLight * vec3(0.95, 0.52, 0.1);` : ''}
   gl_FragColor.rgb *= fogV * mix(1.0, 0.8, smoothstep(0.45, 0.75, cl));`);
 }

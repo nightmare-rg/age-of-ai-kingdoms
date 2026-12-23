@@ -82,6 +82,7 @@ Setup and security notes: [docs/internet-multiplayer.md](docs/internet-multiplay
 - **Maps**: Arabia, Black Forest, Lakes, Coastal, Highland, Oasis, Islands — 9 sizes, up to 6 players, teams, 5 AI difficulties.
 - **Fog of war**, explored terrain, minimap, autosave + 3 save slots, classic cheat codes (`lumberjack`, `robin hood`, `marco`, `aegis`…) plus `einstein`: everything researched and straight to the Industrial Age.
 - Default-on **realistic graphics**, with photographic PBR textures, detailed instanced models, natural HDR daylight, soft shadows, animated foliage, and reflective water. The original art style remains selectable in Settings.
+- **Day, night and weather**: shadows wander with the sun, windows light up in the evening, and sunshine gives way to rain, light mist or snow (mostly on Highland, where it settles). Everyone in a match sees the same sky. It is only for the eye: sight, combat and economy stay the same. **Settings → Weather, day and night** turns it off.
 - Animated units, fire/smoke/dust effects, drifting cloud shadows.
 - Installable as an app (PWA) and works offline after the first load.
 

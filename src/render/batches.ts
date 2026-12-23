@@ -3,7 +3,7 @@
 
 import * as THREE from 'three';
 import { getModel } from './models';
-import { applyFogToShader, makeRigDepthMaterial, makeRigMaterial } from './rig';
+import { applyFogToShader, makeRigDepthMaterial, makeRigMaterial, type SkyKind } from './rig';
 import { makeFoliageDepthMaterial } from './foliage';
 import type { ScanAtlas } from './realism';
 
@@ -219,9 +219,18 @@ export interface FogUniforms {
     hazeRange: { value: number };
     hazeStrength: { value: number };
   };
+  /** Night and weather, see weather.ts. */
+  sky?: {
+    /** 0 by day, 1 at night: windows and the light around buildings (blue channel of the fog map). */
+    lampLight: { value: number };
+    mist: { value: number };
+    snowCover: { value: number };
+    wetness: { value: number };
+  };
 }
 
-export function applyFog(mat: THREE.Material, u: FogUniforms) {
-  mat.onBeforeCompile = (shader) => applyFogToShader(shader, u);
+export function applyFog(mat: THREE.Material, u: FogUniforms, kind: SkyKind = 'none') {
+  mat.onBeforeCompile = (shader) => applyFogToShader(shader, u, kind);
+  mat.customProgramCacheKey = () => `fog-${kind}`;
   mat.needsUpdate = true;
 }
