@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { AIController } from '../src/sim/ai';
-import { Game, WONDER_TIME } from '../src/sim/game';
+import { Game, RELIC_TIME, WONDER_TIME } from '../src/sim/game';
 import type { CivId } from '../src/data/defs';
 import type { Settings } from '../src/sim/types';
 
@@ -33,7 +33,7 @@ for (let seed = 1; seed <= +seeds; seed++) for (const newFirst of [true, false])
   for (const p of g.players) if (p.id) p.stats.ageT.forEach((t, a) => { if (t) { total[isNew(p.id) ? 0 : 1].ages[a] += t / 60; total[isNew(p.id) ? 0 : 1].reached[a]++; } });
   for (const b of g.buildings.values()) if (b.t === 'wonder') total[isNew(b.o) ? 0 : 1].wonders++;
   for (const p of g.players) if (p.id) for (const k of ['kills', 'losses', 'razed'] as const) total[isNew(p.id) ? 0 : 1][k] += p.stats[k];
-  console.log(`seed ${seed} ${newFirst ? 'new first' : 'old first'} ${players[0].civ}: ${res}${!g.over ? '' : g.relicT >= 400 ? ' (relics)' : [...g.wonderT.values()].some((t) => t >= WONDER_TIME) ? ' (wonder)' : ''} after ${(g.time / 60).toFixed(0)} min`);
+  console.log(`seed ${seed} ${newFirst ? 'new first' : 'old first'} ${players[0].civ}: ${res}${!g.over ? '' : g.relicT >= RELIC_TIME ? ' (relics)' : [...g.wonderT.values()].some((t) => t >= WONDER_TIME) ? ' (wonder)' : ''} after ${(g.time / 60).toFixed(0)} min`);
 }
 console.log(`new AI against ${ref}: ${sum.win} won, ${sum.loss} lost, ${sum.draw} undecided, ${(sum.time / 60 / (sum.win + sum.loss + sum.draw)).toFixed(0)} min on average`);
 for (const [i, t] of total.entries()) {

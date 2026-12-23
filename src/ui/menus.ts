@@ -424,7 +424,7 @@ export class Menus {
 
   showHelp(back: () => void) {
     this.open(`<h2>How to Play</h2><div class="help">
-      <p><b>Goal:</b> destroy all enemy units and buildings (Conquest), or build a Wonder and defend it for 30 minutes, or hold every Relic in your Monasteries for 400 seconds.</p>
+      <p><b>Goal:</b> destroy all enemy units and buildings (Conquest), or build a Wonder and defend it for 30 minutes, or hold every Relic in your Monasteries for 15 minutes.</p>
       <h3>Touch controls</h3>
       <ul>
         <li><b>Tap</b> a unit or building to select it. <b>Double-tap</b> to select all of that type on screen.</li>
@@ -468,7 +468,7 @@ export class Menus {
       return `<tr style="color:${p.color}"><td>${esc(p.name)}<br><small style="color:var(--muted)">${CIVS[p.civ].name}${p.defeated ? ' · defeated' : ''}</small></td><td>${military + eco + tech}</td><td>${s.kills}/${s.losses}</td><td>${s.razed}</td><td>${Math.floor(s.gathered.food)}/${Math.floor(s.gathered.wood)}/${Math.floor(s.gathered.gold)}/${Math.floor(s.gathered.stone)}</td><td>${AGE_NAMES[p.age].replace(' Age', '')}</td><td>${[2, 3, 4, 5].map((a) => (s.ageT[a] ? fmtTime(s.ageT[a]) : '–')).join(' / ')}</td></tr>`;
     }).join('');
     const w = g.timeLeftWonder();
-    const objectives = final ? '' : `<p class="help">Destroy all enemies${g.settings.victory === 'standard' ? ', or build a Wonder and keep it for 30 minutes, or hold all relics for 400s' : ''}.${w ? ` <b style="color:var(--gold)">${esc(g.players[w.o].name)} wins in ${Math.floor(Math.ceil(w.t) / 60)}:${String(Math.ceil(w.t) % 60).padStart(2, '0')}!</b>` : ''}</p>`;
+    const objectives = final ? '' : `<p class="help">Destroy all enemies${g.settings.victory === 'standard' ? ', or build a Wonder and keep it for 30 minutes, or hold all relics for 15 minutes' : ''}.${w ? ` <b style="color:var(--gold)">${esc(g.players[w.o].name)} wins in ${Math.floor(Math.ceil(w.t) / 60)}:${String(Math.ceil(w.t) % 60).padStart(2, '0')}!</b>` : ''}</p>`;
     this.open(`<h2>${final ? (g.winner > 0 && g.allied(g.winner, g.human) ? '🏆 Victory!' : 'Defeat') : 'Objectives & Scores'}</h2>
       ${objectives}
       <div style="overflow-x:auto"><table class="stats-table"><tr><th>Player</th><th>Score</th><th>Kills/Lost</th><th>Razed</th><th>Food/Wood/Gold/Stone</th><th>Age</th><th>Feudal/Castle/Imp</th></tr>${rows}</table></div>
