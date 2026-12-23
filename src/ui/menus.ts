@@ -3,7 +3,7 @@ import type { Settings } from '../sim/types';
 import { applyAudioSettings, audioSettings, music, play } from '../audio/sfx';
 import { SAVE_KEYS, type App } from './app';
 import { NetClient, netName, setNetName } from '../net/client';
-import { listSolo, type SaveMeta } from '../net/solo';
+import { listSolo, UA, type SaveMeta } from '../net/solo';
 import type { LobbyState } from '../net/protocol';
 
 interface SetupPlayer { civ: CivId | 'random'; human: boolean; team: number; diff: number; color: number; name: string }
@@ -101,7 +101,7 @@ export class Menus {
       btn.classList.remove('hidden');
       // a browser that forgot its autosave: go on with the last game this kind of device saved on the host
       if (auto || where !== 'lan') return;
-      const last = (await listSolo()).find((s) => s.mine);
+      const last = (await listSolo()).find((s) => s.ua === UA);
       const cont = this.root.querySelector('#m-continue');
       if (!last || !cont) return;
       remote = last.id;

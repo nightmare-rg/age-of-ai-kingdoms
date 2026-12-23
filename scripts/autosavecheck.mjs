@@ -57,6 +57,11 @@ async function check(browser) {
     assert.ok(back.time >= t, `nothing is lost (${back.time}, before ${t})`);
 
     // 2. a new game leaves the old one alone, both are in the list
+    for (let i = 0; i < 3; i++) { // each reload saves once more while the page closes
+      await kid.reload();
+      await kid.locator('#m-continue').click();
+      await running(kid);
+    }
     await kid.reload();
     await kid.locator('#m-continue').waitFor();
     const second = await newGame(kid);
