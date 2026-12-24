@@ -2,7 +2,7 @@
 
 import {
   AGE_NAMES,
-  BUILDINGS, CIVS, CIV_LIST, GATHER_RATE, GATHER_RES, LINES, NODE_DEFS, PLAYER_COLORS, RELIC_GOLD_PER_S, BANK_GOLD_PER_S, FACTORY_PER_S, RAIL_SPEED, RAIL_LAY, MINE, RES, TECH_BY_ID, TECHS, TRADE, TRAIN_QUEUE_MAX, FISH_SHIP_CARRY, WALL_TOP,
+  BUILDINGS, CIVS, CIV_LIST, GATHER_RATE, GATHER_RES, LINES, NODE_DEFS, PLAYER_COLORS, RELIC_GOLD_PER_S, BANK_GOLD_PER_S, FACTORY_PER_S, RAIL_SPEED, RAIL_LAY, MINE, DOCK_REPAIR, RES, TECH_BY_ID, TECHS, TRADE, TRAIN_QUEUE_MAX, FISH_SHIP_CARRY, WALL_TOP,
   buildingDef, unitDef,
   type BuildingKey, type CivId, type Cost, type GatherKind, type NodeKind, type Res, type UnitClass, type UnitKey,
 } from '../data/defs';
@@ -926,6 +926,7 @@ export class Game {
     if (u.cd > 0) u.cd -= dt;
     if (u.flash) u.flash = Math.max(0, u.flash - dt);
     if (d.regen && st && u.hp < st.hp) u.hp = Math.min(st.hp, u.hp + d.regen * dt);
+    if (st && this.tickCount % 10 === u.id % 10 && this.dockRepairs(u)) u.hp = Math.min(st.hp, u.hp + st.hp * DOCK_REPAIR.rate * dt * 10);
     if (u.rest && u.rest > 0) u.rest -= dt;
     u.at += dt;
     if (u.t === 'train') { this.updateTrain(u, dt); return; }
@@ -980,6 +981,19 @@ export class Game {
         if (u.stuck > 6) { u.stuck = 0; if (u.task?.k === 'scout') { u.task.x = undefined; u.path = null; } else if (u.task?.k === 'trade' || u.task?.k === 'guard') u.path = null; else this.endTask(u); }
       }
     }
+  }
+
+  /** A damaged ship close to a finished Dock of its owner or an ally is repaired, unless it was hit a moment ago. */
+  dockRepairs(u: Unit): boolean {
+    if (!unitDef(u.t).naval || u.hp >= unitStats(this.players[u.o], u.t).hp || this.time - (u.hitT ?? -99) < DOCK_REPAIR.calm) return false;
+    return this.nearDock(u);
+  }
+
+  nearDock(u: Unit): boolean {
+    for (const b of this.buildings.values()) {
+      if (b.t === 'dock' && b.done && this.allied(b.o, u.o) && this.distTo(u.x, u.y, b) <= DOCK_REPAIR.range) return true;
+    }
+    return false;
   }
 
   endTask(u: Unit) {

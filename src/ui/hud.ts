@@ -643,7 +643,7 @@ export class Hud {
 
   private unitStatus(u: Unit): string {
     const guards = unitDef(u.t).cls.includes('trade') ? this.app.game!.guardsOf(u).length : 0;
-    return this.taskStatus(u) + (guards ? ` · ${guards} guard${guards > 1 ? 's' : ''}` : '');
+    return this.taskStatus(u) + (this.app.game!.dockRepairs(u) ? ' · under repair' : '') + (guards ? ` · ${guards} guard${guards > 1 ? 's' : ''}` : '');
   }
 
   private taskStatus(u: Unit): string {

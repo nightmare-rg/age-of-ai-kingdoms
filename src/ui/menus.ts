@@ -453,6 +453,7 @@ export class Menus {
         <li>Counters matter: <b>spearmen</b> beat cavalry, <b>skirmishers</b> beat archers, <b>archers</b> beat infantry, <b>cavalry</b> beats archers and siege, <b>rams</b> and <b>trebuchets</b> beat buildings, <b>mangonels</b> crush massed units.</li>
         <li>Research upgrades at the Blacksmith, University and military buildings. Units on higher ground deal more damage.</li>
         <li>Monks heal and <b>convert</b> enemies (wololo!). Garrison villagers in the Town Center or ring the Town Bell when raided.</li>
+        <li>Damaged <b>ships</b> are repaired for free while they stay close to your own or an ally's Dock and are not under fire.</li>
       </ul></div>
       <div class="row" style="margin-top:12px"><button class="btn primary" id="h-back">Back</button></div>`, !!this.app.game);
     this.on('#h-back', back);

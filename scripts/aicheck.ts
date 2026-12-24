@@ -4,6 +4,7 @@ import { WONDER_FROM, type AIController } from '../src/sim/ai';
 import { nearestFree } from '../src/sim/grid';
 import { Game, RELIC_TIME, TICK, WONDER_TIME } from '../src/sim/game';
 import { TECHS, unitDef, type UnitKey } from '../src/data/defs';
+import { unitStats } from '../src/sim/stats';
 import type { Settings, Unit } from '../src/sim/types';
 
 console.warn = (...a) => { throw new Error(a.join(' ')); }; // the AI reports its own errors as warnings
@@ -313,6 +314,58 @@ const rich = (g: Game, o: number) => { g.players[o].res = { food: 9000, wood: 90
   const docks = [...g.buildings.values()].filter((b) => b.o === 2 && b.t === 'dock');
   ok(mines().every((m) => docks.some((d) => Math.hypot(d.x - m.x, d.y - m.y) < 14)), 'off its own Dock');
   ok(until(g, () => { if (g.tickCount % 50 === 0) rich(g, 2); return [...g.units.values()].some((u) => u.o === 2 && u.t === 'steam_ferry'); }, 600), 'and builds Steam Ferries');
+}
+
+// 12b. Ships are repaired near a Dock of their own or an ally's, not under fire, not far away; damaged AI warships sail home for it
+{
+  const g = make([P('Ann', true, 1), P('Pal', true, 1), P('Eve', false, 2)], { startAge: 4, startRes: 'high', mapType: 'islands' });
+  const bots = g.ais;
+  g.ais = [];
+  const putDock = (o: number) => {
+    const [hx, hy] = tcOf(g, o), S = g.grid.size;
+    let best: [number, number] | null = null, bd = Infinity;
+    for (let y = 1; y < S - 4; y++) for (let x = 1; x < S - 4; x++) {
+      const d = Math.hypot(x - hx, y - hy);
+      if (d < bd && g.canPlace(o, 'dock', x, y, false)) { bd = d; best = [x, y]; }
+    }
+    return g.addBuilding('dock', o, ...best!, true);
+  };
+  /** Free water between `min` and `max` tiles from a Dock. */
+  const water = (b: ReturnType<typeof putDock>, min: number, max: number): [number, number] => {
+    const S = g.grid.size, [qx, qy] = nearestFree(g.grid, ...g.bcenter(b), true, 8)!;
+    for (let y = 1; y < S - 1; y++) for (let x = 1; x < S - 1; x++) {
+      const d = g.distTo(x + 0.5, y + 0.5, b);
+      if (d >= min && d <= max && g.grid.passable(x + 0.5, y + 0.5, true) && g.grid.waterRegionAt(x, y) === g.grid.waterRegionAt(qx, qy)) return [x + 0.5, y + 0.5];
+    }
+    throw new Error('no water');
+  };
+  const mine = putDock(1), pals = putDock(2), eves = putDock(3);
+  const hurt = (t: UnitKey, o: number, at: [number, number], hp = 20) => { const u = g.spawnUnit(t, o, ...at); u.hp = hp; return u; };
+  const near = hurt('galleon', 1, water(mine, 1, 4)), ally = hurt('fishing_ship', 1, water(pals, 1, 4)), far = hurt('galleon', 1, water(mine, 8, 12)), foe = hurt('transport_ship', 1, water(eves, 1, 4));
+  const wood = g.players[1].res.wood;
+  run(g, 10);
+  const gain = 0.2 * unitStats(g.players[1], 'galleon').hp;
+  ok(Math.abs(near.hp - 20 - gain) < gain * 0.15, `a ship at its Dock gets 20 % of its HP back in 10 s (20 -> ${near.hp})`);
+  ok(ally.hp > 25, "a fishing ship at an ally's Dock too");
+  eq([far.hp, foe.hp], [20, 20], "not far away and not at an enemy's Dock");
+  eq(g.players[1].res.wood, wood, 'it is free');
+  near.hitT = g.time;
+  const was = near.hp;
+  run(g, 4);
+  eq(near.hp, was, 'it pauses after a hit');
+  run(g, 60);
+  eq(near.hp, unitStats(g.players[1], 'galleon').hp, 'and ends at full HP');
+  ok(!g.dockRepairs(near), 'then it is done');
+  mine.done = false;
+  near.hp = 20;
+  run(g, 10);
+  eq(near.hp, 20, 'an unfinished Dock repairs nothing');
+  // the computer
+  for (const u of [near, ally, far, foe]) g.killUnit(u, 0, true);
+  g.ais = bots;
+  const max = unitStats(g.players[3], 'galleon').hp, war = hurt('galleon', 3, water(eves, 20, 30), max * 0.3);
+  ok(until(g, () => g.nearDock(war), 120), 'a badly damaged AI warship sails to its Dock');
+  ok(until(g, () => war.hp >= max * 0.95, 120), 'and stays until it is repaired');
 }
 
 // 13. Railway: station at home and beside the ally, a train lays the track, the army rides to the Wonder

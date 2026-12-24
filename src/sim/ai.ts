@@ -444,7 +444,7 @@ export class AIController {
     }
     // enemies may live overseas: a ship has a look
     if (missing && !this.units.some((u) => unitDef(u.t).naval && this.scouts.has(u.id))) {
-      const ships = this.units.filter((u) => unitDef(u.t).naval && !u.cargo?.length && !unitDef(u.t).cls.includes('trade') && (free(u) || u.t === 'fishing_ship'));
+      const ships = this.units.filter((u) => unitDef(u.t).naval && !u.cargo?.length && !unitDef(u.t).cls.includes('trade') && (free(u) || u.t === 'fishing_ship') && !g.dockRepairs(u));
       const ship = ships.find((u) => unitDef(u.t).atk > 0) ?? ships.find((u) => carrier(u.t)) ?? (this.isle ? ships[0] : undefined);
       if (ship) go(ship);
     }
@@ -1274,7 +1274,9 @@ export class AIController {
     // warships hunt enemy ships
     for (const u of this.units) {
       const d = unitDef(u.t);
-      if (!d.naval || d.atk <= 0 || u.task && u.task.k !== 'patrol') continue;
+      if (!d.naval || d.atk <= 0) continue;
+      if (this.toDock(u, docks)) continue;
+      if (u.task && u.task.k !== 'patrol') continue;
       let best: Unit | null = null, bd = 60;
       for (const e of this.foes) {
         if (!unitDef(e.t).naval) continue;
@@ -1294,6 +1296,26 @@ export class AIController {
       }
       if (!best && !u.task) this.patrol(u, docks);
     }
+  }
+
+  /** A badly damaged warship sails home to a Dock and stays there until it is repaired. */
+  private toDock(u: Unit, docks: Building[]): boolean {
+    const g = this.game, gr = g.grid, max = unitStats(this.p, u.t).hp;
+    if (u.task && u.task.k !== 'patrol' && u.task.k !== 'attack' && !this.scouts.has(u.id)) return false;
+    if (g.nearDock(u)) {
+      if (u.hp >= max * 0.95) return false;
+      if (u.task && u.task.k !== 'attack') g.cmdStop(this.id, [u.id]);
+      return true;
+    }
+    if (u.hp >= max * 0.4) return false;
+    for (const b of [...docks].sort((a, b) => g.distTo(u.x, u.y, a) - g.distTo(u.x, u.y, b))) {
+      const w = nearestFree(gr, ...g.bcenter(b), true, 6);
+      if (!w || gr.waterRegionAt(...w) !== gr.waterRegionAt(u.x, u.y)) continue;
+      g.cmdMove(this.id, [u.id], w[0], w[1]);
+      this.scouts.delete(u.id);
+      return true;
+    }
+    return false;
   }
 
   /** Nothing to sink and nothing to shell: patrol the waters off a Dock. */
