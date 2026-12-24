@@ -340,7 +340,7 @@ export const BUILDINGS: Record<BuildingKey, BuildingDef> = {
   lumber_camp: B({ name: 'Lumber Camp', desc: 'Drop-off for wood. Woodcutting upgrades.', size: 2, hp: 600, cost: { wood: 100 }, time: 35, age: 1, drop: ['wood'], ageUp: true, los: 6, menu: 'eco' }),
   mining_camp: B({ name: 'Mining Camp', desc: 'Drop-off for gold and stone. Mining upgrades.', size: 2, hp: 600, cost: { wood: 100 }, time: 35, age: 1, drop: ['gold', 'stone'], ageUp: true, los: 6, menu: 'eco' }),
   farm: B({ name: 'Farm', desc: 'Renewable food. Needs a Mill.', size: 3, hp: 480, armor: [0, 0], cost: { wood: 60 }, time: 15, age: 1, req: 'mill', passable: true, los: 1, menu: 'eco' }),
-  dock: B({ name: 'Dock', desc: 'Built on water. Trains ships, receives fish.', size: 3, hp: 1800, cost: { wood: 150 }, time: 35, age: 1, trains: ['fishing_ship', 'transport_ship', 'galley', 'fire_galley', 'cannon_galleon', 'frigate', 'ironclad_ship'], drop: ['food'], water: true, ageUp: true, los: 6, menu: 'eco' }),
+  dock: B({ name: 'Dock', desc: 'Built on water. Trains ships, receives fish and repairs damaged ships nearby for free.', size: 3, hp: 1800, cost: { wood: 150 }, time: 35, age: 1, trains: ['fishing_ship', 'transport_ship', 'galley', 'fire_galley', 'cannon_galleon', 'frigate', 'ironclad_ship'], drop: ['food'], water: true, ageUp: true, los: 6, menu: 'eco' }),
   barracks: B({ name: 'Barracks', desc: 'Trains infantry.', size: 3, hp: 1200, cost: { wood: 175 }, time: 50, age: 1, trains: ['militia', 'spearman', 'musketeer'], ageUp: true, menu: 'mil' }),
   palisade_wall: B({ name: 'Palisade Wall', desc: 'Cheap wooden wall. Drag to build a line.', size: 1, hp: 250, armor: [2, 5], cost: { wood: 3 }, time: 5, age: 1, wall: true, los: 2, menu: 'mil' }),
   palisade_gate: B({ name: 'Palisade Gate', desc: 'Lets your units through.', size: 1, hp: 400, armor: [2, 5], cost: { wood: 30 }, time: 20, age: 1, gate: true, los: 2, menu: 'mil' }),
@@ -668,6 +668,8 @@ export const RAIL_SPEED = 5;
 export const RAIL_LAY = 0.6;
 /** Naval mine: price each, damage to every enemy ship within `range` tiles, seconds to lay it and until it is live. */
 export const MINE = { cost: { wood: 50, gold: 50 } as Cost, atk: 220, range: 2.5, lay: 2, arm: 3 };
+/** Ships near a Dock: tiles from its edge, share of their HP repaired per second, seconds without a hit before it starts. */
+export const DOCK_REPAIR = { range: 5, rate: 0.02, calm: 5 };
 export const TRAIN_QUEUE_MAX = 10;
 
 export type NodeKind = 'tree' | 'berry' | 'gold' | 'stone' | 'fish';
