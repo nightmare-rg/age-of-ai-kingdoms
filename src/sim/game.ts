@@ -631,14 +631,14 @@ export class Game {
     const S = this.grid.size;
     vis.fill(0);
     if (this.settings.reveal === 'all') { vis.fill(1); explored.fill(1); }
-    const stamp = (cx: number, cy: number, r: number) => {
+    const stamp = (cx: number, cy: number, r: number, see = true) => {
       const d = this.disk(r);
       const tx = Math.floor(cx), ty = Math.floor(cy);
       for (let k = 0; k < d.length; k += 2) {
         const x = tx + d[k], y = ty + d[k + 1];
         if (x < 0 || y < 0 || x >= S || y >= S) continue;
         const i = y * S + x;
-        vis[i] = 1;
+        if (see) vis[i] = 1;
         explored[i] = 1;
       }
     };
@@ -650,8 +650,15 @@ export class Game {
       stamp(u.x, u.y, unitStats(p, u.t).los + (u.inside ? 1 : 0));
     }
     for (const b of this.buildings.values()) {
-      if (!this.allied(b.o, me)) continue;
       const [cx, cy] = this.bcenter(b);
+      if (!this.allied(b.o, me)) {
+        // everybody learns where a Wonder stands that is about to win the game
+        if (b.t === 'wonder' && b.done && this.settings.victory === 'standard' && !(b.seen & (1 << me))) {
+          b.seen |= 1 << me;
+          stamp(cx, cy, 6, false);
+        }
+        continue;
+      }
       const los = b.done ? buildingStats(this.players[b.o], b.t).los : 2;
       stamp(cx, cy, los + this.bsize(b) / 2);
     }

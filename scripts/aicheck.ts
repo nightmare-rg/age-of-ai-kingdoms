@@ -258,16 +258,18 @@ const spotNear = (g: Game, [x, y]: [number, number]): [number, number] => {
   ok(!pal.s.force.length || pal.s.attacking || pal.s.help, 'without the Wonder the guards are free again');
 }
 
-// 10. Nobody defends it: the Wonder falls. A Wonder never seen has to be found first
+// 10. Nobody defends it: the Wonder falls. Everybody learns where it stands, once it is finished
 {
   const g = make([P('Ann', true), P('Bot', false)], { startAge: 4, startRes: 'high' });
   const a = ai(g, 2), at = tcOf(g, 1);
   run(g, 5);
   army(g, 2, 'champion', 30, tcOf(g, 2));
-  const w = g.addBuilding('wonder', 1, ...spotNear(g, at), true);
+  const w = g.addBuilding('wonder', 1, ...spotNear(g, at), false);
   run(g, 5);
-  ok(!g.aiKnows(2, w) && a.s.enemy === 1 && !a.s.attacking, 'an unseen Wonder: it knows whose, not where, and looks for it');
-  ok(until(g, () => g.aiKnows(2, w), 900), 'finds it');
+  ok(!g.aiKnows(2, w), 'a Wonder that is being built stays hidden');
+  w.done = true; w.hp = 4800;
+  run(g, 5);
+  ok(g.aiKnows(2, w) && !inner(a).foeBlds.some((b) => b.o === 1 && b !== w), 'a finished one is known to everybody, the town around it is not');
   ok(until(g, () => !g.buildings.has(w.id), 900), 'and tears it down');
   run(g, 5);
   eq(a.s.musterT, 0, 'then it goes back to normal');
@@ -293,6 +295,42 @@ const spotNear = (g: Game, [x, y]: [number, number]): [number, number] => {
   run(g, 5);
   ok(pal.s.force.length >= 14, 'the Wonder is gone: the guards are called home');
   ok(until(g, () => troops().every((u) => !u.inside && isle(u) === mine), 900), 'and sail back');
+}
+
+// 11b. Hopelessly outnumbered: the enemies of a Wonder attack all the same, on land and across the sea, again and again
+for (const mapType of ['arabia', 'islands'] as const) {
+  const g = make([P('Ann', true, 1), P('Bot', false, 2)], { startAge: 4, startRes: 'high', seed: 3, mapType, coastalStarts: true, evenIslands: true });
+  const a = ai(g, 2), at = tcOf(g, 1), home = tcOf(g, 2);
+  run(g, 5);
+  show(g, 2, home, 40);
+  for (let k = 0; k < 25; k++) g.spawnUnit('villager', 2, ...home);
+  const men = army(g, 2, 'champion', mapType === 'islands' ? 6 : 2, home);
+  army(g, 1, 'champion', 40, at);
+  g.players[2].res = { food: 3000, wood: 3000, gold: 3000, stone: 3000 };
+  g.time = 1500;
+  const w = g.addBuilding('wonder', 1, ...spotNear(g, at), true), [x, y] = g.bcenter(w);
+  const came = new Set<number>(); let left = 0, t0 = g.time;
+  until(g, () => {
+    if (a.s.attacking) left ||= g.time - t0;
+    for (const u of g.units.values()) if (u.o === 2 && unitDef(u.t).atk > 0 && !unitDef(u.t).naval && Math.hypot(u.x - x, u.y - y) < 20) came.add(u.id);
+    return [...came].some((id) => !men.some((m) => m.id === id)) && w.hp < 4800;
+  }, 1500);
+  ok(left > 0 && left < (mapType === 'islands' ? 400 : 200), `${mapType}: a handful of soldiers sets out (on islands once Dock and ship are built) against 40 (after ${left.toFixed(0)} s)`);
+  ok(w.hp < 4800, `${mapType}: they get through to the Wonder and damage it (${Math.round(w.hp)})`);
+  ok([...came].some((id) => !men.some((m) => m.id === id)), `${mapType}: when they are dead the next ones come (${came.size})`);
+}
+
+// 11c. The army is on another enemy's island when a Wonder is finished: it sails on
+{
+  const g = make([P('Ann', true, 1), P('Bot', false, 2), P('Eve', true, 1)], { startAge: 4, startRes: 'high', seed: 3, mapType: 'islands', coastalStarts: true, evenIslands: true });
+  const at = tcOf(g, 1), eve = tcOf(g, 3);
+  run(g, 5);
+  const men = army(g, 2, 'champion', 12, [eve[0] + 6, eve[1] + 6]);
+  for (let k = 0; k < 25; k++) g.spawnUnit('villager', 2, ...tcOf(g, 2));
+  g.players[2].res = { food: 9000, wood: 9000, gold: 9000, stone: 9000 };
+  g.time = 1500;
+  const w = g.addBuilding('wonder', 1, ...spotNear(g, at), true), [x, y] = g.bcenter(w);
+  ok(until(g, () => men.some((u) => u.dead === undefined && !u.inside && Math.hypot(u.x - x, u.y - y) < 20), 1500), 'an army on another island sails on to the Wonder');
 }
 
 /** An Industrial Age town that lacks nothing. */
