@@ -22,6 +22,7 @@
     "check:devices": "node --import tsx scripts/devicecheck.mjs",
     "check:tradedevices": "node --import tsx scripts/tradedevices.mjs",
     "check:minedevices": "node --import tsx scripts/minedevices.mjs",
+    "check:links": "node --import tsx scripts/linkcheck.mjs",
     "check:lobby": "node --import tsx scripts/lobbychatcheck.mjs",
     "check:autosave": "node --import tsx scripts/autosavecheck.mjs",
     "check:android": "node --import tsx scripts/androidcheck.mjs",

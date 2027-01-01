@@ -234,6 +234,44 @@ try {
   await host.close();
 }
 
+// fixed guest code: always the same link, the guest never owns the lobby, a forgetful browser gets its seat back
+{
+  const GUEST = 'fixed-guest-code-1234', log: string[] = [];
+  const h = await startHost({ port: 0, log: (s) => log.push(s), heartbeatMs: 100, internet: { port: 0, key: KEY, guestCode: GUEST, trustProxy: true } });
+  const url = `ws://127.0.0.1:${h.internetPort}/mp`;
+  const ben = new C(url, 'Ben', tok(), '203.0.113.1'), anna = new C(url, 'Anna', tok(), '203.0.113.2');
+  ok(await ben.join({ code: GUEST }) && ben.lobby!.host === undefined && ben.lobby!.slots[0].net === true, 'fixed code: the guest gets in first and does not own the lobby');
+  ok(await anna.join({ code: KEY }) && anna.lobby!.host === anna.slot, 'fixed code: the player with the host key owns it');
+  ok(!(await new C(url, 'X', tok(), '203.0.113.3').join({ code: GUEST + 'x' })), 'fixed code: a wrong one is refused');
+  anna.ws.close(); ben.ws.close();
+  await until(() => !anna.open && !ben.open, 'both gone');
+  const anna2 = new C(url, 'Anna', tok(), '203.0.113.2'), ben2 = new C(url, 'Ben', tok(), '203.0.113.1');
+  await anna2.join({ code: KEY }); await ben2.join({ code: GUEST });
+  ok(anna2.slot === 1 && ben2.slot === 0 && anna2.lobby!.host === 1 && ben2.lobby!.slots.length === 2, 'fixed code: both come back to their own seats without the old device id');
+  const annaToo = new C(url, 'Anna', tok(), '203.0.113.4');
+  await annaToo.join({ code: GUEST });
+  ok(annaToo.slot === 2 && anna2.open && annaToo.lobby!.host === 1, 'fixed code: the same name does not get a guest into the owner\'s seat');
+  annaToo.send({ t: 'leave' });
+  await until(() => anna2.lobby?.slots.length === 2, 'two seats');
+  anna2.send({ t: 'rules', patch: { mapSize: 96 } }); anna2.send({ t: 'start' });
+  await until(() => anna2.inits && ben2.inits, 'start', 15000);
+  ben2.ws.close();
+  await until(() => anna2.lobby?.pauseReason?.includes('Ben'), 'waiting for Ben');
+  const ben3 = new C(url, 'Ben', tok(), '203.0.113.1');
+  await ben3.join({ code: GUEST });
+  await until(() => ben3.inits && !anna2.lobby?.paused, 'Ben plays on');
+  ok(ben3.slot === 0, 'fixed code: back into the running match through the link');
+  h.game()!.over = true;
+  anna2.ws.close(); ben3.ws.close();
+  await until(() => !h.game(), 'finished game cleared');
+  const ben4 = new C(url, 'Ben', tok(), '203.0.113.1');
+  ok(await ben4.join({ code: GUEST }) && ben4.lobby!.phase === 'lobby', 'after a finished match everybody left, the link leads to the lobby');
+  ok(!log.join().includes(GUEST), 'the fixed code is not in the log');
+  await h.close();
+  const bad = await Promise.all([{ guestCode: 'short' }, { key: KEY, guestCode: KEY }].map((o) => startHost({ port: 0, log: () => {}, internet: { port: 0, ...o } }).then(() => false, () => true)));
+  ok(bad.every(Boolean), 'a short fixed code, or the host key as one, is refused at start');
+}
+
 // expiry; and the port is off unless it is configured
 {
   const h = await startHost({ port: 0, log: () => {}, heartbeatMs: 100, internet: { port: 0, inviteMs: 300 } });

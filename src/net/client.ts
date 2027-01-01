@@ -21,11 +21,14 @@ export interface NetHandlers {
   closed(quiet?: boolean): void;
 }
 
+let pageName = '';
+
 export function netName(): string {
-  try { return localStorage.getItem(NAME_KEY) || defaultName(); } catch { return defaultName(); }
+  try { return pageName || localStorage.getItem(NAME_KEY) || defaultName(); } catch { return defaultName(); }
 }
 
 export function setNetName(n: string) {
+  pageName = n; // for browsers without storage
   try { localStorage.setItem(NAME_KEY, n); } catch { /* ignore */ }
 }
 
