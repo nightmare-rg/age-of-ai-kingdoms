@@ -454,6 +454,7 @@ export class Menus {
         <li>Research upgrades at the Blacksmith, University and military buildings. Units on higher ground deal more damage.</li>
         <li>Monks heal and <b>convert</b> enemies (wololo!). Garrison villagers in the Town Center or ring the Town Bell when raided.</li>
         <li>Damaged <b>ships</b> are repaired for free while they stay close to your own or an ally's Dock and are not under fire.</li>
+        <li>Villagers repair damaged <b>siege weapons</b> like buildings, for half the price of a new one.</li>
       </ul></div>
       <div class="row" style="margin-top:12px"><button class="btn primary" id="h-back">Back</button></div>`, !!this.app.game);
     this.on('#h-back', back);

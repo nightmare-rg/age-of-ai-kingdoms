@@ -796,6 +796,7 @@ export class App {
       this.command(sx, sy, hit, ground, !!opts.shift);
       return;
     }
+    if (vilSel && hit && this.repairs(units, hit)) { this.command(sx, sy, hit, ground, !!opts.shift); return; }
     if (hit && this.guards(units, hit)) { this.command(sx, sy, hit, ground, !!opts.shift); return; }
     if (hit && own(hit)) {
       if (opts.double) { this.selectSameType(hit); return; }
@@ -845,7 +846,7 @@ export class App {
       r.flash(hit.id);
       return;
     }
-    if (hit && !(hit.k === 'u' && hit.o === g.human && !this.guards(units, hit) && !unitDef(hit.t).cargo && hit.t !== 'sheep' && !(unitDef(hit.t).cls.includes('animal')))) {
+    if (hit && !(hit.k === 'u' && hit.o === g.human && !this.guards(units, hit) && !this.repairs(units, hit) && !unitDef(hit.t).cargo && hit.t !== 'sheep' && !(unitDef(hit.t).cls.includes('animal')))) {
       const did = g.cmdTarget(g.human, ids, hit.id, queue);
       if (did) {
         const [x, y] = g.epos(hit);
@@ -870,6 +871,10 @@ export class App {
   }
 
   /** Only riders (or warships) selected and a trader tapped: they become its escort. */
+  private repairs(units: Unit[], hit: Entity): boolean {
+    return hit.k === 'u' && units.some((u) => u.t === 'villager') && this.game!.repairable(this.game!.human, hit);
+  }
+
   private guards(units: Unit[], hit: Entity): boolean {
     return hit.k === 'u' && units.length > 0 && units.every((u) => this.game!.canGuard(u, hit));
   }
@@ -913,7 +918,7 @@ export class App {
         else play('error');
         break;
       case 'repair':
-        if (hit && hit.k === 'b' && hit.o === g.human) { g.cmdTarget(g.human, ids, hit.id); play('move'); }
+        if (hit && (hit.k === 'b' && hit.o === g.human || hit.k === 'u' && g.repairable(g.human, hit))) { g.cmdTarget(g.human, ids, hit.id); play('move'); }
         else play('error');
         break;
       case 'unload':
@@ -994,7 +999,7 @@ export class App {
         }
         out.push({ key: 'eco', icon: ICON.buildeco, name: 'Build Economic', desc: 'Houses, drop-off camps, farms and civic buildings.', act: () => { this.menuPath = 'eco'; this.hud.dirty = true; } });
         out.push({ key: 'mil', icon: ICON.buildmil, name: 'Build Military', desc: 'Barracks, walls, towers, castles…', act: () => { this.menuPath = 'mil'; this.hud.dirty = true; } });
-        out.push({ key: 'repair', icon: ICON.repair, name: 'Repair', desc: 'Tap a damaged building to repair it (costs resources).', act: () => this.setMode({ k: 'target', action: 'repair', label: 'Tap a building to repair' }) });
+        out.push({ key: 'repair', icon: ICON.repair, name: 'Repair', desc: 'Tap a damaged building or siege weapon to repair it (costs resources).', act: () => this.setMode({ k: 'target', action: 'repair', label: 'Tap a building or siege weapon to repair' }) });
         const vils = units.filter((u) => u.t === 'villager');
         const crewOn = vils.length > 0 && vils.every((u) => u.crew);
         out.push({

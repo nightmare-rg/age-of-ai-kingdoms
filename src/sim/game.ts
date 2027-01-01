@@ -1961,6 +1961,8 @@ export class Game {
 
   private taskBuild(u: Unit, dt: number, speed: number) {
     const t = u.task!;
+    const siege = t.k === 'repair' ? this.units.get(t.id!) : undefined;
+    if (siege) { this.taskRepairUnit(u, siege, dt, speed); return; }
     const b = this.buildings.get(t.id!);
     const p = this.players[u.o];
     if (!b || !this.allied(b.o, u.o)) { this.endTask(u); return; }
@@ -2015,15 +2017,38 @@ export class Game {
       const hpRate = bs.hp * rate * 0.5 * (n / Math.max(1, n));
       const dh = Math.min(hpRate * dt, bs.hp - b.hp);
       // repair cost: 50% of building cost for full hp
-      const cost = bs.cost;
-      const frac = dh / bs.hp * 0.5;
-      for (const k in cost) {
-        const need = (cost[k as Res] ?? 0) * frac;
-        if (p.res[k as Res] < need) { this.endTask(u); return; }
-      }
-      for (const k in cost) p.res[k as Res] -= (cost[k as Res] ?? 0) * frac;
+      if (!this.payRepair(p, bs.cost, dh / bs.hp * 0.5)) { this.endTask(u); return; }
       b.hp += dh;
     }
+  }
+
+  private payRepair(p: Player, cost: Cost, frac: number): boolean {
+    for (const k in cost) if (p.res[k as Res] < (cost[k as Res] ?? 0) * frac) return false;
+    for (const k in cost) p.res[k as Res] -= (cost[k as Res] ?? 0) * frac;
+    return true;
+  }
+
+  /** Can this player's villagers repair the unit? Own siege weapons that are damaged. */
+  repairable(o: number, u: Unit): boolean {
+    return u.o === o && u.dead === undefined && !u.inside && unitDef(u.t).cls.includes('siege') && u.hp < unitStats(this.players[o], u.t).hp;
+  }
+
+  /** Repair a siege weapon at the pace and price of buildings: twice its training time and half its cost for all of its HP. */
+  private taskRepairUnit(u: Unit, tgt: Unit, dt: number, speed: number) {
+    if (!this.repairable(u.o, tgt)) { this.endTask(u); return; }
+    const r = this.goTo(u, { x0: tgt.x, y0: tgt.y, x1: tgt.x, y1: tgt.y, range: 0.5 + unitDef(u.t).radius + unitDef(tgt.t).radius }, dt, speed);
+    if (r === 'blocked') { this.endTask(u); return; }
+    if (r !== 'arrived') return;
+    this.face(u, Math.atan2(tgt.y - u.y, tgt.x - u.x), dt);
+    u.anim = 'work';
+    u.gk = 'build';
+    const p = this.players[u.o], st = unitStats(p, tgt.t);
+    const n = Math.max(1, this.buildersPrev.get(tgt.id) ?? 1);
+    this.builders.set(tgt.id, (this.builders.get(tgt.id) ?? 0) + 1);
+    const rate = (3 / (n + 2)) / unitDef(tgt.t).time * eco(p, 'build') * (this.aegis.has(u.o) ? 60 : 1);
+    const dh = Math.min(st.hp * rate * 0.5 * dt, st.hp - tgt.hp);
+    if (!this.payRepair(p, st.cost, dh / st.hp * 0.5)) { this.endTask(u); return; }
+    tgt.hp += dh;
   }
 
   private afterBuild(u: Unit, b: Building) {
@@ -2818,6 +2843,7 @@ export class Game {
       if (vil && this.isAnimal(tu) && tu.t !== 'wolf') { this.assign(u, { k: 'gather', id: tu.id }, queue); did = 'gather'; continue; }
       if (tu.t === 'sheep' && tu.o === o) { moveTo(u); continue; }
       if (this.allied(tu.o, o) && !this.isAnimal(tu)) {
+        if (vil && this.repairable(o, tu)) { this.assign(u, { k: 'repair', id: tu.id }, queue); did = 'repair'; continue; }
         if (u.t === 'monk') {
           const ts = unitStats(this.players[tu.o], tu.t);
           if (tu.hp < ts.hp) { this.assign(u, { k: 'heal', id: tu.id }, queue); did = 'heal'; continue; }

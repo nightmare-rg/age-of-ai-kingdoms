@@ -164,6 +164,16 @@ for (const [startAge, cap] of [[3, 3], [4, 5], [6, 5]]) {
   eq(most, cap, `age ${startAge}: siege weapons at most`);
 }
 
+// 5aa. A villager repairs damaged siege weapons at home
+{
+  const g = make([P('Ann', true), P('Bot', false)], { startAge: 3, startRes: 'high' });
+  const [x, y] = tcOf(g, 2);
+  const [fx, fy] = nearestFree(g.grid, x + 6, y + 6, false, 8)!;
+  const ram = g.spawnUnit('battering_ram', 2, fx, fy), full = ram.hp;
+  ram.hp = 40;
+  ok(until(g, () => { g.players[2].res = { food: 3000, wood: 3000, gold: 3000, stone: 3000 }; return ram.hp >= full * 0.75; }, 300), 'the AI repairs a damaged ram at home');
+}
+
 // 5b. All relics have to stay in one player's Monasteries for 15 minutes; losing one starts the time over
 {
   eq(RELIC_TIME, 15 * 60, 'relic time');
