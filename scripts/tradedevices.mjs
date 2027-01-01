@@ -96,6 +96,19 @@ async function check(name) {
       await frames();
       const bad = await p.evaluate(badButtons);
       ok(!bad.length, `${turn}: all trade buttons can be tapped${bad.length ? `: ${bad.join(', ')}` : ''}`);
+      // one tap switches the choice on, a second one off again
+      const look = (key) => p.evaluate((k) => {
+        const h = window.app.hud; h.dirty = true; window.app.frame(performance.now());
+        const el = h.cmdEls[h.cmds.findIndex((c) => c.key === k)], s = getComputedStyle(el);
+        return { on: el.getAttribute('aria-pressed') === 'true', frame: parseFloat(s.borderTopWidth) >= 3, tick: getComputedStyle(el, '::after').content !== 'none', caption: getComputedStyle(el.nextSibling).backgroundColor !== 'rgba(0, 0, 0, 0)' };
+      }, key);
+      const all = (o, v) => Object.values(o).every((x) => x === v);
+      const before = await look('give-food');
+      await press('give-food');
+      const during = await look('give-food');
+      if (SHOTS) await p.screenshot({ path: `${SHOTS}/active-${name.replace(/\W+/g, '-')}-${turn}.png` });
+      await press('give-food');
+      ok(all(before, false) && all(during, true) && all(await look('give-food'), false), `${turn}: an active choice has a thick frame, a tick and a marked caption, an idle one none of them`);
       if (SHOTS) await p.screenshot({ path: `${SHOTS}/trade-${name.replace(/\W+/g, '-')}-${turn}.png` });
     }
 
@@ -117,6 +130,13 @@ async function check(name) {
     await select([trader]);
     for (const key of ['give-wood', 'take-gold', 'tr-2']) await press(key);
     ok(await until((id) => { const u = window.app.game.units.get(id); return u?.ca === 200 && u.sub === 1; }, trader), 'the trader loads and leaves');
+    const active = () => p.evaluate(() => { const h = window.app.hud; h.dirty = true; window.app.frame(performance.now()); return h.cmds.filter((c) => c.on).map((c) => c.key).join(); });
+    const road = await active();
+    await press('give-food');
+    const changed = await active();
+    await select(riders); await select([trader]);
+    const again = await active();
+    ok(road === 'tr-2,give-wood,take-gold' && changed === 'give-food,take-gold' && again === road, `the panel shows the running order, a new choice is not sent yet (${road} | ${changed} | ${again})`);
     ok(await until((ids) => ids.every((i) => { const u = window.app.game.units.get(i); return !u || u.dead !== undefined; }), raiders), 'the escort beats the raiders on the way');
     ok(await until((id) => { const u = window.app.game.units.get(id); return !u || u.dead !== undefined || (!u.task && u.ca === 0); }, trader)
       && await p.evaluate((id) => window.app.game.units.get(id)?.hp === 100, trader), 'the trader is back unharmed after one trip');

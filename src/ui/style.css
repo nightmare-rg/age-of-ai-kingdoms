@@ -8,6 +8,8 @@
   --muted: #b8a684;
   --bad: #ff6a5a;
   --good: #7be07a;
+  --on: #5fe06a;
+  --on-ink: #0c2410;
   --btn: 52px;
   --mini: 72px;
   --gap: 5px;
@@ -70,7 +72,6 @@ button { font: inherit; color: inherit; }
   display: grid; place-items: center; position: relative; cursor: pointer; box-shadow: 0 2px 6px #0007;
 }
 .side img, .side svg { width: 34px; height: 34px; }
-.side.on { border-color: var(--gold); box-shadow: 0 0 10px #f0c86088; }
 .side .badge {
   position: absolute; right: -5px; top: -5px; min-width: 20px; height: 20px; border-radius: 10px;
   background: #c0392b; color: #fff; font-size: 12px; display: grid; place-items: center; padding: 0 4px; font-weight: 700;
@@ -169,10 +170,20 @@ button { font: inherit; color: inherit; }
 .cmd .role svg { width: 13px; height: 13px; filter: none; }
 .cmd .hk { z-index: 1; }
 .cmd .bar { position: absolute; left: 0; bottom: 0; height: 4px; background: var(--gold); }
-.cmd.on { border-color: var(--gold); box-shadow: inset 0 0 8px #f0c86088; }
+/* active: green fill, thick frame, tick and a green caption, the same everywhere */
+.cmd.on, .side.on { border: 3px solid var(--on); background: radial-gradient(circle at 50% 35%, #3f8a45, #173d1c); box-shadow: 0 0 0 1px #0a0704, 0 0 10px 2px #5fe06a99; }
+.cmd.on::after, .side.on::after {
+  content: ''; position: absolute; right: 1px; top: 1px; width: 38%; height: 38%; z-index: 1; pointer-events: none;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='10' cy='10' r='9' fill='%2339b54a' stroke='%23120d08' stroke-width='2'/%3E%3Cpath d='M5.5 10.5l3 3 6-7' fill='none' stroke='%23fff' stroke-width='2.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.side.on::after { right: -6px; top: -6px; }
+.cmd.on + .cmd-caption { background: var(--on); color: var(--on-ink); font-weight: 800; border-radius: 4px; }
+.cmd .sw { position: absolute; left: 3px; bottom: 3px; padding: 0 4px; border-radius: 4px; background: #120d08d9; color: var(--muted); font-size: 9px; font-weight: 800; line-height: 13px; }
+.cmd.on .sw { background: var(--on); color: var(--on-ink); }
 .cmd:active { transform: scale(0.93); }
 .cmd.age { border-color: var(--gold); box-shadow: 0 0 8px #f0c86088, inset 0 0 8px #f0c86055; animation: agepulse 1.6s ease-in-out infinite; }
 .cmd .tag { position: absolute; left: 2px; bottom: 1px; font-size: 9px; color: var(--gold); text-shadow: 0 0 3px #000; font-weight: 700; }
+.cmd.on .tag { padding: 0 3px; border-radius: 4px; background: #120d08d9; }
 
 /* info contents */
 .portrait { width: 64px; height: 64px; flex: none; border-radius: 10px; background: radial-gradient(#5a4630, #241b12); border: 1px solid var(--edge); display: grid; place-items: center; position: relative; }

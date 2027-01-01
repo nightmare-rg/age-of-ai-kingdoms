@@ -326,7 +326,7 @@ export class Hud {
         el.className = 'cmd' + (c.key.startsWith('t-') ? ' tech' : c.key.startsWith('u-') ? ' unit' : c.key.startsWith('b-') ? ' bld' : '');
         el.setAttribute('aria-label', c.name);
         el.innerHTML = uniqIds(c.icon) + (app.prefs.showHotkeys && i < HOTKEYS.length ? `<span class="hk">${HOTKEYS[i]}</span>` : '')
-          + '<span class="cnt"></span><span class="lock"></span><span class="price"></span><span class="bar"></span>';
+          + '<span class="cnt"></span><span class="lock"></span><span class="price"></span><span class="bar"></span>' + (c.toggle ? '<span class="sw"></span>' : '');
         this.bindCmd(el, i);
         const slot = document.createElement('div');
         slot.className = 'cmd-slot';
@@ -345,6 +345,8 @@ export class Hud {
       el.classList.toggle('dis', !!c.disabled);
       el.classList.toggle('poor', !c.disabled && !!c.poor);
       el.classList.toggle('on', !!c.on);
+      if (c.on !== undefined) el.setAttribute('aria-pressed', String(c.on));
+      if (c.toggle) el.querySelector('.sw')!.textContent = c.on ? 'ON' : 'OFF';
       el.classList.toggle('age', !!c.age);
       (el.querySelector('.cnt') as HTMLElement).textContent = c.count ? String(c.count) : '';
       // age-locked: grey art with the required age's numeral; other blocks just grey out
