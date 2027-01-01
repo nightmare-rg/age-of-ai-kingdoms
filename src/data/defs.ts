@@ -360,7 +360,7 @@ export const BUILDINGS: Record<BuildingKey, BuildingDef> = {
   factory: B({ name: 'Factory', desc: 'Industrial Age. Makes 1.5 food or gold every second, you choose which. At most 2.', size: 4, hp: 3200, armor: [3, 8], cost: { wood: 500, stone: 250 }, time: 80, age: 6, max: 2, los: 5, menu: 'eco' }),
   train_station: B({ name: 'Train Station', desc: 'Industrial Age. Up to 20 land units ride to another station of yours or an ally, five times faster than on foot. The train lays its own track. Traders use it too. At most 4.', size: 4, hp: 2800, armor: [3, 8], cost: { wood: 300, stone: 150 }, time: 60, age: 6, max: 4, los: 6, garrison: 20, menu: 'mil' }),
   rail_track: B({ name: 'Railway Track', desc: 'Laid by a train on its way. Trains need it without a gap.', size: 1, hp: 150, armor: [0, 6], cost: { wood: 3, gold: 2 }, time: 1, age: 6, passable: true, build: false, los: 1, menu: 'mil' }),
-  wonder: B({ name: 'Wonder', desc: 'Keep it standing for 30 minutes to win.', size: 5, hp: 4800, armor: [8, 50], cost: { food: 1000, wood: 1000, gold: 1000, stone: 1000 }, time: 600, age: 4, stoneDef: true, los: 8, max: 1, menu: 'eco' }),
+  wonder: B({ name: 'Wonder', desc: 'Keep it standing for 30 minutes to win.', size: 5, hp: 4800, armor: [8, 50], cost: { food: 1000, wood: 1000, gold: 1000, stone: 1000 }, time: 600, age: 6, stoneDef: true, los: 8, max: 1, menu: 'eco' }),
 };
 export const buildingDef = (t: string): BuildingDef => (BUILDINGS as Record<string, BuildingDef>)[t];
 

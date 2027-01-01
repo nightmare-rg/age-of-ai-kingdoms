@@ -120,10 +120,10 @@ const spotNear = (g: Game, [x, y]: [number, number]): [number, number] => {
   ok(vils.filter((u) => !u.task && !u.inside).length < vils.length * 0.2, 'villagers keep working');
 }
 
-// 5. A Wonder: not before 90 minutes, and it has to stand for 30
+// 5. A Wonder: only in the Industrial Age, not before 90 minutes, and it has to stand for 30
 {
   eq([WONDER_FROM, WONDER_TIME], [90 * 60, 30 * 60], 'times');
-  const g = make([P('Ann', true), P('Bot', false)], { startAge: 4, startRes: 'high' });
+  const g = make([P('Ann', true), P('Bot', false)], { startAge: 6, startRes: 'high' });
   const a = ai(g, 2);
   show(g, 2, tcOf(g, 2), 26);
   g.addBuilding('castle', 2, ...(a.findSpot('castle', ...tcOf(g, 2), 7, 20)!), true);
@@ -131,6 +131,13 @@ const spotNear = (g: Game, [x, y]: [number, number]): [number, number] => {
   [...g.buildings.values()].find((b) => b.o === 1)!.hp = 1e9; // or it simply conquers the idle player first
   const rich = () => { g.players[2].res = { food: 6000, wood: 6000, gold: 6000, stone: 6000 }; };
   const wonder = () => [...g.buildings.values()].find((b) => b.t === 'wonder');
+  for (const p of [g.players[1], g.players[2]]) {
+    p.res = { food: 6000, wood: 6000, gold: 6000, stone: 6000 };
+    p.age = 5;
+    eq(g.buildBlock(p.id, 'wonder'), 'Requires Industrial Age', `${p.name}: no Wonder in the Renaissance`);
+    p.age = 6;
+    eq(g.buildBlock(p.id, 'wonder'), null, `${p.name}: a Wonder in the Industrial Age`);
+  }
   g.time = WONDER_FROM - 120; rich();
   run(g, 60);
   ok(!wonder(), 'no Wonder before 90 minutes, however rich');
@@ -139,6 +146,22 @@ const spotNear = (g: Game, [x, y]: [number, number]): [number, number] => {
   const done = g.time;
   for (const u of [...g.units.values()]) if (u.o === 1 && u.t !== 'villager') g.units.delete(u.id);
   ok(until(g, () => g.over, WONDER_TIME + 60) && g.time - done >= WONDER_TIME - 5, 'and wins half an hour later');
+}
+
+// 5a. At most five siege weapons at a time (three before the Imperial Age), however many workshops and resources
+for (const [startAge, cap] of [[3, 3], [4, 5], [6, 5]]) {
+  const g = make([P('Ann', true), P('Bot', false)], { startAge, startRes: 'high' });
+  const a = ai(g, 2);
+  show(g, 2, tcOf(g, 2), 40);
+  for (const u of [...g.units.values()]) if (u.o === 1 && u.t !== 'villager') g.units.delete(u.id);
+  for (let k = 0; k < 2; k++) g.addBuilding('siege_workshop', 2, ...(a.findSpot('siege_workshop', ...tcOf(g, 2), 7, 30)!), true);
+  for (let k = 0; k < 12; k++) g.addBuilding('house', 2, ...(a.findSpot('house', ...tcOf(g, 2), 7, 40)!), true);
+  const siege = (t: UnitKey) => unitDef(t).cls.includes('siege');
+  const count = () => [...g.units.values()].filter((u) => u.o === 2 && u.dead === undefined && siege(u.t)).length
+    + [...g.buildings.values()].filter((b) => b.o === 2).reduce((n, b) => n + b.q.filter((q) => q.u && siege(q.u)).length, 0);
+  let most = 0;
+  until(g, () => { g.players[2].res = { food: 6000, wood: 6000, gold: 6000, stone: 6000 }; g.players[2].age = startAge; most = Math.max(most, count()); return false; }, 400);
+  eq(most, cap, `age ${startAge}: siege weapons at most`);
 }
 
 // 5b. All relics have to stay in one player's Monasteries for 15 minutes; losing one starts the time over

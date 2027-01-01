@@ -772,7 +772,7 @@ export class AIController {
   }
 
   private wantWonder() {
-    return this.game.settings.victory === 'standard' && this.p.age >= 4 && this.game.time >= WONDER_FROM && this.vils.length >= 30 && this.count('castle', false) > 0 && !this.count('wonder');
+    return this.game.settings.victory === 'standard' && this.p.age >= buildingDef('wonder').age && this.game.time >= WONDER_FROM && this.vils.length >= 30 && this.count('castle', false) > 0 && !this.count('wonder');
   }
 
   // ------------------------------------------------------------------ fortress
@@ -1146,12 +1146,15 @@ export class AIController {
     const comp = this.enemyComp();
     const fav = new Set(CIVS[p.civ].favour);
     const unique = CIVS[p.civ].unique;
-    const sieges = this.army.filter((u) => unitDef(u.t).cls.includes('siege')).length + this.queued('battering_ram') + this.queued('capped_ram') + this.queued('mangonel') + this.queued('onager') + this.queued('trebuchet') + this.queued('field_cannon') + this.queued('gatling_gun') + this.queued('howitzer');
+    const isSiege = (t: UnitKey) => unitDef(t).cls.includes('siege');
+    const siegeCap = p.age >= 4 ? 5 : 3;
+    let sieges = this.army.filter((u) => isSiege(u.t)).length;
+    for (const b of this.blds) for (const q of b.q) if (q.u && isSiege(q.u)) sieges++;
     for (const b of this.blds) {
       if (!b.done || b.q.length >= 2) continue;
       const d = buildingDef(b.t);
       if (!d.trains.length || b.t === 'town_center' || b.t === 'dock' || b.t === 'monastery') continue;
-      const opts = g.trainable(b).filter((t) => !g.trainBlock(b, t));
+      const opts = g.trainable(b).filter((t) => !g.trainBlock(b, t) && !(isSiege(t) && sieges >= siegeCap));
       if (!opts.length) continue;
       let best: UnitKey | null = null, bs = -Infinity;
       for (const t of opts) {
@@ -1174,8 +1177,6 @@ export class AIController {
         if (t === 'dragoon') score += 1.5 + comp.siege * 0.6;
         if (ud.cls.includes('gunpowder') && !ud.cls.includes('siege')) score += comp.infantry * 0.2 - 0.5;
         if (ud.cls.includes('siege')) {
-          const cap = p.age >= 4 ? 5 : 3;
-          if (sieges >= cap) score -= 20;
           if (ud.cls.includes('ram')) score += 2;
           if (t === 'mangonel' || t === 'onager') score += comp.archer * 0.15 + comp.infantry * 0.1;
           if (t === 'scorpion' || t === 'heavy_scorpion') score -= 2;
@@ -1191,6 +1192,7 @@ export class AIController {
       }
       if (best && this.afford(unitStats(p, best).cost)) {
         g.cmdTrain(this.id, b.id, best, 1);
+        if (isSiege(best)) sieges++;
         if (!b.rally) {
           const gp = this.gatherPoint();
           g.cmdRally(this.id, b.id, gp[0], gp[1]);
