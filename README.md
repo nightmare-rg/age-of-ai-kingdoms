@@ -68,7 +68,7 @@ Details in [docs/lan-multiplayer.md](docs/lan-multiplayer.md). This port has no 
 
 The host can open a second, separate port where friends need a random invite code. It is off by default and belongs behind HTTPS.
 
-1. The lobby owner clicks **Create invite code** and sends the link or the code. It is valid for 2 hours and can be replaced or turned off.
+1. The lobby owner clicks **Create invite code** and sends the link or the code. It is valid for 2 hours and can be replaced or turned off. For friends who play regularly the server can have a [fixed link](docs/internet-multiplayer.md#feste-links) that goes straight into the lobby.
 2. Friends open the link, enter a name and click **Join**. They pick their own civilization and team; everything else stays with the owner, who can also remove them.
 
 Setup and security notes: [docs/internet-multiplayer.md](docs/internet-multiplayer.md).

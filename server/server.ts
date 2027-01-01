@@ -23,8 +23,9 @@ const AI_NAMES = ['Charlemagne', 'Joan of Arc', 'Saladin', 'Genghis Khan', 'Barb
 const MAX_SLOTS = 6;
 const MAP_TYPES: Settings['mapType'][] = ['arabia', 'black_forest', 'lakes', 'coastal', 'highland', 'oasis', 'islands'];
 
-/** `gate`: connected through the internet port. `guest`: got in with an invite code (not with the host key). */
-interface Client { ws: WebSocket; token: string; name: string; slot: number | null; lastPong: number; gate?: { ip: string; rate: RateLimit }; guest: boolean; chatTimes: number[] }
+/** `gate`: connected through the internet port. `guest`: got in with an invite code (not with the host key).
+ *  `fixed`: got in with the host key or the fixed guest code, so the same player comes back with it. */
+interface Client { ws: WebSocket; token: string; name: string; slot: number | null; lastPong: number; gate?: { ip: string; rate: RateLimit }; guest: boolean; fixed?: boolean; chatTimes: number[] }
 
 // Argument shapes of every network command (after the player id, which the server adds).
 type Arg = 'ids' | 'id' | 'id?' | 'xy' | 'bool' | 'bool?' | 'stance' | 'bkey' | 'ukey' | 'tech' | 'count' | 'qidx' | 'moveOpts' | 'buysell' | 'res3' | 'res?' | 'trips';
@@ -77,8 +78,8 @@ export function checkArgs(c: NetCommand, a: unknown[], mapSize: number): unknown
 interface SlotState extends LobbySlot { token?: string; offlineSince?: number }
 
 export interface HostOptions { port: number; /** address the LAN port listens on (default: all) */ bind?: string; dist?: string; log?: (s: string) => void; heartbeatMs?: number; seatGraceMs?: number; saveDir?: string; autosaveMs?: number; internet?: InternetOptions }
-/** The internet port. `key`: lets the owner in without an invite. `trustProxy`: take addresses from X-Forwarded-For. */
-export interface InternetOptions { port: number; publicUrl?: string; key?: string; trustProxy?: boolean; inviteMs?: number; helloMs?: number }
+/** The internet port. `key`: lets the owner in without an invite. `guestCode`: an invite code that never changes. `trustProxy`: take addresses from X-Forwarded-For. */
+export interface InternetOptions { port: number; publicUrl?: string; key?: string; guestCode?: string; trustProxy?: boolean; inviteMs?: number; helloMs?: number }
 const MAX_INTERNET_CLIENTS = 60, MAX_PER_IP = 12;
 /** What a message costs a connection from the internet (default 1, see RateLimit): expensive or noisy ones more. */
 const COST: Partial<Record<ClientMsg['t'], number>> = { hello: 40, chat: 10, invite: 10, save: 40, load: 40 };
@@ -106,6 +107,8 @@ export async function startHost(opts: HostOptions) {
   let saves: SaveInfo[] = [];
   const net = opts.internet;
   if (net?.key && net.key.length < 16) throw new Error('HOST_KEY is too short: use at least 16 random characters.');
+  if (net?.guestCode && net.guestCode.length < 16) throw new Error('GUEST_CODE is too short: use at least 16 random characters.');
+  if (net?.guestCode && net.guestCode === net.key) throw new Error('GUEST_CODE and HOST_KEY must be different.');
   let invite: { code: string; expires: number } | null = null;
   const attempts = new AttemptLimiter();
 
@@ -171,7 +174,8 @@ export async function startHost(opts: HostOptions) {
     if (typeof code !== 'string' || !code.trim()) return 'Enter the invite code you got from the host.';
     const ip = c.gate!.ip;
     if (attempts.blocked(ip)) return 'Too many wrong codes. Try again in 10 minutes.';
-    if (net?.key && sameSecret(code.trim(), net.key)) { c.guest = false; return null; }
+    if (net?.key && sameSecret(code.trim(), net.key)) { c.guest = false; c.fixed = true; return null; }
+    if (net?.guestCode && sameSecret(code.trim(), net.guestCode)) { c.guest = true; c.fixed = true; return null; }
     if (invite && invite.expires > Date.now() && sameSecret(normalizeCode(code), normalizeCode(invite.code))) { c.guest = true; return null; }
     attempts.fail(ip);
     log(`wrong invite code from ${ip}`);
@@ -374,6 +378,11 @@ export async function startHost(opts: HostOptions) {
         // the same device again (reload, lock screen) or a second tab: the newest connection gets the seat
         for (const o of clients) if (o !== c && o.token === c.token) { send(o, { t: 'kicked' }); o.token = ''; o.slot = null; o.ws.close(); }
         let idx = slots.findIndex((s) => s.kind === 'human' && s.token === c.token);
+        if (idx < 0 && c.fixed) {
+          // a browser that forgot its token: the same player is back, so they get their empty seat and not a second one
+          idx = slots.findIndex((s) => s.kind === 'human' && s.name === c.name && !!s.net === c.guest && !online(s) && (!game || missingHumans().includes(s)));
+          if (idx >= 0) slots[idx].token = c.token;
+        }
         if (idx < 0 && m.claim !== undefined && game) {
           // a device that lost its token takes over a disconnected human slot
           const s = Number.isInteger(m.claim) ? slots[m.claim] : undefined;
@@ -661,6 +670,8 @@ export async function startHost(opts: HostOptions) {
   const beat = opts.heartbeatMs ?? 5000;
   const heartbeat = setInterval(() => {
     if (invite && invite.expires <= Date.now()) { invite = null; broadcastLobby(); }
+    // everybody left after the end: whoever comes next finds the lobby, not the finished game
+    if (game?.over && ![...clients].some((c) => c.token)) stopGame();
     // lobby seats of devices that never came back are freed after a while
     if (!game) {
       const before = slots.length;
@@ -702,8 +713,8 @@ if (process.argv[1] && /server\.ts$/.test(process.argv[1])) {
   const port = +(process.env.PORT ?? 5300);
   const dist = process.env.DIST ?? join(process.cwd(), 'dist');
   const saveDir = process.env.SAVE_DIR ?? join(process.cwd(), 'saves');
-  const { LAN_BIND, INTERNET_PORT, PUBLIC_URL, HOST_KEY, TRUST_PROXY } = process.env;
-  const internet = INTERNET_PORT ? { port: +INTERNET_PORT, publicUrl: PUBLIC_URL || undefined, key: HOST_KEY || undefined, trustProxy: TRUST_PROXY === '1' } : undefined;
+  const { LAN_BIND, INTERNET_PORT, PUBLIC_URL, HOST_KEY, GUEST_CODE, TRUST_PROXY } = process.env;
+  const internet = INTERNET_PORT ? { port: +INTERNET_PORT, publicUrl: PUBLIC_URL || undefined, key: HOST_KEY || undefined, guestCode: GUEST_CODE || undefined, trustProxy: TRUST_PROXY === '1' } : undefined;
   if (internet && !internet.publicUrl?.startsWith('https://')) console.warn('PUBLIC_URL is not an https:// address: codes and the host key would travel unencrypted. See docs/internet-multiplayer.md');
   void startHost({ port, bind: LAN_BIND || undefined, dist, saveDir, internet }).then(({ port: p, internetPort, saveNow }) => {
     // docker stop / Ctrl+C: keep the running game

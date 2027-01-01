@@ -1,5 +1,6 @@
 import './ui/style.css';
 import { App } from './ui/app';
+import { setNetName } from './net/client';
 import { applyAudioSettings, audioSettings, music } from './audio/sfx';
 
 if (location.hash.startsWith('#gallery')) {
@@ -12,11 +13,12 @@ if (location.hash.startsWith('#gallery')) {
   app.menus.showMain();
   music.play('menu');
   // invite link: https://<host>/#join=<code> (the part after # never reaches the server or its logs)
+  // with &name=<name> it goes straight into the lobby
   const invited = () => {
-    const code = /^#join=([\w-]+)$/.exec(location.hash)?.[1];
-    if (!code || app.game || app.net) return;
+    const link = new URLSearchParams(location.hash.slice(1)), code = link.get('join'), name = link.get('name')?.trim();
+    if (!code || !/^[\w-]+$/.test(code) || app.game || app.net) return;
     history.replaceState(null, '', location.pathname + location.search);
-    app.menus.showJoin(code);
+    if (name) { setNetName(name.slice(0, 16)); app.openNet(undefined, code); } else app.menus.showJoin(code);
   };
   invited();
   window.addEventListener('hashchange', invited);

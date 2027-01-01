@@ -11,6 +11,15 @@ Beta. Stand 22.12.2026. Der LAN-Betrieb ([lan-multiplayer.md](lan-multiplayer.md
 
 Pro Server läuft eine Partie, wie im LAN.
 
+### Feste Links
+
+Für Freunde, die immer wieder mitspielen: `GUEST_CODE` ist ein Einladungscode, der nicht abläuft und sich nicht ändert. Mit Namen im Link geht es ohne Zwischenschritt in die Lobby:
+
+- Gast: `https://play.example.org/#join=<GUEST_CODE>&name=Ben`
+- Besitzer: `https://play.example.org/#join=<HOST_KEY>&name=Anna`
+
+Der Gast wird nie Besitzer, auch wenn er zuerst da ist. Hat ein Browser seine Gerätekennung vergessen, bekommt der Spieler unter demselben Namen seinen freien Platz zurück. Ein entfernter Gast kommt mit dem festen Link wieder herein, aussperren geht nur mit einem neuen `GUEST_CODE`. Codes gehören in `.env`, nicht ins Repo.
+
 ## Zwei Ports
 
 | Port | Für | Zugang |
@@ -26,6 +35,7 @@ Beide führen in dieselbe Lobby. Ein Besitzer im LAN kann also Freunde von auße
 | `INTERNET_PORT` | schaltet den Internet-Port ein |
 | `PUBLIC_URL` | öffentliche Adresse, `https://…`. Steht im Einladungslink, Verbindungen von anderen Webseiten werden abgelehnt |
 | `HOST_KEY` | Schlüssel des Besitzers, wenn er selbst von außen kommt. Im Feld „Invite code“ eingeben. Mindestens 16 Zeichen |
+| `GUEST_CODE` | fester Einladungscode für Gäste, siehe „Feste Links“. Mindestens 16 Zeichen, nicht der Host-Schlüssel. Ohne Angabe aus |
 | `TRUST_PROXY=1` | Adresse des Besuchers aus `X-Forwarded-For` nehmen. Nur setzen, wenn der Port ausschließlich über den eigenen Proxy erreichbar ist, sonst lässt sich die Sperre umgehen |
 
 ## Auf einem Server mit Domain

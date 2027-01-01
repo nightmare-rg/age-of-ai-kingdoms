@@ -10,6 +10,7 @@ services:
       INTERNET_PORT: 5301
       PUBLIC_URL: https://${DOMAIN:?set DOMAIN in .env}
       HOST_KEY: ${HOST_KEY:?set HOST_KEY in .env}
+      GUEST_CODE: ${GUEST_CODE:-} # optional: an invite code that never changes
       TRUST_PROXY: 1 # Caddy is the only way in and passes on the visitor's address
     expose:
       - "5301"
