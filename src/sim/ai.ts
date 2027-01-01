@@ -772,7 +772,7 @@ export class AIController {
   }
 
   private wantWonder() {
-    return this.game.settings.victory === 'standard' && this.p.age >= 4 && this.game.time >= WONDER_FROM && this.vils.length >= 30 && this.count('castle', false) > 0 && !this.count('wonder');
+    return this.game.settings.victory === 'standard' && this.p.age >= buildingDef('wonder').age && this.game.time >= WONDER_FROM && this.vils.length >= 30 && this.count('castle', false) > 0 && !this.count('wonder');
   }
 
   // ------------------------------------------------------------------ fortress

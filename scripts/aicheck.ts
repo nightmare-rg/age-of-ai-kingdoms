@@ -120,10 +120,10 @@ const spotNear = (g: Game, [x, y]: [number, number]): [number, number] => {
   ok(vils.filter((u) => !u.task && !u.inside).length < vils.length * 0.2, 'villagers keep working');
 }
 
-// 5. A Wonder: not before 90 minutes, and it has to stand for 30
+// 5. A Wonder: only in the Industrial Age, not before 90 minutes, and it has to stand for 30
 {
   eq([WONDER_FROM, WONDER_TIME], [90 * 60, 30 * 60], 'times');
-  const g = make([P('Ann', true), P('Bot', false)], { startAge: 4, startRes: 'high' });
+  const g = make([P('Ann', true), P('Bot', false)], { startAge: 6, startRes: 'high' });
   const a = ai(g, 2);
   show(g, 2, tcOf(g, 2), 26);
   g.addBuilding('castle', 2, ...(a.findSpot('castle', ...tcOf(g, 2), 7, 20)!), true);
@@ -131,6 +131,13 @@ const spotNear = (g: Game, [x, y]: [number, number]): [number, number] => {
   [...g.buildings.values()].find((b) => b.o === 1)!.hp = 1e9; // or it simply conquers the idle player first
   const rich = () => { g.players[2].res = { food: 6000, wood: 6000, gold: 6000, stone: 6000 }; };
   const wonder = () => [...g.buildings.values()].find((b) => b.t === 'wonder');
+  for (const p of [g.players[1], g.players[2]]) {
+    p.res = { food: 6000, wood: 6000, gold: 6000, stone: 6000 };
+    p.age = 5;
+    eq(g.buildBlock(p.id, 'wonder'), 'Requires Industrial Age', `${p.name}: no Wonder in the Renaissance`);
+    p.age = 6;
+    eq(g.buildBlock(p.id, 'wonder'), null, `${p.name}: a Wonder in the Industrial Age`);
+  }
   g.time = WONDER_FROM - 120; rich();
   run(g, 60);
   ok(!wonder(), 'no Wonder before 90 minutes, however rich');

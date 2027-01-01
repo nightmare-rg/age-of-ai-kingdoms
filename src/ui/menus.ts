@@ -424,7 +424,7 @@ export class Menus {
 
   showHelp(back: () => void) {
     this.open(`<h2>How to Play</h2><div class="help">
-      <p><b>Goal:</b> destroy all enemy units and buildings (Conquest), or build a Wonder and defend it for 30 minutes, or hold every Relic in your Monasteries for 15 minutes.</p>
+      <p><b>Goal:</b> destroy all enemy units and buildings (Conquest), or build a Wonder (Industrial Age) and defend it for 30 minutes, or hold every Relic in your Monasteries for 15 minutes.</p>
       <h3>Touch controls</h3>
       <ul>
         <li><b>Tap</b> a unit or building to select it. <b>Double-tap</b> to select all of that type on screen.</li>
