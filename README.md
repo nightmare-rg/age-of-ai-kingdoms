@@ -105,6 +105,7 @@ All additions are by [nightmare-rg](https://github.com/nightmare-rg) on top of t
 - **Fight for the Wonder**: once a Wonder is finished, every player learns where it stands (victory rule "Standard"). Enemy computer opponents set out within one to two minutes, however weak they are, do not retreat and keep sending new waves. Weaker armies run past the defenders straight at the Wonder. On island maps they build transports first and cross in spite of enemy warships. Allied ones guard it, also by ship.
 - **Repair crew**: a villager command (own icon) that keeps repairing damaged own buildings while idle.
 - **Bigger maps**: Huge (216), Giant (256), Enormous (320), Colossal (400) and Ludicrous (512).
+- **Active choices stand out**: whatever is switched on or chosen is filled green with a tick, on every device. Switches say ON or OFF, and a trader on the road shows what it really brings and fetches ([screenshot](docs/screenshots/active-choices.jpg)).
 - **Higher population limits**: 250, 300, 400 and 500 in addition to the original 75 to 200.
 - **Black Forest** is really forested now (the density value was inverted).
 - **Minimap** draws unexplored land dark grey, so the map edge stays visible.

@@ -26,6 +26,8 @@ export interface Cmd {
   count?: number;
   progress?: number;
   on?: boolean;
+  /** An on/off switch: the button says ON or OFF. */
+  toggle?: boolean;
   tag?: string;
   age?: boolean;
   act: (shift?: boolean) => void;
@@ -520,6 +522,7 @@ export class App {
   select(ids: number[], add = false) {
     if (!add) this.view.selection.clear();
     for (const id of ids) this.view.selection.add(id);
+    this.showTrade();
     this.menuPath = 'root';
     if (ids.length) play('select');
     this.hud.dirty = true;
@@ -688,6 +691,13 @@ export class App {
   /** What the next trade order brings and fetches, and how many round trips (0 = until stopped). */
   private trade: { give?: Res; take?: Res; trips: number } = { trips: 1 };
 
+  /** Traders on the road: start from what they really bring and fetch, not from the last choice. */
+  private showTrade() {
+    const [first, ...rest] = this.ownUnits().map((u) => u.task);
+    if (first?.k !== 'trade' || first.home || rest.some((t) => t?.k !== 'trade' || t.home || t.give !== first.give || t.take !== first.take)) return;
+    this.trade.give = first.give; this.trade.take = first.take;
+  }
+
   /** Order the selected traders to an ally with the current choice. */
   private startTrade(to: number) {
     const g = this.game!, { give, take, trips } = this.trade;
@@ -706,7 +716,7 @@ export class App {
     const pick = (f: () => void) => () => { f(); this.hud.dirty = true; play('click'); };
     for (const q of g.tradePartners(me)) {
       out.push({
-        key: 'tr-' + q.id, icon: `<img src="${r.icon(`b:${ship ? 'dock' : 'market'}:${Math.max(2, q.age)}`, q.color)}">`, name: `To ${q.name}`, on: us.every((u) => u.task?.k === 'trade' && u.task.to === q.id && !u.task.home),
+        key: 'tr-' + q.id, icon: `<img src="${r.icon(`b:${ship ? 'dock' : 'market'}:${Math.max(2, q.age)}`, q.color)}">`, name: `To ${q.name}`, on: us.every((u) => u.task?.k === 'trade' && u.task.to === q.id && !u.task.home && u.task.give === sel.give && u.task.take === sel.take),
         desc: `Trade: ${ship ? 'sail from your Dock to a Dock of' : 'drive to'} ${q.name} with the choice below. You can also tap one of their buildings.`, act: () => this.startTrade(q.id),
       });
     }
@@ -988,7 +998,7 @@ export class App {
         const vils = units.filter((u) => u.t === 'villager');
         const crewOn = vils.length > 0 && vils.every((u) => u.crew);
         out.push({
-          key: 'crew', icon: ICON.crew, name: crewOn ? 'Repair Crew (on)' : 'Repair Crew', on: crewOn,
+          key: 'crew', icon: ICON.crew, name: crewOn ? 'Repair Crew (on)' : 'Repair Crew', on: crewOn, toggle: true,
           desc: 'Keep repairing by itself: walks to the nearest damaged building of yours, repairs it, then the next. Waits when resources run out. Tap again or give any other order to stop.',
           act: () => { g.cmdRepairCrew(me, vils.map((u) => u.id)); this.hud.toast(crewOn ? 'Repair crew off' : 'Repair crew on', 'gold', 1500); this.hud.dirty = true; play('click'); },
         });
@@ -1013,7 +1023,7 @@ export class App {
         if (scouts.length) {
           const on = scouts.every((u) => u.task?.k === 'scout');
           out.push({
-            key: 'scout', icon: ICON.scout, name: on ? 'Auto Scout (scouting…)' : 'Auto Scout', on,
+            key: 'scout', icon: ICON.scout, name: on ? 'Auto Scout (scouting…)' : 'Auto Scout', on, toggle: true,
             desc: 'Explore the map by itself: circles your base first, then heads out, steering clear of enemy towers and town centres and veering away when attacked. Give any other order to stop.',
             act: () => { g.cmdScout(me, scouts.map((u) => u.id)); this.hud.toast('Scouting automatically', 'gold', 1500); this.hud.dirty = true; play('click'); },
           });
@@ -1079,7 +1089,7 @@ export class App {
       }
       if (b.t === 'market' && g.canTrade(me)) {
         const on = !p.noFetch;
-        out.push({ key: 'fetch', icon: ICON.handcart, name: on ? 'Allies may fetch: ON' : 'Allies may fetch: OFF', on, desc: `Allied traders may fetch resources from you. They always leave you ${TRADE.reserve} of each.`, act: () => { g.cmdAllowFetch(me, !on); play('click'); } });
+        out.push({ key: 'fetch', icon: ICON.handcart, name: on ? 'Allies may fetch: ON' : 'Allies may fetch: OFF', on, toggle: true, desc: `Allied traders may fetch resources from you. They always leave you ${TRADE.reserve} of each.`, act: () => { g.cmdAllowFetch(me, !on); play('click'); } });
       }
       // queue in progress for this building's research (show as on)
       if (b.t === 'market') {
@@ -1103,7 +1113,7 @@ export class App {
       if (b.t === 'town_center') {
         const auto = !!b.autoVil;
         out.push({
-          key: 'autovil', icon: ICON.autovil, name: auto ? 'Auto villagers: ON' : 'Auto villagers: OFF', on: auto,
+          key: 'autovil', icon: ICON.autovil, name: auto ? 'Auto villagers: ON' : 'Auto villagers: OFF', on: auto, toggle: true,
           desc: 'Keep training villagers whenever this Town Center is idle and you can afford them.',
           act: () => { g.cmdAutoVillagers(me, b.id, !auto); this.hud.dirty = true; play('click'); },
         });
@@ -1117,7 +1127,7 @@ export class App {
       if (b.t === 'farm' || b.t === 'mill') {
         const farms = b.t === 'farm' ? [b] : [...g.buildings.values()].filter((f) => f.o === me && f.t === 'farm');
         const on = farms.every((f) => f.reseed);
-        out.push({ key: 'reseed', icon: ICON.reseed, name: on ? 'Auto-reseed: ON' : 'Auto-reseed: OFF', desc: 'Automatically rebuild exhausted farms (60 wood).', on, act: () => { g.cmdReseed(me, farms.map((f) => f.id), !on); this.hud.dirty = true; play('click'); } });
+        out.push({ key: 'reseed', icon: ICON.reseed, name: on ? 'Auto-reseed: ON' : 'Auto-reseed: OFF', desc: 'Automatically rebuild exhausted farms (60 wood).', on, toggle: true, act: () => { g.cmdReseed(me, farms.map((f) => f.id), !on); this.hud.dirty = true; play('click'); } });
       }
       out.push({ key: 'del', icon: ICON.del, name: 'Delete', act: () => { if (confirm(`Delete this ${buildingDef(b.t).name}?`)) { g.cmdDelete(me, [b.id]); this.deselect(); } } });
       return out;
