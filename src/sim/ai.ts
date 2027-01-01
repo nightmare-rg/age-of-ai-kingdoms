@@ -881,8 +881,11 @@ export class AIController {
       g.cmdRepairCrew(this.id, crew);
       return;
     }
-    const v = b && this.closestVil(b.x, b.y);
-    if (b && v) g.cmdTarget(this.id, [v.id], b.id);
+    // then siege weapons that stand idle at home
+    const [bx, by] = this.base();
+    const tgt = b ?? this.army.find((u) => !u.task && u.hp < unitStats(this.p, u.t).hp * 0.75 && g.repairable(this.id, u) && Math.hypot(u.x - bx, u.y - by) < WALL_R + 8 && this.region(u.x, u.y) === this.region(bx, by));
+    const v = tgt && this.closestVil(tgt.x, tgt.y);
+    if (tgt && v) g.cmdTarget(this.id, [v.id], tgt.id);
   }
 
   private forceCamp(k: 'wood' | 'gold' | 'stone') {

@@ -1,6 +1,6 @@
 // Repair crew self-check: node --import tsx scripts/crewtest.ts
 import { Game } from '../src/sim/game';
-import { buildingStats } from '../src/sim/stats';
+import { buildingStats, unitStats } from '../src/sim/stats';
 const g = new Game({ mapType: 'arabia', mapSize: 96, startRes: 'standard', startAge: 1, popCap: 200, victory: 'standard', reveal: 'normal', speed: 1, seed: 5,
   players: [{ civ: 'britons', human: true, team: 1, diff: 1, color: 1, name: 'A' }, { civ: 'franks', human: false, team: 2, diff: 0, color: 2, name: 'B' }] } as never);
 const me = g.human, p = g.players[me];
@@ -37,4 +37,33 @@ const first = vil.task?.id;
 g.cmdStop(me, [vil.id]); vil.crew = true; vil.crewLast = first; // as if the walk there had failed
 for (let i = 0; i < 20; i++) g.tick();
 check(!!vil.task && vil.task.id !== first && !!vil.crewSkip?.[first!], 'an unreachable building is skipped and the next one repaired');
+// villagers repair siege weapons, for half the price of a new one
+{
+  const all = { food: 1000, wood: 1000, gold: 1000, stone: 1000 };
+  const idle = () => { if (vil.crew) g.cmdRepairCrew(me, [vil.id]); g.cmdStop(me, [vil.id]); };
+  const until = (f: () => boolean, n = 8000) => { for (let i = 0; i < n && !f(); i++) g.tick(); return f(); };
+  idle(); tc.hp = max; house.hp = buildingStats(p, 'house').hp;
+  const ram = g.spawnUnit('battering_ram', me, vil.x + 4, vil.y), full = unitStats(p, ram.t).hp;
+  p.res = { ...all }; ram.hp = full - 100;
+  g.cmdTarget(me, [vil.id], ram.id);
+  check(vil.task?.k === 'repair' && vil.task.id === ram.id, 'a villager sent to a damaged ram repairs it');
+  check(until(() => ram.hp >= full) && until(() => !vil.task, 5), 'the ram is as good as new and the villager is done');
+  const share = 100 / full * 0.5;
+  check(Math.abs(1000 - p.res.wood - 160 * share) < 0.5 && Math.abs(1000 - p.res.gold - 75 * share) < 0.5 && p.res.food === 1000, `it cost half the price of what was missing (${(1000 - p.res.wood).toFixed(1)} wood, ${(1000 - p.res.gold).toFixed(1)} gold)`);
+  ram.hp = full - 100; p.res.gold = 0;
+  g.cmdTarget(me, [vil.id], ram.id);
+  until(() => !vil.task);
+  check(!vil.task && ram.hp === full - 100, 'without gold there is no repair');
+  p.res = { ...all };
+  g.cmdTarget(me, [vil.id], ram.id);
+  until(() => ram.hp > full - 95);
+  g.cmdMove(me, [ram.id], ram.x + 6, ram.y);
+  check(until(() => ram.hp >= full), 'the villager follows a ram that drives on');
+  const man = g.spawnUnit('militia', me, vil.x + 2, vil.y); man.hp = 5;
+  g.cmdTarget(me, [vil.id], man.id);
+  check(vil.task?.k !== 'repair', 'soldiers cannot be repaired');
+  const foe = g.spawnUnit('battering_ram', 2, vil.x + 3, vil.y); foe.hp = 20;
+  g.cmdTarget(me, [vil.id], foe.id);
+  check(vil.task?.k !== 'repair', 'nor can enemy rams');
+}
 process.exit(fails ? 1 : 0);
