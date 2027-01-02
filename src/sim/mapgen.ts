@@ -81,8 +81,11 @@ export function generateMap(settings: Settings, nPlayers: number): MapGenResult 
     const t = settings.players[i]?.team ?? 0;
     return teamIsles && t ? 't' + t : 'p' + i;
   });
+  const fair = !!settings.fairStarts;
+  const foes = (a: number, b: number) => a !== b && !(settings.players[a]?.team && settings.players[a].team === settings.players[b]?.team);
   const slot = Array.from({ length: nPlayers }, (_, i) => i);
-  if (teamIsles) {
+  if (fair) shuffleSlots();
+  else if (teamIsles) {
     const order = [...new Set(group)].flatMap((gk) => slot.filter((i) => group[i] === gk));
     order.forEach((pi, k) => (slot[pi] = k));
   }
@@ -92,6 +95,18 @@ export function generateMap(settings: Settings, nPlayers: number): MapGenResult 
     const cx = Math.round(c + Math.cos(ang) * startR);
     const cy = Math.round(c + Math.sin(ang) * startR);
     starts.push({ x: cx - 2, y: cy - 2, cx, cy, angle: ang });
+  }
+  /** Random seats on the ring, team mates of a shared island side by side; everyone about equally far from an enemy. */
+  function shuffleSlots() {
+    let best = Infinity;
+    for (let k = 0; k < 40; k++) {
+      const mix = slot.map((_, i) => i);
+      for (let i = nPlayers - 1; i > 0; i--) { const j = RI(0, i); [mix[i], mix[j]] = [mix[j], mix[i]]; }
+      const order = [...new Set(mix.map((i) => group[i]))].flatMap((gk) => mix.filter((i) => group[i] === gk));
+      const steps = order.map((a, i) => Math.min(...order.map((b, j) => (foes(a, b) ? Math.min(Math.abs(i - j), nPlayers - Math.abs(i - j)) : nPlayers))));
+      const cost = Math.max(...steps) - Math.min(...steps);
+      if (cost < best) { best = cost; order.forEach((pi, i) => (slot[pi] = i)); }
+    }
   }
   const nearStart = (x: number, y: number, r: number) => starts.some((s) => (s.cx - x) ** 2 + (s.cy - y) ** 2 < r * r);
   const distStart = (x: number, y: number) => Math.min(...starts.map((s) => Math.hypot(s.cx - x, s.cy - y)));
@@ -188,7 +203,7 @@ export function generateMap(settings: Settings, nPlayers: number): MapGenResult 
     }
   }
   // keep start areas dry (on islands only the town itself, so the sea between close neighbours stays open)
-  const dryR = type === 'islands' ? 9 : 13;
+  const dryR = type === 'islands' ? 9 : fair ? 0 : 13; // fair: the towns get their place later, on dry land
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
     if (distStart(x, y) < dryR) water[y * S + x] = 0;
   }
@@ -201,7 +216,8 @@ export function generateMap(settings: Settings, nPlayers: number): MapGenResult 
   }
   for (let i = 0; i < S * S; i++) if (water[i] > 0.5) g.terrain[i] = T_WATER;
 
-  if (settings.coastalStarts && (type === 'islands' || type === 'lakes' || type === 'coastal')) moveStartsToCoast();
+  if (fair) randomStarts();
+  else if (settings.coastalStarts && (type === 'islands' || type === 'lakes' || type === 'coastal')) moveStartsToCoast();
 
   // shallows at lake edges for highland fords; also random fords in lakes
   // distance to land (for water tiles) and to water (for land tiles)
@@ -211,6 +227,70 @@ export function generateMap(settings: Settings, nPlayers: number): MapGenResult 
     if (g.terrain[i] === T_WATER && distL[i] <= 1 && type !== 'coastal' && type !== 'islands' && rnd() < 0.08) g.terrain[i] = T_SHALLOW;
   }
 
+  /** Random place for every town: away from the water and the map border, enemies about equally far from everyone. */
+  function randomStarts() {
+    g.computeRegions();
+    const toWater = nearestDist(g, (i) => g.terrain[i] === T_WATER);
+    const border = (i: number) => Math.min(i % S, Math.floor(i / S), S - 1 - (i % S), S - 1 - Math.floor(i / S));
+    const edge = Math.min(24, S * 0.15);
+    const sizes = new Map<number, number>();
+    for (const r of g.region) if (r >= 0) sizes.set(r, (sizes.get(r) ?? 0) + 1);
+    const mainland = [...sizes].reduce((a, b) => (b[1] > a[1] ? b : a))[0];
+    const homes = starts.map((s) => (type === 'islands' ? g.region[s.cy * S + s.cx] : mainland));
+    // dry distance: the same for everyone, less only where the smallest island is too narrow for it
+    const widest = new Map(homes.map((h) => [h, 0]));
+    for (let i = 0; i < S * S; i++) if (widest.has(g.region[i]) && border(i) >= edge) widest.set(g.region[i], Math.max(widest.get(g.region[i])!, toWater[i]));
+    const dry = Math.min(type === 'islands' ? 18 : type === 'lakes' || type === 'coastal' ? 12 : 14, Math.min(...widest.values()) * 0.85);
+    // maps with a coast: not far inland either
+    const coast = type === 'lakes' ? biggestLake() : (i: number) => g.terrain[i] === T_WATER && (type !== 'islands' || border(i) >= 8);
+    const toCoast = type === 'islands' || type === 'lakes' || type === 'coastal' ? nearestDist(g, coast) : null;
+    const spots = new Map(homes.map((h) => {
+      const all: number[] = [], near: number[] = [];
+      for (let i = 0; i < S * S; i++) {
+        if (g.region[i] !== h || toWater[i] < dry || border(i) < edge) continue;
+        all.push(i);
+        if (!toCoast || toCoast[i] <= dry + 10) near.push(i);
+      }
+      return [h, { all, near: near.length > 50 ? near : all }];
+    }));
+    const chord = 2 * startR * Math.sin(Math.PI / nPlayers);
+    const room = toCoast && type !== 'islands' ? Math.min(chord * 0.75, 50) : chord * 0.75;
+    /** 0 = fair: nearest enemy and average enemy equally far for everyone, and nobody too close. */
+    const unfair = (at: number[]) => {
+      let n0 = Infinity, n1 = 0, m0 = Infinity, m1 = 0, tight = 0;
+      for (let a = 0; a < nPlayers; a++) {
+        let near = Infinity, sum = 0, n = 0;
+        for (let b = 0; b < nPlayers; b++) {
+          if (a === b) continue;
+          const d = Math.hypot((at[a] % S) - (at[b] % S), Math.floor(at[a] / S) - Math.floor(at[b] / S));
+          const min = foes(a, b) ? room : Math.min(room, 36);
+          if (d < min) tight += 1 - d / min;
+          if (foes(a, b)) { near = Math.min(near, d); sum += d; n++; }
+        }
+        if (!n) continue;
+        n0 = Math.min(n0, near); n1 = Math.max(n1, near); m0 = Math.min(m0, sum / n); m1 = Math.max(m1, sum / n);
+      }
+      return n1 ? Math.max(0, n1 / n0 - 1.08) + Math.max(0, m1 / m0 - 1.12) + tight * 5 : tight * 5;
+    };
+    let best: number[] = [], bestCost = Infinity;
+    for (let k = 0; k < 8 && bestCost > 0; k++) {
+      // no fair layout near the coast (many players around a small lake): use the whole land
+      const pick = (i: number) => { const l = spots.get(homes[i])![k < 4 ? 'near' : 'all']; return l[RI(0, l.length - 1)]; };
+      const at = starts.map((_, i) => pick(i));
+      let cost = unfair(at);
+      for (let t = 0; t < 1500 && cost > 0; t++) {
+        const i = RI(0, nPlayers - 1), old = at[i];
+        at[i] = pick(i);
+        const now = unfair(at);
+        if (now <= cost) cost = now; else at[i] = old;
+      }
+      if (cost < bestCost) { bestCost = cost; best = at; }
+    }
+    starts.forEach((s, i) => {
+      s.cx = best[i] % S; s.cy = Math.floor(best[i] / S); s.x = s.cx - 2; s.y = s.cy - 2;
+      s.angle = Math.atan2(s.cy - c, s.cx - c);
+    });
+  }
   /** Move every town on its own land to a spot about COAST tiles from the sea (on Lakes: from the big lake, not a pond). */
   function moveStartsToCoast() {
     const COAST = 12, EDGE = 24;
@@ -352,10 +432,24 @@ export function generateMap(settings: Settings, nPlayers: number): MapGenResult 
       set.add(ny * S + nx);
       cells.push([nx, ny]);
     }
+    if (fair && cells.length < n) return 0; // no room for all of it: try elsewhere
     for (const [cx2, cy2] of cells) if (free(cx2, cy2)) putNode(t, cx2, cy2);
     return cells.length;
   };
-  const placeAround = (s: GenStart, dmin: number, dmax: number, clear: number, fn: (x: number, y: number) => void, avoidOthers = 18, tries = 80) => {
+  const sharedDist: number[] = [];
+  let call = 0;
+  const placeAround = (s: GenStart, dmin: number, dmax: number, clear: number, fn: (x: number, y: number) => unknown, avoidOthers = 18, tries = 80) => {
+    if (fair) {
+      // the same distance for every player, and a wider search instead of going without
+      const want = (sharedDist[call++] ??= R(dmin, dmax));
+      for (let k = 0; k < 600; k++) {
+        const ang = rnd() * Math.PI * 2, d = want + R(-1, 1) * (k < 100 ? 1 : k / 60);
+        const x = Math.round(s.cx + Math.cos(ang) * d), y = Math.round(s.cy + Math.sin(ang) * d);
+        if (d < 7 || !areaFree(x, y, k < 300 ? clear : 1) || starts.some((o) => o !== s && Math.hypot(o.cx - x, o.cy - y) < Math.max(avoidOthers, d))) continue;
+        if (fn(x, y) !== 0) return true;
+      }
+      return false;
+    }
     for (let k = 0; k < tries; k++) {
       const ang = rnd() * Math.PI * 2;
       const d = R(dmin, dmax);
@@ -370,6 +464,7 @@ export function generateMap(settings: Settings, nPlayers: number): MapGenResult 
 
   // ---------------------------------------------------------------- per-player resources
   starts.forEach((s, pi) => {
+    call = 0;
     // sheep near TC
     for (let k = 0; k < 4; k++) {
       const ang = rnd() * Math.PI * 2, d = R(4, 6);
@@ -442,9 +537,45 @@ export function generateMap(settings: Settings, nPlayers: number): MapGenResult 
     }
   }
 
+  if (fair && type !== 'black_forest') {
+    // wood: a town with little forest around it gets more
+    const count = starts.map((s) => nodes.filter((n) => n.t === 'tree' && Math.hypot(n.x - s.cx, n.y - s.cy) < 24).length);
+    const mean = count.reduce((a, b) => a + b, 0) / nPlayers;
+    starts.forEach((s, i) => {
+      for (let k = 0; k < 12 && count[i] < mean * 0.9; k++) {
+        call = sharedDist.length;
+        if (placeAround(s, 15, 20, 2, (x, y) => clump('tree', x, y, 20), 20)) count[i] += 20;
+      }
+    });
+  }
+
   // ---------------------------------------------------------------- neutral resources
+  /** One spot for every player at the same distance from their town, closer to it than to any other; null if somebody has none. */
+  const spotForEach = (dmin: number, clear: number) => {
+    const want = R(dmin, S * 0.5), out: [number, number][] = [];
+    for (const s of starts) {
+      let hit: [number, number] | null = null;
+      for (let k = 0; k < 80 && !hit; k++) {
+        const ang = rnd() * Math.PI * 2, d = Math.max(dmin, want + R(-2, 2));
+        const x = Math.round(s.cx + Math.cos(ang) * d), y = Math.round(s.cy + Math.sin(ang) * d);
+        if (x < 6 || y < 6 || x > S - 7 || y > S - 7 || !areaFree(x, y, clear) || g.region[y * S + x] !== g.region[s.cy * S + s.cx]) continue;
+        const own = Math.hypot(s.cx - x, s.cy - y);
+        if (starts.every((o) => o === s || Math.hypot(o.cx - x, o.cy - y) > own + 4) && !out.some(([ox, oy]) => Math.hypot(ox - x, oy - y) < 8)) hit = [x, y];
+      }
+      if (!hit) return null;
+      out.push(hit);
+    }
+    return out;
+  };
   const extra = Math.round((S * S) / 1600);
-  for (let k = 0, placed = 0; k < extra * 20 && placed < extra; k++) {
+  for (let k = 0, placed = 0; fair && k < extra * 6 && placed < extra; k++) {
+    const at = spotForEach(22, 2);
+    if (!at) continue;
+    const t = rnd() < 0.6 ? 'gold' : 'stone', n = RI(4, 6);
+    for (const [x, y] of at) clump(t, x, y, n);
+    placed += nPlayers;
+  }
+  for (let k = 0, placed = 0; !fair && k < extra * 20 && placed < extra; k++) {
     const x = RI(6, S - 7), y = RI(6, S - 7);
     if (distStart(x, y) < 22 || !areaFree(x, y, 2)) continue;
     clump(rnd() < 0.6 ? 'gold' : 'stone', x, y, RI(4, 6));
@@ -466,7 +597,13 @@ export function generateMap(settings: Settings, nPlayers: number): MapGenResult 
     animals.push({ t: 'wolf', x: x + 0.5, y: y + 0.5 });
     n++;
   }
-  for (let k = 0, n = 0; k < 200 && n < Math.round(S / 25); k++) {
+  for (let k = 0, n = 0; fair && k < 60 && n < Math.round(S / 25); k++) {
+    const at = spotForEach(22, 2);
+    if (!at) continue;
+    for (const [x, y] of at) for (let j = 0; j < 3; j++) animals.push({ t: 'deer', x: x + R(-1.5, 1.5), y: y + R(-1.5, 1.5) });
+    n += nPlayers;
+  }
+  for (let k = 0, n = 0; !fair && k < 200 && n < Math.round(S / 25); k++) {
     const x = RI(5, S - 6), y = RI(5, S - 6);
     if (distStart(x, y) < 22 || !areaFree(x, y, 2)) continue;
     for (let j = 0; j < 3; j++) animals.push({ t: 'deer', x: x + R(-1.5, 1.5), y: y + R(-1.5, 1.5) });

@@ -121,7 +121,7 @@ const total = (g: Game, r: Res, u?: Unit) => g.players[1].res[r] + g.players[2].
   until(c.g, () => c.u.ca === 200);
   c.g.cmdDelete(1, [c.u.id]);
   eq([c.g.players[3].res.gold, c.g.players[1].res.gold], [1000, 800], 'deleting it gives nobody the cargo');
-  const m = setup();
+  const m = setup({ seed: 2 });
   m.g.cmdTrade(1, [m.u.id], 2, 'gold', undefined);
   until(m.g, () => m.u.ca === 200);
   const monk = m.g.spawnUnit('monk', 3, m.u.x + 2, m.u.y);
@@ -214,7 +214,7 @@ const total = (g: Game, r: Res, u?: Unit) => g.players[1].res[r] + g.players[2].
   }
 }
 { // railways on islands: by train to the Dock, on by ship, and by train again on the other side
-  const { g } = setup({ mapType: 'islands', startAge: 6 }, 'dock');
+  const { g } = setup({ mapType: 'islands', startAge: 6, seed: 1 }, 'dock');
   const m = place(g, 1, 'market'), ally = place(g, 2, 'market');
   ok(g.buildBlock(1, 'train_station') === null, 'a Train Station can be built on islands');
   g.players[1].res.wood = g.players[1].res.gold = 9000;
@@ -250,7 +250,7 @@ const total = (g: Game, r: Res, u?: Unit) => g.players[1].res[r] + g.players[2].
   eq(g.players[2].res.stone, stone + 200, 'and delivers its cargo');
 }
 { // the Dock here has a one-tile puddle behind it: the ship must not start there
-  const { g } = setup({ mapType: 'islands', seed: 5 }, 'dock');
+  const { g } = setup({ mapType: 'islands', seed: 5, fairStarts: false }, 'dock');
   const m = place(g, 1, 'market'); place(g, 2, 'market');
   const c = g.spawnUnit('trade_cart', 1, m.x + 1.5, m.y + 4);
   g.cmdTrade(1, [c.id], 2, 'stone', 'food', 2);
