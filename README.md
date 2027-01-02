@@ -18,7 +18,7 @@ This is a fork of [robjos1-coder/age-of-ai-kingdoms](https://github.com/robjos1-
 - Day, night and weather: rain, mist and snow, can be turned off per device
 - Single player against the AI, or **multiplayer** with friends and AI players in teams: in your own network, or over the internet with an invite code
 - Multiplayer extras: chat, traders and trade ships between allies with escorts, plunder
-- Maps up to 512 × 512, including Islands with the same land for every player; towns start near the coast on water maps
+- Maps up to 512 × 512, including Islands with the same land for every player; towns start in random, fair places
 - Building and unit styles per civilization, new Imperial Age look
 - Save and load, also in multiplayer
 - Runs in the browser on phone, tablet and desktop
@@ -100,7 +100,8 @@ All additions are by [nightmare-rg](https://github.com/nightmare-rg) on top of t
 - **Internet multiplayer (beta)**: the lobby owner creates an invite code or link; guests join through a separate port and cannot change the game setup.
 - **Multiplayer chat** in the lobby and in the game, with name and time, on every device.
 - **Traders and Trade Cogs** exchange resources between allies in multiplayer, riders and warships escort them. If the ally lives overseas, the trader drives (or takes the train) to your Dock, a ship brings it to an allied Dock, and it goes on from there by train or on the road. Raided traders lose their cargo, a destroyed Town Center costs 25 % of the resources. See [above](#lan-multiplayer-beta).
-- **Coastal starts**: on Islands, Lakes and Coastal, towns start about 12 tiles from the water where the land allows it, whatever the map size.
+- **Random, fair starts**: every game puts the towns in new random places, with the nearest enemy about equally far for everyone (allies may be close or far). Each town gets the same berries, gold, stone, wood and animals at the same distances, and the gold, stone and deer out on the map are shared out evenly too.
+- **Distance to the water**: about 18 to 28 tiles on Islands (less on small islands), about 12 to 22 on Lakes and Coastal where there is room.
 - **Smarter computer opponents**: they play under the same fog of war as you. They scout first, compare strength before attacking, retreat from lost fights and go for the weaker enemy after a defeat. They ring their town with walls, gates and towers, help their allies and, in multiplayer, trade with them. They send repair crews, take refuge in castles and towers when outnumbered, and patrol with idle warships.
 - **Fight for the Wonder**: once a Wonder is finished, every player learns where it stands (victory rule "Standard"). Enemy computer opponents set out within one to two minutes, however weak they are, do not retreat and keep sending new waves. Weaker armies run past the defenders straight at the Wonder. On island maps they build transports first and cross in spite of enemy warships. Allied ones guard it, also by ship.
 - **Repair crew**: a villager command (own icon) that keeps repairing damaged own buildings while idle.

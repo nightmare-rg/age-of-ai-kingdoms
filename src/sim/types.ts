@@ -246,6 +246,8 @@ export interface Settings {
   evenIslands?: boolean;
   /** islands, lakes, coastal: towns start close to the coast. Set for new games, like evenIslands. */
   coastalStarts?: boolean;
+  /** random towns with equal distances to enemies and resources, away from the water. Set for new games, like evenIslands. */
+  fairStarts?: boolean;
   /** network game: trade with allies and plunder are on (set by the host) */
   multiplayer?: boolean;
 }

@@ -391,19 +391,20 @@ export class AIController {
   // ------------------------------------------------------------------ scouting
 
   private scoutPause = 0;
-  /** Directions on the circle of likely towns that a rider has been sent to. */
+  /** Places that a rider has been sent to. */
   private lookedAt = new Set<number>();
 
-  /** Towns tend to lie as far from the middle of the map as ours: send a rider along that circle first. */
+  /** A town can be anywhere but at the very edge: send a rider from one unknown place to the next. */
   private ride(u: Unit): boolean {
-    const g = this.game, mid = g.grid.size / 2, [bx, by] = this.base(), rad = Math.hypot(bx - mid, by - mid);
-    if (!g.canScout(u) || g.time < 150 || rad < 20) return false;
-    const known = g.exploredOf(this.id)!;
+    const g = this.game, S = g.grid.size, [bx, by] = this.base(), edge = Math.min(24, S * 0.15), n = Math.ceil((S - 2 * edge) / 13), step = (S - 2 * edge) / n;
+    if (!g.canScout(u) || g.time < 150) return false;
+    const known = g.exploredOf(this.id)!, home = this.region(u.x, u.y);
     let best = -1, bd = Infinity, bp: [number, number] = [0, 0];
-    for (let k = 0; k < 24; k++) {
-      const x = mid + Math.cos(k * Math.PI / 12) * rad, y = mid + Math.sin(k * Math.PI / 12) * rad;
-      const dd = Math.hypot(x - u.x, y - u.y);
-      if (this.lookedAt.has(k) || known[Math.floor(y) * g.grid.size + Math.floor(x)] || dd >= bd) continue;
+    for (let k = 0; k < (n + 1) ** 2; k++) {
+      const x = edge + (k % (n + 1)) * step, y = edge + Math.floor(k / (n + 1)) * step;
+      // the near side first, so that no corner is left over for a second trip across the map
+      const dd = Math.hypot(x - u.x, y - u.y) + 0.3 * Math.hypot(x - bx, y - by);
+      if (this.lookedAt.has(k) || known[Math.floor(y) * S + Math.floor(x)] || dd >= bd || this.region(x, y) !== home) continue;
       bd = dd; best = k; bp = [x, y];
     }
     if (best < 0) return false;
@@ -1664,7 +1665,8 @@ export class AIController {
     const s = this.s, [bx, by] = this.base(), home = this.region(bx, by), force = new Set(s.force);
     const stiff = military.filter((u) => u.stance === 1);
     if (stiff.length) this.game.cmdStance(this.id, stiff.map((u) => u.id), 0);
-    const away = military.filter((u) => force.has(u.id) && (u.inside || this.region(u.x, u.y) !== home));
+    // also whoever is still boarding: that ship sails all the same
+    const away = military.filter((u) => force.has(u.id) && (u.inside || u.task?.k === 'garrison' || this.region(u.x, u.y) !== home));
     s.force = away.map((u) => u.id);
     if (away.length) this.ship(away, bx, by);
     return military.filter((u) => !away.includes(u));
@@ -1902,7 +1904,8 @@ export class AIController {
     }
     const kind: UnitKey = land.length ? 'trade_cart' : 'trade_cog';
     const traders = this.units.filter((u) => u.t === kind);
-    if (traders.length + this.queued(kind) < Math.min(4, p.age) && !shop.q.length && this.afford(unitStats(p, kind).cost)) g.cmdTrain(this.id, shop.id, kind, 1);
+    const ferryFirst = this.isle && !this.units.some((u) => carrier(u.t)); // the Dock builds a transport before it builds traders
+    if (!ferryFirst && traders.length + this.queued(kind) < Math.min(4, p.age) && !shop.q.length && this.afford(unitStats(p, kind).cost)) g.cmdTrain(this.id, shop.id, kind, 1);
     const goods: Res[] = ['food', 'wood', 'gold', 'stone'];
     for (const t of traders) {
       if (t.task) continue;

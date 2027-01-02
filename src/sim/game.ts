@@ -100,7 +100,7 @@ export class Game {
   private diskCache = new Map<number, Int16Array>();
 
   constructor(settings: Settings, restore?: SaveData) {
-    if (!restore) settings = { ...settings, evenIslands: true, coastalStarts: true };
+    if (!restore) settings = { ...settings, evenIslands: true, coastalStarts: true, fairStarts: settings.fairStarts ?? true };
     this.settings = settings;
     this.rnd = mulberry32(settings.seed ^ 0x9e3779b9);
     const gen = generateMap(settings, settings.players.length);
@@ -2426,6 +2426,7 @@ export class Game {
           const own = b.t === 'castle' ? 4 : 1;
           b.cd = d.reload ?? 2;
           const tu = tgt as Unit;
+          if (!this.isHuman(tu.o)) b.seen |= 1 << tu.o; // the AI knows who shoots at it
           const guns = hasCannons(p, b.t);
           for (let k = 0; k < own + g; k++) {
             // cannons: the building's own shots are exploding balls from its gun turrets, the garrison fires rifles

@@ -309,7 +309,7 @@ for (const [teams, size, seed] of [[[1, 2], 120, 11], [[1, 1, 2], 120, 6], [[1, 
   ok(old.grid.terrain.every((t, i) => t === again.grid.terrain[i]), 'An older save keeps its island shapes');
 }
 // 6d. Maps with a coast: the town starts close to it, dry, and with all its resources in reach
-for (const [mapType, size, n, far] of [['islands', 120, 2, 15], ['islands', 256, 4, 18], ['islands', 512, 4, 18], ['lakes', 120, 4, 24], ['lakes', 256, 4, 18], ['coastal', 256, 4, 18], ['coastal', 512, 2, 18]] as const) for (const seed of [3, 8]) {
+for (const [mapType, size, n, far] of [['islands', 120, 2, 30], ['islands', 256, 4, 30], ['islands', 512, 4, 30], ['lakes', 120, 4, 24], ['lakes', 256, 4, 24], ['coastal', 256, 4, 24], ['coastal', 512, 2, 24]] as const) for (const seed of [3, 8]) {
   const s = base(mapType, seed, size);
   s.players = Array.from({ length: n }, (_, i) => ({ civ: 'franks', human: i === 0, team: 0, diff: 1, color: i + 1, name: `P${i}` }));
   const g = new Game(s), S = size, label = `${mapType} ${size}, ${n} players, seed ${seed}`;
@@ -324,6 +324,36 @@ for (const [mapType, size, n, far] of [['islands', 120, 2, 15], ['islands', 256,
       ok(r >= 0 && have >= min, `${label}: town ${b.o} has ${k} nearby (${have})`);
     }
   }
+}
+// 6e. Random and fair starts: away from the water, enemies and resources equally far for everyone
+for (const [mapType, size, teams, dry] of [
+  ['arabia', 120, [0, 0], 13], ['arabia', 120, [0, 0, 0, 0], 13], ['arabia', 168, [0, 0, 0, 0, 0, 0, 0, 0], 13], ['black_forest', 120, [1, 2, 1, 2], 13],
+  ['highland', 120, [0, 0, 0], 13], ['oasis', 120, [0, 0, 0, 0], 13], ['lakes', 144, [0, 0, 0, 0], 11], ['coastal', 120, [0, 0, 0, 0], 11],
+  ['islands', 96, [0, 0], 14], ['islands', 120, [0, 0, 0, 0], 15], ['islands', 168, [0, 0, 0, 0, 0, 0, 0, 0], 13], ['islands', 256, [1, 1, 2, 2], 17],
+] as [Settings['mapType'], number, number[], number][]) {
+  const where = new Set<string>();
+  for (let seed = 1; seed <= 12; seed++) {
+    const s = { ...base(mapType, seed * 7919, size), evenIslands: true, coastalStarts: true, fairStarts: true };
+    s.players = teams.map((t, i) => ({ civ: 'franks', human: i === 0, team: t, diff: 1, color: i + 1, name: `P${i}` }));
+    const gen = generateMap(s, teams.length), st = gen.starts, label = `${mapType} ${size}, ${teams.length} players, seed ${s.seed}`;
+    where.add(`${Math.floor((st[0].cx / size) * 6)},${Math.floor((st[0].cy / size) * 6)}`);
+    const near = st.map((a, i) => Math.min(...st.filter((_, j) => j !== i && !(teams[i] && teams[i] === teams[j])).map((b) => Math.hypot(a.cx - b.cx, a.cy - b.cy))));
+    ok(Math.max(...near) / Math.min(...near) < 1.2, `${label}: nearest enemy equally far (${near.map(Math.round).join(', ')})`);
+    for (const a of st) {
+      let water = Infinity;
+      gen.grid.terrain.forEach((t, i) => { if (t === 1 /* T_WATER */) water = Math.min(water, Math.hypot((i % size) + 0.5 - a.cx, Math.floor(i / size) + 0.5 - a.cy)); });
+      ok(water >= dry, `${label}: town away from the water (${water.toFixed(1)})`);
+    }
+    // a patch belongs to the closest town
+    const owned = (kind: string, r: number) => st.map((a) => gen.nodes.filter((n) => n.t === kind && Math.hypot(n.x - a.cx, n.y - a.cy) < r && st.every((b) => Math.hypot(n.x - a.cx, n.y - a.cy) <= Math.hypot(n.x - b.cx, n.y - b.cy))).length);
+    for (const [kind, min] of [['berry', 6], ['gold', 11], ['stone', 8], ['tree', 80]] as const) {
+      const have = owned(kind, 30);
+      ok(Math.min(...have) >= min, `${label}: everyone has ${kind} (${have.join(', ')})`);
+      const all = owned(kind, Infinity);
+      if (kind === 'gold' || kind === 'stone') ok(Math.max(...all) - Math.min(...all) <= 6, `${label}: the same ${kind} on everyone's side of the map (${all.join(', ')})`);
+    }
+  }
+  ok(where.size >= 6, `${mapType} ${size}: player 1 starts all over the map (${where.size} areas in 12 games)`);
 }
 {
   // without the option the teams still get one island each per player
@@ -691,7 +721,7 @@ for (const [mapType, size, n, far] of [['islands', 120, 2, 15], ['islands', 256,
   for (let t0 = g.time; trains().length && g.time - t0 < 100;) { g.tick(); mending ||= trains()[0]?.anim === 'work'; }
   ok(mending && g.railPlan(me, st1, st2)!.gaps === 0, 'The next train mends the gap');
   // a train destroyed on the way, and a station lost: everyone gets off where the train is
-  const aboard = (s: Building) => { g.cmdGarrison(me, there.map((u) => u.id), s.id); run(g, 25); return s.gar.length; };
+  const aboard = (s: Building) => { g.cmdGarrison(me, there.map((u) => u.id), s.id); run(g, 50); return s.gar.length; };
   const n1 = aboard(st2);
   g.cmdRail(me, st2.id, st1.id);
   run(g, 3);

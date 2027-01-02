@@ -441,7 +441,7 @@ const rich = (g: Game, o: number) => { g.players[o].res = { food: 9000, wood: 90
 
 // 13. Railway: station at home and beside the ally, a train lays the track, the army rides to the Wonder
 {
-  const g = make([P('Ann', true, 1), P('Pal', false, 1), P('Eve', true, 2)], { startAge: 6, startRes: 'high', mapSize: 144, seed: 11 });
+  const g = make([P('Ann', true, 1), P('Pal', false, 1), P('Eve', true, 2)], { startAge: 6, startRes: 'high', mapSize: 144, seed: 2 }); // a map with the ally far enough away for the train
   const pal = ai(g, 2), home = tcOf(g, 2), ann = tcOf(g, 1);
   run(g, 5);
   show(g, 2, home, 34);
